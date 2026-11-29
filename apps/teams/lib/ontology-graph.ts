@@ -15,6 +15,8 @@ export type GraphNode = {
   kind: GraphNodeKind;
   /** kind가 object일 때 타입 이름 */
   type?: string;
+  /** kind가 note일 때 SCHEMA.md `## 그 밖의 노트` 표의 분류 이름. 어느 행에도 안 걸리면 undefined(미분류) */
+  category?: string;
   description?: string;
   /** 들고나는 간선 수 - 노드 크기 */
   degree: number;
@@ -41,6 +43,10 @@ export type OntologyGraph = {
     docs: number;
     /** 숨김이 기본인 `그 밖의 노트` 수 */
     notes: number;
+    /** 분류별 노트 수 - 표 순서, 노트가 있는 분류만 */
+    noteCategories: { name: string; count: number }[];
+    /** 어느 행에도 안 걸린 노트 수 */
+    uncategorized: number;
     mentions: number;
   };
 };
@@ -91,6 +97,36 @@ function schemaTypes(text: string): { name: string; meaning: string }[] {
   return rows;
 }
 
+/** `SCHEMA.md` `## 그 밖의 노트` 표 -> (분류, 백틱 경로 토큰들). 첫 칸이 분류, 둘째 칸의 백틱 토큰만 경로다. */
+function schemaNoteRows(text: string): { name: string; paths: string[] }[] {
+  const rows: { name: string; paths: string[] }[] = [];
+  let inSection = false;
+  for (const raw of text.split("\n")) {
+    const s = raw.trim();
+    if (s.startsWith("## ")) {
+      inSection = s.slice(3).trim().startsWith("그 밖의 노트");
+      continue;
+    }
+    if (!inSection || !s.startsWith("|")) continue;
+    const cells = s.split("|").slice(1, -1).map((c) => c.trim());
+    if (!cells[0] || cells[0] === "분류" || /^[-:]+$/.test(cells[0])) continue;
+    rows.push({ name: cells[0], paths: [...(cells[1] ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1].trim()) });
+  }
+  return rows;
+}
+
+/** 노트 경로의 분류. 파일 일치 > 긴 폴더 > 위 행. `.md`도 `/`도 아닌 토큰은 노드가 없으니 무시한다. */
+function categoryOf(rel: string, rows: { name: string; paths: string[] }[]): string | undefined {
+  let best: { name: string; score: number } | undefined;
+  for (const row of rows) {
+    for (const p of row.paths) {
+      const score = p === rel ? Infinity : p.endsWith("/") && rel.startsWith(p) ? p.length : -1;
+      if (score > (best?.score ?? -1)) best = { name: row.name, score };
+    }
+  }
+  return best?.name;
+}
+
 /** 범례 뜻에 실린 마크업을 벗긴다 - `[[이름]]`은 이름만, 백틱은 뺀다. */
 function plain(s: string): string {
   return s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b ?? a).replaceAll("`", "");
@@ -106,6 +142,7 @@ export function buildOntologyGraph(input: { tree: { rel: string; isDir: boolean 
   const dira = isDiraFormat(input.tree);
   const textOf = new Map(input.files.map((f) => [f.rel, f.text]));
   const vault = buildVault(input.tree, (rel) => rel);
+  const noteRows = dira ? schemaNoteRows(textOf.get("_ontology/SCHEMA.md") ?? "") : [];
   const nodes: GraphNode[] = [];
   const idOf = new Map<string, number>();
 
@@ -115,14 +152,18 @@ export function buildOntologyGraph(input: { tree: { rel: string; isDir: boolean 
     const base = rel.split("/").pop()!.replace(/\.md$/, "");
     let kind: GraphNodeKind = "plain";
     let type: string | undefined;
+    let category: string | undefined;
     if (dira) {
       const seg = rel.split("/");
-      if (rel.startsWith("_ontology/") || rel.startsWith("action-log/") || rel.startsWith("versions/")) continue;
+      if (rel.startsWith("_ontology/") || rel.startsWith("action-log/") || rel.startsWith("versions/") || rel.startsWith("templates/")) continue;
       if (seg[0] === "objects" && seg.length >= 3) {
         kind = "object";
         type = seg[1];
       } else if (seg[0] === "object-views") kind = "doc";
-      else kind = "note";
+      else {
+        kind = "note";
+        category = categoryOf(rel, noteRows);
+      }
     }
     idOf.set(rel, nodes.length);
     nodes.push({
@@ -131,6 +172,7 @@ export function buildOntologyGraph(input: { tree: { rel: string; isDir: boolean 
       label: (kind === "object" && (fmScalar(text, "title") || fmScalar(text, "name"))) || base,
       kind,
       type,
+      category,
       description: kind === "plain" ? undefined : fmScalar(text, "description"),
       degree: 0,
       relationCount: 0,
@@ -179,7 +221,7 @@ export function buildOntologyGraph(input: { tree: { rel: string; isDir: boolean 
   }
 
   if (!dira) {
-    return { flat: true, nodes, edges, legend: { types: [], relations: [], docs: 0, notes: 0, mentions: 0 } };
+    return { flat: true, nodes, edges, legend: { types: [], relations: [], docs: 0, notes: 0, noteCategories: [], uncategorized: 0, mentions: 0 } };
   }
 
   const typeCount = new Map<string, number>();
@@ -201,6 +243,12 @@ export function buildOntologyGraph(input: { tree: { rel: string; isDir: boolean 
       relations: relNames.map((name) => ({ name, meaning: plain(firstParagraph(textOf.get(`_ontology/link-types/${name}.md`) ?? "")) })),
       docs: nodes.filter((n) => n.kind === "doc").length,
       notes: nodes.filter((n) => n.kind === "note").length,
+      noteCategories: noteRows
+        .map((r) => r.name)
+        .filter((n, i, a) => a.indexOf(n) === i)
+        .map((name) => ({ name, count: nodes.filter((n) => n.kind === "note" && n.category === name).length }))
+        .filter((c) => c.count > 0),
+      uncategorized: nodes.filter((n) => n.kind === "note" && n.category === undefined).length,
       mentions: edges.filter((e) => e.kind === "mention").length,
     },
   };

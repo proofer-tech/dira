@@ -164,3 +164,70 @@ test("끌기 중 지도가 떨리지 않고 놓은 뒤 3초 안에 멈춘다", (
   console.log(`release: 180걸음째 최대 이동 ${last.toFixed(4)}px`);
   assert.ok(last < 0.1);
 });
+
+// --- P579-2: SCHEMA.md `## 그 밖의 노트` 표가 note 노드에 분류를 붙인다 ---
+const noteGraph = (table: string, paths: string[]) => {
+  const fs: Record<string, string> = { "_ontology/SCHEMA.md": `## 객체 타입\n\n| 이름 | 한 줄 뜻 |\n|---|---|\n| 사람 | 사람 |\n\n## 그 밖의 노트\n\n| 분류 | 노트 |\n|---|---|\n${table}\n` };
+  for (const p of paths) fs[p] = "본문\n";
+  const t = [{ rel: "_ontology", isDir: true }, { rel: "objects", isDir: true }, ...Object.keys(fs).map((rel) => ({ rel, isDir: false }))];
+  return buildOntologyGraph({ tree: t, files: Object.entries(fs).map(([rel, text]) => ({ rel, text })) });
+};
+const catOf = (g: ReturnType<typeof buildOntologyGraph>, file: string) => g.nodes.find((n) => n.file === file)?.category;
+
+test("분류: 백틱 토큰만 경로, 폴더는 재귀, 파일 > 긴 폴더 > 위 행", () => {
+  const g = noteGraph(
+    ["| 가 | `a/` , 설명 `b.md` |", "| 나 | `a/x/` |", "| 다 | `a/x/y.md` |", "| 라 | `a/x/` |", "| 마 | c.md 백틱 없음 |"].join("\n"),
+    ["a/p.md", "a/x/q.md", "a/x/y.md", "b.md", "c.md"],
+  );
+  assert.equal(catOf(g, "a/p.md"), "가");
+  assert.equal(catOf(g, "a/x/q.md"), "나"); // 긴 폴더 > 짧은 폴더, 같으면 위 행
+  assert.equal(catOf(g, "a/x/y.md"), "다"); // 파일 일치가 폴더를 이긴다
+  assert.equal(catOf(g, "b.md"), "가");
+  assert.equal(catOf(g, "c.md"), undefined); // 백틱 밖 글은 무시
+  assert.equal(g.legend.uncategorized, 1);
+});
+
+test("분류: .md가 아닌 토큰은 아무 노드도 안 바꾼다", () => {
+  const g = noteGraph("| 가 | `img/`, `img/a.png` |", ["img/a.md", "z.md"]);
+  assert.equal(catOf(g, "img/a.md"), "가"); // 폴더 토큰은 폴더 아래 .md를 건다
+  const g2 = noteGraph("| 가 | `img/a.png`, `img` |", ["img/a.md", "z.md"]);
+  assert.equal(catOf(g2, "img/a.md"), undefined);
+  assert.equal(g2.legend.noteCategories.length, 0);
+  assert.equal(g2.legend.uncategorized, 2);
+});
+
+test("분류: templates/는 노드가 아니다", () => {
+  const g = noteGraph("| 가 | `x.md` |", ["x.md", "templates/고객.md"]);
+  assert.equal(g.nodes.some((n) => n.file.startsWith("templates/")), false);
+  assert.equal(g.legend.notes, 1);
+});
+
+test("분류: quiry SCHEMA 표 -> 27장이 10개 분류, 미분류 0", () => {
+  const table = [
+    "| 개요와 이력 | `quiry.md`, `결정이력.md`, `용어.md` | [[quiry]] |",
+    "| 설계 정본 | `설계/설계-v2.md`, `설계/quiry-설계.md` | [[quiry]] |",
+    "| 설계 부문 | `설계/위젯과로더.md`, `설계/알림.md`, `설계/이벤트버스.md`, `설계/권한모델.md`, `설계/고객식별.md` | [[quiry]] |",
+    "| 디자인 | `설계/디자인.md`, `설계/테마토큰.md`, `설계/UX라이팅.md` | [[quiry]] |",
+    "| 설계 레퍼런스 | `설계/레퍼런스/` 아래 세 문서와 `img/` | [[quiry]] |",
+    "| 옛 스펙 | `설계/스펙-v1.md` (문의채팅 시절 초안이고 설계-v2가 대체) | [[quiry]] |",
+    "| 운영 | `운영/quiry-운영.md`, `운영/리소스와-비밀값.md`, `운영/설치와-연동.md` | [[quiry]] |",
+    "| 측정 기록 | `운영/성능측정-20261128.md` | [[사이트-교체]] |",
+    "| 이관 | `이관/quiry-이관.md`, `이관/수집결과.md`, 수집한 json 두 개 | [[채널톡-이관]] |",
+    "| 브랜드 | `브랜드/` 아래 문서와 `로고/`, `img/` | [[quiry]] |",
+  ].join("\n");
+  const notes = [
+    "quiry.md", "결정이력.md", "용어.md", "브랜드/레퍼런스-로고.md", "브랜드/로고-가이드.md", "브랜드/로고-방법론.md", "브랜드/브랜드.md",
+    "설계/UX라이팅.md", "설계/quiry-설계.md", "설계/고객식별.md", "설계/권한모델.md", "설계/디자인.md",
+    "설계/레퍼런스/디자인시스템-실측과-감사.md", "설계/레퍼런스/위젯-레퍼런스.md", "설계/레퍼런스/콘솔-레퍼런스.md",
+    "설계/설계-v2.md", "설계/스펙-v1.md", "설계/알림.md", "설계/위젯과로더.md", "설계/이벤트버스.md", "설계/테마토큰.md",
+    "운영/quiry-운영.md", "운영/리소스와-비밀값.md", "운영/설치와-연동.md", "운영/성능측정-20261128.md", "이관/quiry-이관.md", "이관/수집결과.md",
+  ];
+  assert.equal(notes.length, 27);
+  const g = noteGraph(table, [...notes, "templates/고객.md", "templates/제품.md", "templates/프로젝트.md"]);
+  assert.equal(g.legend.notes, 27);
+  assert.equal(g.legend.noteCategories.length, 10);
+  assert.equal(g.legend.noteCategories.reduce((a, c) => a + c.count, 0), 27);
+  assert.equal(g.legend.uncategorized, 0);
+  assert.equal(catOf(g, "설계/스펙-v1.md"), "옛 스펙");
+  assert.equal(catOf(g, "브랜드/로고-가이드.md"), "브랜드");
+});
