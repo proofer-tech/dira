@@ -202,7 +202,7 @@ export default async function Personas({
           {/* 들어오는 링크 둘 중 하나(DESIGN.md §페르소나 마켓 §화면 - 다이얼로그로 연다) —
               페이지 이동 대신 `MarketDialog`를 연다(티켓 `71c41084`). 이 화면은 서버
               컴포넌트라 트리거 값만 넘긴다(`settings-dialog.tsx`의 `trigger` 값 패턴과 같다). */}
-          <MarketDialog trigger="persona" />
+          <MarketDialog trigger="persona" projectId={id} />
           {personas.length > 0 && <CreatePersonaButton projectId={id} personas={personas.map((p) => p.name)} squads={squads.map((s) => s.name)} colors={project.personaColors} />}
         </div>
       </div>

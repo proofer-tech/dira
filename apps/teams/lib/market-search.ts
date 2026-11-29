@@ -18,3 +18,9 @@ export function matchesMarketSearch(
   const hay = [item.name, item.ownerName, ...item.tags, profileFirstLine].join(" ").toLowerCase();
   return hay.includes(q);
 }
+
+/** 가져오기 대화상자의 대상 프로젝트 기본값(DESIGN.md §P577). 현재 프로젝트가 목록에 있으면 그것,
+ *  없거나 안 넘어오면 첫 프로젝트, 목록이 비면 빈 문자열이다. */
+export function defaultImportTarget(projects: { id: string }[], projectId?: string): string {
+  return projects.find((p) => p.id === projectId)?.id ?? projects[0]?.id ?? "";
+}

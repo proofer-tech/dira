@@ -18,7 +18,7 @@ import {
   type MarketCardItem,
 } from "@/app/(app)/market/actions";
 import type { MarketItemDetail, MarketKind } from "@/lib/market";
-import { matchesMarketSearch } from "@/lib/market-search";
+import { defaultImportTarget, matchesMarketSearch } from "@/lib/market-search";
 import type { Locale } from "@/lib/i18n";
 import { EmptyState } from "@/components/empty-state";
 import { Markdown } from "@/components/markdown";
@@ -58,11 +58,14 @@ export function MarketPane({
   locale,
   items,
   projects,
+  projectId,
   onImported,
 }: {
   locale: Locale;
   items: MarketCardItem[];
   projects: Project[];
+  /** 프로젝트 화면에서 연 마켓이면 그 프로젝트 id. 가져오기 대상 기본값이 된다(§P577). */
+  projectId?: string;
   /** 가져오기가 끝난 뒤(다이얼로그를 안 닫고) 목록을 다시 읽으려는 부모에게 알린다
    *  (§페르소나 마켓 §화면 - 다이얼로그로 연다 결정 3). `/market` 페이지는 안 줘도 된다 —
    *  그 화면은 `revalidatePath`로 이미 다시 읽는다. */
@@ -197,6 +200,7 @@ export function MarketPane({
           locale={locale}
           item={selected}
           projects={projects}
+          projectId={projectId}
           favorite={favorites.has(selected.id)}
           onToggleFavorite={() => toggleFavorite(selected)}
           onClose={() => setSelected(null)}
@@ -212,7 +216,7 @@ export function MarketPane({
  *  `trigger` 값 패턴과 같은 이유다: 부르는 쪽 하나가 서버 컴포넌트라 JSX를 못 넘긴다 — 나머지는
  *  이 컴포넌트 하나가 진다. 목록은 열릴 때마다 `loadMarketPaneData`로 새로 읽는다(§결정 3) —
  *  `/market` 페이지의 최초 읽기와 같은 액션이라 조립 로직이 두 벌이 안 된다. */
-export function MarketDialog({ trigger }: { trigger: "landing" | "persona" }) {
+export function MarketDialog({ trigger, projectId }: { trigger: "landing" | "persona"; projectId?: string }) {
   const locale = useLocale();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -273,6 +277,7 @@ export function MarketDialog({ trigger }: { trigger: "landing" | "persona" }) {
               locale={locale}
               items={data.items}
               projects={data.projects}
+              projectId={projectId}
               onImported={() => reload({ silent: true })}
             />
           )}
@@ -402,6 +407,7 @@ function ItemDialog({
   locale,
   item,
   projects,
+  projectId,
   favorite,
   onToggleFavorite,
   onClose,
@@ -410,6 +416,7 @@ function ItemDialog({
   locale: Locale;
   item: MarketCardItem;
   projects: Project[];
+  projectId?: string;
   favorite: boolean;
   onToggleFavorite: () => void;
   onClose: () => void;
@@ -418,7 +425,7 @@ function ItemDialog({
   const t = useT();
   const [detail, setDetail] = useState<MarketItemDetail | null | "loading">("loading");
   const [mode, setMode] = useState<Mode>("detail");
-  const [targetId, setTargetId] = useState(projects[0]?.id ?? "");
+  const [targetId, setTargetId] = useState(defaultImportTarget(projects, projectId));
   const [asName, setAsName] = useState(item.name);
   const [version, setVersion] = useState(item.latest);
   const [overwrite, setOverwrite] = useState(false);
