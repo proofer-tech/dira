@@ -5364,7 +5364,7 @@ export const en: Record<string, string> = {
   "ontology.map.legend.docsMeaning": "A write-up that gathers several subjects on one page",
   "ontology.map.legend.mention": "Mention",
   "ontology.map.legend.notes": "Other notes",
-  "ontology.map.legend.uncategorized": "Uncategorized",
+  "ontology.map.legend.uncategorized": "Unclassified",
   "ontology.map.legend.categories": "Other note categories",
   "ontology.map.legend.moreCategories": "{n} more categories",
   "ontology.map.legend.fewerCategories": "Show fewer",
