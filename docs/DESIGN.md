@@ -8988,6 +8988,49 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P577. 프로젝트 화면에서 연 마켓의 가져오기는 그 프로젝트를 대상으로 미리 고른다 (요구 `d41931a0`, 왕복 0회)
+
+사람 요구(2026-11-29, 첨부 화면): 마켓에서 가져오기를 할 때 지금 프로젝트가 기본으로 선택되어 있어야 한다. 첨부 화면은
+`default` 스쿼드 화면에서 연 마켓에서 `archive-manager`를 가져오려는 장면이다. 대상 프로젝트 칸에 지금 프로젝트가 아니라
+`quiry`가 선택되어 있다.
+
+#### 원인 - 2026-11-29 코드 확인
+
+- `apps/teams/components/market-ui.tsx`의 `ItemDialog`가 대상 프로젝트를 `useState(projects[0]?.id ?? "")`로 시작한다.
+  목록의 첫 프로젝트가 늘 기본값이 된다.
+- 마켓이 열리는 자리는 셋이다. 페르소나 화면(`app/(app)/p/[project]/personas/[[...persona]]/page.tsx`)의
+  `<MarketDialog trigger="persona" />`, 랜딩의 `<MarketDialog trigger="landing" />`, 전역 화면 `/market`의 `<MarketPane>`이다.
+  페르소나 화면은 프로젝트 id(`id`)를 알지만 `MarketDialog`에 넘기지 않는다.
+
+#### 결정
+
+1. **`MarketDialog` - `MarketPane` - `ItemDialog`가 선택 속성 `projectId`(현재 프로젝트 id)를 차례로 넘긴다.** 페르소나 화면은
+   자기 `id`를 넘긴다.
+2. **`ItemDialog`의 대상 기본값은 `projectId`가 `projects` 안에 있으면 그 값이고, 없으면 지금처럼 `projects[0]`이다.**
+   사람은 지금처럼 칸에서 다른 프로젝트로 바꿀 수 있다.
+3. **랜딩과 `/market`은 바꾸지 않는다.** 둘 다 프로젝트 밖 화면이라 현재 프로젝트가 없고, 첫 프로젝트 기본값을 유지한다.
+4. 문구 - 엔진 - 가져오기 서버 동작(`importPersonaAction` - `importSquadAction`)은 바꾸지 않는다.
+
+```autonomy
+주도성 5 판단: 프로젝트 밖 화면(랜딩 - `/market`)의 기본값은 요구가 말하지 않았다. 현재 프로젝트가 없으므로 지금 동작을 유지한다.
+주도성 5 판단: 에픽을 열지 않는다. 화면 한 곳의 기본값이고 티켓이 둘이다.
+```
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P577-1 | GUI - 결정 1 - 2: `projectId`를 넘기고 대상 기본값을 그 프로젝트로 한다 + 단위 테스트 | developer | - | 발행 예정 |
+| P577-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P577-1 | 발행 예정 |
+
+#### 수용조건
+
+- [ ] 프로젝트 B(목록에서 첫 프로젝트가 아님)의 페르소나 화면에서 `마켓`을 열고 아무 항목의 `가져오기`를 누르면 `대상 프로젝트` 칸에
+  B가 선택되어 있다.
+- [ ] 같은 대화상자에서 칸을 다른 프로젝트로 바꾸고 가져오면 바꾼 프로젝트로 들어간다.
+- [ ] `/market`과 랜딩에서 연 마켓의 `가져오기`는 지금처럼 목록의 첫 프로젝트가 선택되어 있다.
+- [ ] `projectId`가 목록에 없는 값이면 첫 프로젝트가 선택된다(단위 테스트로 확인한다).
+- [ ] `cd apps/teams && pnpm exec tsc --noEmit`이 통과하고, 바뀐 파일의 테스트가 통과한다.
+- [ ] `git diff --stat master`에 `tick.sh` - `tickets.py` - `lib/i18n.ts`가 없다.
+
 ### P576. 공용 패키지로 넘어간 큐에 남은 옛 로컬 사본(`apm_modules/_local`) 때문에 페르소나가 `프로필 없음`으로 뜨지 않는다 (요구 `ed2a038d`, 왕복 0회)
 
 사람 요구(2026-11-28, proofer.tech 홈 대화): 마켓에서 페르소나와 스쿼드를 가져와도 계속 `프로필 없음`만 뜬다. 홈 대화가
