@@ -66,14 +66,18 @@ The website this page belongs to, `dira.proofer.tech`, collects visit totals thr
 Analytics without cookies. Those totals are page views counted by path, and they do not
 identify an individual visitor.
 
-Opening this page makes the support widget send a request to Channel Corporation's servers. A
-record of the visit remains even if you never open the chat window: your IP address, the
-region that address suggests, the date and time, and your browser and device.
+The support widget is quiry (`quiry.me`), which the Company runs itself. Opening this page
+makes your browser fetch the widget loader and the widget settings from the quiry server. That
+request goes out even if you never open the chat window, and the quiry server sees the
+connecting IP address, your browser, and the date and time. The chat window itself loads when
+you hover over or click the launcher. If this browser has shown the chat window before, it
+loads shortly after the page opens so unread replies can be shown. Loading the chat window
+creates one anonymous value that tells this browser apart.
 
-Open the chat window and what you write there is added to that: the question itself, and any
-name or contact detail you leave so a reply can reach you. This part is free text, so
-the Company does not decide in advance what goes into it. Leave out whatever you would rather
-not write, and ask anyway.
+Ask a question in the chat window and what you write there is added to that: the question
+itself, any name or email address you leave so a reply can reach you, and the address of the
+page you asked from. The question is free text, so the Company does not decide in advance what
+goes into it. Leave out whatever you would rather not write, and ask anyway.
 
 ## 3. What is never processed
 
@@ -98,11 +102,17 @@ The app plants no cookies. It does not use `gtag.js`; the server sends events st
 Google Analytics 4 over the Measurement Protocol. Vercel Analytics, which the website uses,
 is cookieless as well.
 
-There is one cookie, and it is on the website: `_dd_s_v2`, planted by the support widget.
-Channel Talk watches the widget's errors and performance with that value. It tells one
-browser session from another and is not tied to a name or an account. The cookie appears even
-if you never open the chat window. To shut out the widget entirely, block requests to
-`cdn.channel.io` and `api.channel.io` in your browser.
+The support widget plants no cookies either. It keeps values in browser storage
+(localStorage) instead.
+
+| Name | Where | What | How long |
+|---|---|---|---|
+| Values starting with `quiry:` | This website (`dira.proofer.tech`) | The launcher's color, position, and logo, and whether this browser has shown the chat window | Until you clear browser storage |
+| Widget session | The chat window (`quiry.me`) | An anonymous value that tells visitors apart, and picking up an earlier conversation | Until you clear browser storage |
+
+The first value appears even if you never open the chat window. It is not tied to a name or an
+account. The second appears when the chat window loads. To shut out the widget entirely, block
+requests to `quiry.me` in your browser.
 
 ## 5. Retention and deletion
 
@@ -127,16 +137,17 @@ until their 90 days are up and are then destroyed.
 | Processor | Work | Country |
 |---|---|---|
 | Google LLC | Collecting and analyzing GA4 events | United States |
-| Vercel Inc. | Website hosting and visit totals; receiving and storing error reports | United States |
-| Channel Corporation | Answering questions through the support widget | - |
+| Vercel Inc. | Website hosting and visit totals; receiving and storing error reports; running the support widget | United States |
+| Supabase, Inc. | Storing support widget conversations and contact details | United States |
+| Plus Five Five, Inc. (Resend) | Sending support widget verification codes and reply notification emails | United States |
 
-Channel Corporation is a Korean company, and the cloud Channel Talk runs on is the AWS Seoul
-region. So nothing in this arrangement leaves the country. That company does hand part of its
-own work abroad, though.
-Sections 6 and 7 of the [Channel Talk privacy policy](https://channel.io/kr/privacy) carry
-that list (checked 2026-08-04).
+The Company runs the support widget, quiry, itself. So the widget is not a processor; the
+companies quiry relies on are in the table above. quiry runs on Vercel's Seoul region, and
+conversations are stored in Supabase's Seoul region. Both companies are operated by US
+entities, so the table lists the United States regardless of where the data is stored. Resend
+sends email from the United States.
 
-Beyond these three, the Company gives personal information to no third party.
+Beyond these four, the Company gives personal information to no third party.
 
 ## 7. Your rights
 
@@ -168,7 +179,7 @@ Beyond these three, the Company gives personal information to no third party.
 
 ## 10. Effective date
 
-This policy takes effect on 2026-10-21. This revision adds error reports from the app
-(`dira teams`). Changed are the install identifier entry and the error report items in section 2, the scope note in section 3,
-the 90-day retention in section 5, Vercel's processing work in section 6, and turning off and
-deleting in section 7. The version before it took effect on 2026-08-04.
+This policy takes effect on 2026-11-29. This revision replaces the website's support widget
+with quiry, which the Company runs itself. Changed are the support widget entry in section 2,
+cookies and storage in section 4, and the processor table in section 6. The version before it
+took effect on 2026-10-21 and added error reports from the app.
