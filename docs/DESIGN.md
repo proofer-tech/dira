@@ -9039,7 +9039,7 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 |---|---|---|---|---|
 | P579-1 | 프로토콜 - `packages/dira-protocols/ontology.md` §마이그레이션 절차에 `## 그 밖의 노트` 표 의무와 형식(결정 2 - 3), materialize 사본 반영 `ed4e6f75` | developer | - | 발행 |
 | P579-2 | 앱 - `buildOntologyGraph`가 `SCHEMA.md` 표를 풀어 `note` 노드에 분류를 붙이고 분류별 수를 내며, `templates/`를 뺀다(결정 2 - 4 - 5), 순수 함수 테스트 `6a008151` | developer | - | 발행 |
-| P579-3 | 시각 사양 - 범례의 분류 줄 - `미분류` 줄 - 분류별 노드 구분 - 노드 카드의 분류 표시(결정 4) `a9658b51` | designer | - | 발행 |
+| P579-3 | 시각 사양 - 범례의 분류 줄 - `미분류` 줄 - 분류별 노드 구분 - 노드 카드의 분류 표시(결정 4) `a9658b51` | designer | - | 완료 - §비주얼 §82 |
 | P579-4 | 앱 - 지도 화면(`components/ontology-map.tsx`)이 분류 줄을 그리고 켜고 끄며 카드에 분류를 보인다, i18n ko - en `3128c11b` | developer | P579-2, P579-3 | 발행 |
 | P579-5 | 매뉴얼 - `apps/teams/docs/ontology.md` ko - en의 지식 지도와 §마이그레이션 문단 `b1b01954` | writer | - | 발행 |
 | P579-6 | QA - 아래 수용조건을 quiry 온톨로지에서 판정 `085d66bd` | qa | P579-1, P579-4 | 발행 |
