@@ -398,7 +398,8 @@ def test_apply_idempotent_and_layout():
         assert r.returncode == 0, r.stdout + r.stderr
         lst = t.migrate("list").stdout
         assert "0002-apm-packages" in lst and "적용됨" in lst, lst
-        team = os.path.join(t.proj, "dira-team")
+        team = os.path.join(t.root, "team")  # P581: 처음부터 큐 안
+        assert not os.path.exists(os.path.join(t.proj, "dira-team"))
         assert readu(team + "/personas/dev/PROFILE.md") == "# dev\n개발자 프로필\n"
         assert readu(team + "/personas/dev/skills.md").endswith("없는 스킬\n")
         assert "../../skills/x" in readu(team + "/personas/dev/apm.yml") and "ghost" not in readu(team + "/personas/dev/apm.yml")
@@ -408,7 +409,7 @@ def test_apply_idempotent_and_layout():
         assert os.path.isfile(team + "/protocols/only-here.md")
         assert not os.path.exists(team + "/protocols/CORE.md"), "공용과 같은 문서는 로컬에 안 둔다"
         ty = readu(team + "/apm.yml")
-        assert "../packages/dira-protocols" in ty and "./protocols" in ty and "./personas/dev" in ty and "./squads/default" in ty, ty
+        assert "../../packages/dira-protocols" in ty and "./protocols" in ty and "./personas/dev" in ty and "./squads/default" in ty, ty
         # 마켓 기록 -> 사본 + 의존성, 레지스트리 키 삭제
         assert "version: 3.0.0" in readu(team + "/market/persona/dira/writer/apm.yml")
         assert "./market/persona/dira/writer" in ty and not os.path.exists(team + "/personas/writer")
@@ -419,7 +420,7 @@ def test_apply_idempotent_and_layout():
         assert readu(t.proj + "/.apm/skills/devskill/SKILL.md") == "# devskill\n"
         assert readu(t.proj + "/.claude/skills/devskill/SKILL.md") == "# devskill\n"
         assert readu(t.proj + "/.claude/settings.json") == "{}\n"
-        assert "dira-team/apm_modules/" in readu(t.proj + "/.gitignore")
+        assert "dira-team" not in readu(t.proj + "/.gitignore")
         # 정본 하나: 큐의 PROFILE/skills.md/squads 는 지워졌고 materialize 가 코어를 낸다
         assert not os.path.exists(t.root + "/personas/dev/PROFILE.md") and not os.path.exists(t.root + "/squads")
         assert "dira_apm materialize" in readu(t.root + "/protocols/CORE.md")
@@ -429,7 +430,7 @@ def test_apply_idempotent_and_layout():
         # 커밋 하나
         log = git(t.proj, "log", "--format=%s").stdout.split("\n")
         assert log[0] == "dira - APM 전환 (P506)", log
-        assert ".dira" not in git(t.proj, "show", "--stat", "--format=", "HEAD").stdout.replace("dira-team", "")
+        assert ".dira" not in git(t.proj, "show", "--stat", "--format=", "HEAD").stdout
         # 멱등: 항목을 다시 돌려도(기록 지우고) 파일이 같고 커밋이 안 늘어난다
         before, n = t.tree(), len(log)
         applied = t.root + "/migrations/applied.json"
@@ -461,7 +462,7 @@ def test_dryrun_mismatch_fails_and_restores():
         assert t.tree().keys() >= before.keys()
         for k, v in before.items():
             assert t.tree().get(k) == v, "복원이 안 됐다: " + k
-        assert not os.path.exists(os.path.join(t.proj, "dira-team/apm.yml"))
+        assert not os.path.exists(os.path.join(t.root, "team/apm.yml"))
         assert len(git(t.proj, "log", "--format=%s").stdout.split("\n")) == 2, "실패했는데 커밋이 났다"
     finally:
         t.done()
@@ -471,10 +472,10 @@ def test_commit_skips_project_hooks():
     t = Proj02()
     try:
         hook = os.path.join(t.proj, ".git", "hooks", "pre-commit")
-        w(hook, "#!/bin/sh\necho 훅이 고침 >> \"$PWD/dira-team/apm.yml\"\ngit add -A dira-team\n")
+        w(hook, "#!/bin/sh\necho 훅이 고침 >> \"$PWD/apm.yml\"\ngit add -A apm.yml\n")
         os.chmod(hook, 0o755)
         assert t.migrate("apply").returncode == 0
-        assert "훅이 고침" not in readu(os.path.join(t.proj, "dira-team/apm.yml"))
+        assert "훅이 고침" not in readu(os.path.join(t.proj, "apm.yml"))
         assert "APM" in git(t.proj, "log", "-1", "--format=%s").stdout
     finally:
         t.done()
@@ -491,7 +492,32 @@ def test_revert_restores_files():
             if k.startswith(".claude/") or k == ".gitignore" and False:
                 continue
             assert t.tree().get(k) == v, "되돌림이 안 됐다: " + k
-        assert not os.path.exists(os.path.join(t.proj, "dira-team/apm.yml"))
+        assert not os.path.exists(os.path.join(t.root, "team/apm.yml"))
+    finally:
+        t.done()
+
+
+def test_0002_writes_team_in_queue_then_0003_noop():
+    """P581-2: <큐>/personas 만 있는 옛 배치에 0002 -> <큐>/team, 그 뒤 0003 은 할 일이 없다."""
+    t = Proj02()
+    try:
+        os.symlink(os.path.join(HERE, "migrations", "0003_team_into_queue.py"), os.path.join(t.mig, "0003_team_into_queue.py"))
+        w(t.proj + "/.gitignore", ".dira\n")
+        git(t.proj, "add", "-A")
+        git(t.proj, "commit", "-q", "-m", "gitignore")
+        r = t.migrate("apply")
+        assert r.returncode == 0, r.stdout + r.stderr
+        applied = json.load(open(t.root + "/migrations/applied.json"))
+        assert applied["0002-apm-packages"]["state"] == "ok" and applied["0003-team-into-queue"]["state"] == "ok", applied
+        assert os.path.isfile(t.root + "/team/apm.yml")
+        assert not os.path.exists(t.proj + "/dira-team")
+        assert "dira-team" not in readu(t.proj + "/.gitignore")
+        env = dict(t.env, TICKET_ROOT=t.root)
+        rc = subprocess.run([sys.executable, os.path.join(HERE, "dira_apm.py"), "check", t.proj], env=env, capture_output=True, text=True)
+        assert rc.returncode == 0, rc.stdout + rc.stderr
+        subj = t.subjects() if hasattr(t, "subjects") else git(t.proj, "log", "--format=%s").stdout.split("\n")
+        assert not any("(P509)" in x for x in subj), subj
+        assert any("(P506)" in x for x in subj), subj
     finally:
         t.done()
 

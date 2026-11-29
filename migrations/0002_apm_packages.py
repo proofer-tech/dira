@@ -1,4 +1,4 @@
-"""페르소나 - 스킬 - 스쿼드 - 프로토콜을 dira-team/ APM 패키지로 옮긴다 (DESIGN.md P506, 항목 0002).
+"""페르소나 - 스킬 - 스쿼드 - 프로토콜을 <큐>/team/ APM 패키지로 옮긴다 (DESIGN.md P506, 항목 0002).
 
 적용 순서와 근거는 DESIGN.md "마이그레이션 항목 migrations/0002_apm_packages.py" 절이다.
 memory/ 는 읽지도 옮기지도 않는다. 표준 라이브러리만 쓴다.
@@ -89,7 +89,7 @@ def _public_pkg(ctx):
 def _plan(ctx):
     """원본(.dira 쪽)을 훑어 만들 파일 {경로: 바이트 또는 ('copy', 원본)}과 의존성을 정한다. 이미 옮긴 뒤면 원본이 없다."""
     q, proj = ctx.root, ctx.project_dir
-    team = os.path.join(proj, "dira-team")
+    team = os.path.join(q, "team")  # P581 결정 3: 처음부터 큐 안
     mk = _market(ctx)
     plan, deps, srcs = {}, [], []
     # 스킬 이름 -> 원본 디렉터리 (~/.claude/skills 에 SKILL.md 가 있는 것만)
@@ -185,7 +185,7 @@ def _plan(ctx):
 
     # 공용 의존성 + dira-team/apm.yml
     if os.path.isfile(os.path.join(proj, "packages", "dira-protocols", "apm.yml")):
-        pub_dep = "../packages/dira-protocols"
+        pub_dep = "../../packages/dira-protocols"  # <큐>/team 기준(P509 결정 5)
     else:
         pub_dep = "%s/dira-protocols#dira-protocols-v1.0.1" % PUBLIC_PKG_REPO
     plan[os.path.join(team, "apm.yml")] = ("team", [pub_dep, "./protocols"] + sorted(set(deps)))
@@ -218,7 +218,7 @@ def targets(ctx):
     for old, new in _dev_skills(ctx):
         t += [old, new]
     t += [os.path.join(proj, ".gitignore"), os.path.join(proj, "apm.yml"), os.path.join(proj, "apm.lock.yaml"),
-          os.path.join(proj, "dira-team", "apm.lock.yaml")]
+          os.path.join(q, "team", "apm.lock.yaml")]
     return sorted(set(os.path.abspath(x) for x in t))
 
 
@@ -237,15 +237,6 @@ def _run_apm(ctx, cmd):
     r = subprocess.run([sys.executable, os.path.join(ctx.engine, "dira_apm.py"), cmd, ctx.project_dir, "--no-frozen"],
                        capture_output=True, text=True, env=env)
     return r.returncode, (r.stdout + r.stderr).strip()
-
-
-def _gitignore(ctx):
-    p = os.path.join(ctx.project_dir, ".gitignore")
-    cur = _read(p).decode() if os.path.isfile(p) else ""
-    have = set(cur.splitlines())
-    add = [l for l in ("dira-team/apm_modules/", "dira-team/.claude/", "dira-team/.agents/") if l not in have]
-    if add:
-        _put(p, (cur + ("" if not cur or cur.endswith("\n") else "\n") + "\n".join(add) + "\n").encode())
 
 
 def _market_backup(ctx, mk):
@@ -286,7 +277,6 @@ def apply(ctx):
     for old, new in _dev_skills(ctx):
         _put(new, _read(old))
         os.remove(old)
-    _gitignore(ctx)  # 7
     rc, out = _run_apm(ctx, "install")
     if rc:
         raise RuntimeError("dira_apm install 실패 rc %d: %s" % (rc, (out.splitlines() or ["?"])[-1]))
@@ -339,7 +329,7 @@ def _dryrun_one(ctx, persona, tmp):
                         os.symlink(os.path.join(src, n, "memory"), os.path.join(root, e, n, "memory"))
             else:
                 os.symlink(src, os.path.join(root, e))
-        for e in ("dira-team", "packages", "apm.yml"):
+        for e in ("packages", "apm.yml"):
             if os.path.exists(os.path.join(ctx.project_dir, e)):
                 os.symlink(os.path.join(ctx.project_dir, e), os.path.join(proj, e))
         with open(os.path.join(root, "workers", "w1.sh"), "w") as f:
@@ -365,7 +355,7 @@ def _dryruns(ctx):
     pdir = os.path.join(ctx.root, "personas")
     names = [n for n in sorted(os.listdir(pdir)) if os.path.isdir(os.path.join(pdir, n))] if os.path.isdir(pdir) else []
     for n in names:
-        has = os.path.isfile(os.path.join(pdir, n, "PROFILE.md")) or os.path.isdir(os.path.join(ctx.project_dir, "dira-team"))
+        has = os.path.isfile(os.path.join(pdir, n, "PROFILE.md")) or os.path.isdir(os.path.join(ctx.root, "team"))
         if not has:
             continue
         with tempfile.TemporaryDirectory() as tmp:
@@ -383,7 +373,7 @@ def _commit(ctx):
         return
     # 프로젝트의 husky/lint-staged 가 dira-team 을 서식 변환하지 못하도록 --no-verify 로 커밋한다(verify 는 커밋 전에 끝난다)
     paths = []
-    for p in ("apm.yml", "apm.lock.yaml", ".apm", ".claude/skills", "dira-team", ".gitignore"):
+    for p in ("apm.yml", "apm.lock.yaml", ".apm", ".claude/skills", ".gitignore"):
         if os.path.exists(os.path.join(proj, p)):
             # 무시된 경로나 빈 디렉터리는 git 이 모르는 pathspec 이라 commit 이 거부하므로 뺀다
             subprocess.run(["git", "-C", proj, "add", "-A", "--", p], capture_output=True)
