@@ -912,7 +912,17 @@ def _result_of(root, h, path, lines, end):
 
 
 def ticket_task(root, h):
-    """티켓 하나의 작업 상태. 파일만 읽는다(작업 표 없음). continued:는 끝까지 따라간다(순환은 멈춘다)."""
+    """티켓 하나의 작업 상태. 파일만 읽는다(작업 표 없음). continued:는 끝까지 따라간다(순환은 멈춘다).
+    경로를 찾은 뒤 읽기 전에 워커가 이름을 바꾸면(.wip -> .done) 그 경로가 사라진다. 그때는 다시 찾는다."""
+    for _ in range(4):
+        try:
+            return _ticket_task_once(root, h)
+        except FileNotFoundError:
+            continue
+    return _ticket_task_once(root, h)
+
+
+def _ticket_task_once(root, h):
     T = _tickets()
     sfx, path = _ticket_state(root, h)
     first_path, seen, mtime = path, {nfc(h)}, os.path.getmtime(path)
