@@ -8988,6 +8988,44 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P582. 설정을 열 때 Vercel 줄이 오류로 뜨지 않고 실제 연결 상태를 보인다 (요구 `0a9c0ae7`, 왕복 0회)
+
+사람 요구(2026-11-30, 첨부 화면): *"설정에 처음 들어오면 vercel 연결이 무조건 끊겨있네요"*. 첨부 화면에서는 환경변수 영역의
+Vercel 줄이 "데스크톱 앱에 연결할 수 없습니다. 앱이 실행 중인지 확인하세요."와 재시도 버튼을 보이고, 바로 아래 변수 목록은
+정상으로 나온다.
+
+#### 현재 - 2026-11-30 코드 실측
+
+- 실행 중인 앱의 브리지에 `GET /env/v1/vercel/status`를 직접 보내면 매번 405 `{"error":"method"}`가 온다. 같은 연결 정보로
+  보낸 `GET /env/v1/list`는 200이다.
+- 원인은 `apps/desktop/env-bridge.ts`의 메서드 검사다. 뒤쪽 항 `(op !== "list" && req.method !== "POST")`가 `vercel/status`를
+  빼지 않아서, GET 전용 경로인 `vercel/status`가 항상 405로 거절된다(`c39c879c`부터).
+- `components/vercel-env-line.tsx`는 설정을 열 때 상태를 한 번 읽는다. 405 응답은 `vercelErr`에서 `unavailable`이 되어 오류
+  문구로 그려진다. 재시도 버튼은 POST인 `connect`를 부르므로 누르면 연결됨으로 바뀐다. 그래서 "처음 들어올 때만 끊겨 보인다".
+- 열 때 상태가 오류로 끝나므로 DESIGN §Vercel 환경변수 연동 동기화 규칙 3항(설정을 열 때 한 번 동기화)도 실행되지 않는다.
+
+#### 결정
+
+1. **메서드 검사를 고친다.** `list`와 `vercel/status`는 GET만, 나머지는 POST만 받는다. 고치는 파일은 `apps/desktop/env-bridge.ts`
+   하나이고 화면 코드는 고치지 않는다.
+2. **회귀 시험을 둔다.** 브리지 시험(`apps/desktop/env-store.test.ts` 또는 같은 자리의 시험)에서 `vercel/status` GET이 200이고
+   POST가 405이며, `vercel/connect` GET이 405인 것을 확인한다.
+3. 사용자에게 닿으려면 데스크톱 앱 릴리스가 필요하다. 릴리스는 이 블록의 범위가 아니다.
+
+주도성 5 판단: 엔진이 아니라 데스크톱 앱(`apps/desktop`) 수정이라 사람 승인 없이 낸다. 오류 표시 문구 개선은 원인이 사라지면 필요 없으므로 넣지 않는다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P582-1 | 데스크톱 - 브리지 메서드 검사(결정 1)와 회귀 시험(결정 2) | developer | - | 발행 예정 |
+
+**한 장이다.** 한 줄 수정과 시험이라 QA를 따로 두지 않고 아래 수용조건을 developer 티켓의 `## Done when`으로 쓴다.
+
+#### 수용조건
+
+- [ ] 고친 브리지에 `GET /env/v1/vercel/status?project=<루트>`를 보내면 200이고 본문 `state`가 `login_required` - `unlinked` - `connected` 중 하나다.
+- [ ] 같은 경로에 POST를 보내면 405이고, `GET /env/v1/vercel/connect`도 405다.
+- [ ] 위 두 줄이 `apps/desktop`의 시험으로 들어 있고 그 시험이 통과한다. `git diff --stat`에 `apps/desktop/env-bridge.ts`와 시험 파일만 있다.
+
 ### P581. 마이그레이션 오버레이가 완료된 프로젝트를 접어 진행 중인 줄을 위에 보이고, `0002`가 처음부터 `.dira/team/`에 쓴다 (요구 `0a6428f4`, 왕복 0회)
 
 사람 요구(2026-11-29, 첨부 화면): *"1. 프로젝트가 너무 많아서 완료된 마이그레이션이 쌓여 위가 안보입니다.
