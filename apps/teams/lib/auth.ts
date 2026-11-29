@@ -765,6 +765,104 @@ function foldRaw(raw: string): { text: string; rawIndex: number[]; gapAt: boolea
   return { text, rawIndex, gapAt };
 }
 
+/** raw를 터미널처럼 칸 격자에 적용한 **최종 화면**의 줄들이다. 설치본 CLI(2.1.321 실측)의
+ *  렌더러는 프레임이 바뀔 때 앞 프레임과 **다른 칸만** 쓰고 같은 글자가 있던 칸은 CHA로
+ *  건너뛴다(오류 문구 `code`가 `c\x1b[57Gde`로 왔다) — 토큰 글자가 앞 화면(URL 줄)의 같은 칸과
+ *  겹치면 raw에 그 글자가 아예 없다. `foldRaw`는 escape를 지우기만 해서 못 되살리고, 격자는
+ *  앞 프레임이 남긴 글자를 그대로 들고 있어 되살린다. 폭-높이는 `setupCmd`의 `stty`와 같다.
+ *  ponytail: 커서 이동-줄 지우기-줄바꿈-자동 줄넘김만 흉내 낸다. 글자 폭(wide char)은 1칸으로
+ *  센다 — 토큰 줄은 절대 컬럼(CHA)으로 그려지므로 영향이 없다. */
+function screenRows(raw: string, cols = 200, rows = 50): string[] {
+  const buf: string[][] = [[]];
+  let top = 0;
+  let r = 0;
+  let c = 0;
+  let saved = [0, 0];
+  const line = () => {
+    while (buf.length <= top + r) buf.push([]);
+    return buf[top + r];
+  };
+  const down = () => {
+    if (r === rows - 1) top++;
+    else r++;
+    line();
+  };
+  let i = 0;
+  while (i < raw.length) {
+    OSC_Y.lastIndex = i;
+    const osc = OSC_Y.exec(raw);
+    if (osc) {
+      i += osc[0].length;
+      continue;
+    }
+    CSI_Y.lastIndex = i;
+    const csi = CSI_Y.exec(raw);
+    if (csi) {
+      i += csi[0].length;
+      const s = csi[0];
+      const f = s[s.length - 1];
+      if (/[?>=!]/.test(s[2] ?? "")) continue; // 모드 설정(`?25l` 등)은 커서를 안 옮긴다
+      const ps = s.slice(2, -1).split(";").map((x) => parseInt(x, 10));
+      const n = Number.isFinite(ps[0]) && ps[0] > 0 ? ps[0] : 1;
+      const p0 = Number.isFinite(ps[0]) ? ps[0] : 0;
+      if (f === "G" || f === "`") c = n - 1;
+      else if (f === "C") c += n;
+      else if (f === "D") c = Math.max(0, c - n);
+      else if (f === "A") r = Math.max(0, r - n);
+      else if (f === "B") r = Math.min(rows - 1, r + n);
+      else if (f === "E") (r = Math.min(rows - 1, r + n)), (c = 0);
+      else if (f === "F") (r = Math.max(0, r - n)), (c = 0);
+      else if (f === "d") r = Math.min(rows - 1, n - 1);
+      else if (f === "H" || f === "f") {
+        r = Math.min(rows - 1, n - 1);
+        c = (Number.isFinite(ps[1]) && ps[1] > 0 ? ps[1] : 1) - 1;
+      } else if (f === "K") {
+        const l = line();
+        if (p0 === 2) l.length = 0;
+        else if (p0 === 1) for (let k = 0; k <= c && k < l.length; k++) l[k] = " ";
+        else l.length = Math.min(l.length, c);
+      } else if (f === "X") {
+        const l = line();
+        for (let k = c; k < c + n && k < l.length; k++) l[k] = " ";
+      } else if (f === "J") {
+        if (p0 === 0) {
+          line().length = Math.min(line().length, c);
+          for (let k = top + r + 1; k < buf.length; k++) buf[k] = [];
+        } else if (p0 === 2 || p0 === 3) for (let k = top; k < buf.length; k++) buf[k] = [];
+      }
+      line();
+      continue;
+    }
+    const ch = raw[i];
+    if (ch === "\x1b") {
+      if (raw[i + 1] === "7") saved = [r, c];
+      else if (raw[i + 1] === "8") [r, c] = saved;
+      i += 2;
+      continue;
+    }
+    i += 1;
+    if (ch === "\r") c = 0;
+    else if (ch === "\n") down();
+    else if (ch === "\b") c = Math.max(0, c - 1);
+    else if (ch >= " ") {
+      if (c >= cols) (c = 0), down();
+      const l = line();
+      while (l.length < c) l.push(" ");
+      l[c] = ch;
+      c++;
+    }
+  }
+  return buf.map((l) => l.join(""));
+}
+
+/** 최종 화면에서 집은 토큰 — 같은 토큰이 여러 번 그려졌으면 **마지막** 것이다. 화면의 한
+ *  줄은 토큰 `Text` 하나라 뒤 안내문이 붙지 않는다(안내문은 다른 줄이다). */
+function screenToken(raw: string): string | null {
+  let hit: string | null = null;
+  for (const row of screenRows(raw)) hit = TOKEN_RE.exec(row)?.[0] ?? hit;
+  return hit;
+}
+
 /** `feed()`가 부른다 — escape 없는 이어붙인 텍스트에서 첫 토큰을 집는다. 토막 사이에 escape가
  *  있든 줄바꿈이 있든 `foldRaw`가 이미 이어 놨으므로 `TOKEN_RE`를 그대로 쓴다. */
 function extractToken(raw: string): string | null {
@@ -825,6 +923,9 @@ export async function verifiedToken(
   cand: string,
   locale: Locale = DEFAULT_LOCALE,
   gapCuts: number[] = [],
+  /** 최종 화면에서 읽은 값(`screenToken`). 이어붙인 값의 절삭으로는 못 만드는 값이라(렌더러가
+   *  건너뛴 글자) 낱말 경계 다음, 한 자씩 줄이기 전에 묻는다 — 종전 순서는 그대로 둔다. */
+  screen: string | null = null,
 ): Promise<{ token: string } | { error: string }> {
   let asked = false;
   const seen = new Set<number>();
@@ -845,6 +946,16 @@ export async function verifiedToken(
   for (const n of [cand.length, ...gapCuts]) {
     const hit = await tryLen(n);
     if (hit !== undefined) return { token: hit };
+  }
+  if (screen && screen !== cand && screen.length >= MIN_TOKEN_LEN) {
+    try {
+      const res = await probeClaudeToken(screen);
+      asked = true;
+      await res.arrayBuffer().catch(() => {});
+      if (res.status !== 401) return { token: screen };
+    } catch {
+      // 타임아웃·단절 — 판정한 것이 아니다
+    }
   }
   for (let n = cand.length - 1; n >= MIN_TOKEN_LEN && cand.length - n <= MAX_TRIM; n--) {
     const hit = await tryLen(n);
@@ -1003,7 +1114,9 @@ export function startSetup(locale: Locale = DEFAULT_LOCALE): SetupState {
     // 덮어쓰기가 아니라 목록 append다 — 활성은 `addToken`의 `reconcileActive` 판정을 그대로
     // 따른다(§0-13 §화면, P179). eligible한 활성이 이미 있으면 대기로 들어간다
     // 잡은 값을 그대로 안 담는다 — `verifiedToken`이 재그리기 잔여물을 떼어 낸다(위 주석)
-    verifiedToken(token, locale, tokenGapCuts(s.raw))
+    // 최종 화면에서 읽은 값도 같이 넘긴다 — 렌더러가 건너뛴 칸(앞 프레임과 같은 글자)까지 든
+    // 유일한 값이다(위 `screenRows`)
+    verifiedToken(token, locale, tokenGapCuts(s.raw), screenToken(s.raw))
       .then(async (v) => {
         if ("error" in v) {
           s.error = v.error;

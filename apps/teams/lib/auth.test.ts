@@ -322,6 +322,46 @@ test("startSetup — 토큰 다음 줄에 CHA로 이어 붙은 안내문이 와�
   stopSetup();
 });
 
+test("startSetup — 렌더러가 앞 프레임과 같은 칸을 건너뛰어 토큰 글자가 raw에 없어도 화면에서 읽어 저장한다", async () => {
+  process.env.TICKET_LOCAL = mkdtempSync(path.join(tmpdir(), "fst-auth-diff-"));
+  // CLI 2.1.321 실측: 프레임이 바뀌면 다른 칸만 쓰고 같은 글자 칸은 CHA로 건너뛴다(`c\x1b[57Gde`).
+  // 앞 프레임의 URL 줄과 같은 칸에 같은 글자가 있으면 토큰의 그 글자는 raw에 안 온다. 값은 지어낸 것이다
+  const ALPHA = "abcdefghijKLMNOP0123_-";
+  const TOKEN = "sk-ant-oat01-" + Array.from({ length: 95 }, (_, k) => ALPHA[(k * 7) % ALPHA.length]).join("");
+  const PREV = Array.from(TOKEN, (ch, k) => (k < 20 ? "https://x.y/?code=ab"[k] : k % 5 === 0 ? ch : "Z")).join("");
+  let diff = "";
+  for (let k = 0; k < TOKEN.length; ) {
+    if (TOKEN[k] === PREV[k]) {
+      k++;
+      continue;
+    }
+    let run = "";
+    const at = k;
+    while (k < TOKEN.length && TOKEN[k] !== PREV[k]) run += TOKEN[k++];
+    diff += `\\033[${at + 1}G${run}`;
+  }
+  const GLUED = ["Store", "this", "token"].map((w, k) => (k === 0 ? w : `\\033[${k * 8}G${w}`)).join("");
+  stubClaude(
+    `printf '${PREV}\\r\\n\\r\\nPaste\\033[8Gcode\\r\\n'\nsleep 0.2\n` +
+      `printf '\\033[3A\\r${diff}\\r\\n\\r\\n${GLUED}\\033[K\\r\\n'\nsleep 60`,
+  );
+  armPidfile();
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (_u: string, init: { headers: Record<string, string> }) =>
+    new Response("{}", { status: init.headers.authorization === `Bearer ${TOKEN}` ? 200 : 401 })) as unknown as typeof fetch;
+  try {
+    startSetup();
+    await until(() => !!pollSetup().savedAt || !!pollSetup().error);
+  } finally {
+    globalThis.fetch = orig;
+  }
+  const s = pollSetup();
+  assert.strictEqual(s.error, undefined, s.error);
+  const saved = await import("node:fs/promises").then((fs) => fs.readFile(tokenPath(), "utf8"));
+  assert.strictEqual(saved, TOKEN);
+  stopSetup();
+});
+
 test("startSetup — 토큰을 잡고 저장이 기록되기 전에 폴링이 끼어도 running:false+savedAt 없음+error 없음인 순간이 없다 (§0-13 §저장이 끝나면)", async () => {
   process.env.TICKET_LOCAL = mkdtempSync(path.join(tmpdir(), "fst-auth-window-"));
   stubClaude(`printf 'sk-ant-oat01-${"y".repeat(40)}\\r\\n'\nsleep 60`);
