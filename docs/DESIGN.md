@@ -8988,6 +8988,35 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P580. 마켓에서 가져온 페르소나를 티켓 발행 - 담당 변경 선택지에서 고를 수 있다 (요구 `0108af5a`, 왕복 0회)
+
+사람 요구(2026-11-29, 첨부 화면): *"마켓에서 가져온 페르소나를 선택할 수 없네요"*.
+첨부 화면은 티켓 발행 다이얼로그의 persona 드롭다운이고, 선택지가 `없음`과 `archive-manager` 둘뿐이다.
+
+#### 현재 - 2026-11-29 코드 실측
+
+- 마켓 가져오기는 `team/` 프로젝트에서 `<큐>/team/market/personas/<owner>/<name>`에 사본을 두고 `apm.yml`에 의존성을 더한다
+  (`lib/market.ts` `importToTeam`). `<큐>/personas/<name>/`은 만들지 않는다.
+- 엔진은 이 페르소나를 디스패치할 수 있다. `tick.sh`가 `dira_apm.py list <프로젝트> persona`로 PROFILE.md 위치를 찾는다.
+- 페르소나 화면만 `lib/apm.ts` `overlayPersonas`로 패키지에만 있는 이름을 더한다. 발행 - 담당 변경 선택지를 만드는
+  보드(`board/page.tsx` `personaChoices`), 프로젝트 홈(`p/[project]/page.tsx`), 티켓 상세(`tickets/[hash]/page.tsx`)는
+  `listPersonas(config.personas)`만 읽어서 `<큐>/personas/` 디렉터리가 없는 이름이 빠진다.
+
+#### 결정
+
+1. 선택지의 출처를 페르소나 화면과 같게 맞춘다. `team/apm.yml`이 있는 프로젝트에서는 `packageNames(큐, "persona")`가 주는
+   이름을 더하고, PROFILE.md 본문 유무는 `resolveHome` 위치에서 판정한다. 판정 코드를 한 함수로 모으고 세 화면이 그것을 부른다.
+2. `team/`이 없는 프로젝트는 지금과 같다.
+3. 엔진은 고치지 않는다.
+
+#### 수용조건
+
+- P580-1. `team/apm.yml`이 있고 마켓에서 가져온 페르소나 X가 `<큐>/team/market/personas/` 아래에만 있는 프로젝트에서,
+  보드의 티켓 발행 다이얼로그 persona 드롭다운에 X가 나온다. 홈의 발행 다이얼로그와 티켓 상세의 담당 변경 선택지에도 나온다.
+- P580-2. X를 골라 발행한 티켓 파일 fm이 `persona: X`다.
+- P580-3. `team/`이 없는 프로젝트의 선택지는 고치기 전과 같다(`<큐>/personas/` 중 PROFILE.md가 있는 이름).
+- P580-4. 새 판정 함수에 단위 테스트가 있고, 패키지에만 있는 이름이 포함되는 경우와 `team/`이 없는 경우를 둘 다 검사한다.
+
 ### P579. 마이그레이션이 객체가 아닌 노트를 빠짐없이 분류하고, 지도가 그 분류를 읽어 `그 밖의 노트`를 분류별로 보여 준다 (요구 `fd135127`, 왕복 0회)
 
 사람 요구(2026-11-29, 첨부 화면): *"마이그레이션했을 때 이런식으로 분류 안되는것들 분류해서 정리해주도록 해주세요"*,
