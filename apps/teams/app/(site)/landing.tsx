@@ -39,7 +39,7 @@ import "./fonts.css";
 
 declare global {
   interface Window {
-    Quiry?: { destroy: () => void };
+    Quiry?: { __q?: number; destroy: () => void };
   }
 }
 
@@ -400,9 +400,10 @@ export default function Landing({
     s.dataset.widget = "dira";
     document.body.appendChild(s);
     // 랜딩을 떠나도 문서가 다시 안 뜬다. 걷지 않으면 매뉴얼 위에 런처가 남는다.
+    // 로더가 아직 받는 중이면 태그를 떼어 내도 내려온 뒤 실행되므로, 그때 걷는다.
     return () => {
-      window.Quiry?.destroy();
-      s.remove();
+      if (window.Quiry?.__q) window.Quiry.destroy();
+      else s.onload = () => window.Quiry?.destroy();
     };
   }, []);
 
