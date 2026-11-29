@@ -81,6 +81,7 @@ import {
   squadNames,
   squadsDir,
 } from "@/lib/projects";
+import { personaChoices } from "@/lib/apm";
 import { findStream, roundStartOffset, sessionIdOf } from "@/lib/transcript";
 import { ticketCostChunk } from "@/lib/usage";
 import { dateTimeLabel, decodeHash, engineCan, formatRemaining, type RoundHeader } from "@/lib/urls";
@@ -304,9 +305,12 @@ export default async function TicketDetail({
   // 편집 폼의 persona select 선택지. **보드의 발행 다이얼로그와 같은 규칙**이다(§2 편집 항):
   // `listPersonas` 결과 중 `body !== null`(= PROFILE.md가 있다). 여기서 `readdir`을 다시 하면
   // 이름 규칙 밖 디렉터리가 선택지에 들어온다 — 이미 읽은 `config`·`tickets`를 넘긴다.
-  const personas = (await listPersonas(config.personas, tickets))
-    .filter((p) => p.body !== null)
-    .map((p) => p.name);
+  const personas = await personaChoices(
+    project.root,
+    config.personas,
+    await listPersonas(config.personas, tickets),
+    tickets,
+  );
   // 같은 select의 둘째 그룹(§5-5 §할당 입구 둘) — 페르소나와 같은 이유로 여기서 한 번만 읽는다.
   const squads = await squadNames(squadsDir(project));
 

@@ -124,6 +124,7 @@ import {
   squadsDir,
   type BackoffCandidate,
 } from "@/lib/projects";
+import { personaChoices as choosePersonas } from "@/lib/apm";
 import { findStream, lastActivity, sessionIdOf, type StreamEvent } from "@/lib/transcript";
 import { doneLimit, epicLimit, formatRemaining, rowLimit } from "@/lib/urls";
 
@@ -465,7 +466,7 @@ export default async function Board({
   //    프로필 없이 티켓만 참조하는 이름(엔진의 WARN)은 새 티켓의 선택지가 아니다.
   //  - deps가 가리키는 이름은 frontmatter의 `ticket:`이 아니라 상태 접미사를 뗀 파일명(`stem`)이다.
   //    큐 순서를 뒤집는다 — 방금 만든 티켓에 엮는 경우가 대부분이고, 뒤집으면 그게 목록 맨 위다.
-  const personaChoices = profiles.filter((p) => p.body !== null).map((p) => p.name);
+  const personaChoices = await choosePersonas(project.root, config.personas, profiles, tickets);
   // 스쿼드 그룹(§5-5 §할당 입구 둘) — 페르소나와 같은 이유로 여기서 한 번만 읽는다.
   const squadChoices = await squadNames(squadsDir(project));
   const depOptions = tickets

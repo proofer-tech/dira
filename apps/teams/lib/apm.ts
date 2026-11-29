@@ -189,6 +189,13 @@ export async function overlayPersonas(
   return { personas: views, homes };
 }
 
+/** 발행 - 담당 변경 선택지: PROFILE.md 본문이 있는 페르소나 이름. `team/`이 있으면 패키지에만 있는 이름도 들어온다.
+ *  `team/`이 없으면 `overlayPersonas`가 본문을 건드리지 않으므로 옛 판정(`body !== null`)과 같다. */
+export async function personaChoices(queueRoot: string, base: string, personas: Persona[], tickets: Ticket[]): Promise<string[]> {
+  const { personas: all } = await overlayPersonas(queueRoot, base, personas, tickets);
+  return all.filter((p) => p.body !== null).map((p) => p.name);
+}
+
 /** 스쿼드 members - rules 를 `resolve` 위치에서 읽는다. 패키지로만 있는 스쿼드도 더한다. */
 export async function overlaySquads(queueRoot: string, base: string, squads: Squad[]): Promise<SquadView[]> {
   if (!hasTeam(queueRoot)) return squads.map((s) => ({ ...s, shared: false }));

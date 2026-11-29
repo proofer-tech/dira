@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { copyToLocal, overlayPersonas, resolveHome, teamOf } from "./apm.ts";
+import { copyToLocal, personaChoices, overlayPersonas, resolveHome, teamOf } from "./apm.ts";
 import { savePersona } from "./projects.ts";
 
 const w = (p: string, text: string) => {
@@ -82,4 +82,26 @@ test("옛 dira-team만 있으면 로컬로 복사가 거절한다 - 쓰기는 <�
   const { repo, queue } = project(false);
   w(path.join(repo, "dira-team/apm.yml"), "name: t\nversion: 1.0.0\n");
   await assert.rejects(copyToLocal(queue, "persona", "pm"), /0003/);
+});
+
+test("personaChoices - 패키지에만 있는 마켓 페르소나가 들어오고, team이 없으면 옛 판정 그대로다 (P580)", async () => {
+  const { queue } = project();
+  w(path.join(queue, "team/market/persona/o/mk/PROFILE.md"), "# mk\n");
+  w(path.join(queue, "team/market/persona/o/mk/apm.yml"), "name: persona-mk\nversion: 1.0.0\n");
+  // 가져오기는 사본 + apm.yml 의존성이고, `apm install`이 그 사본을 apm_modules로 들인다(가짜 apm은 이를 안 하니 직접 둔다).
+  const yml = path.join(queue, "team/apm.yml");
+  writeFileSync(yml, readFileSync(yml, "utf8") + "    - ./market/persona/o/mk\n");
+  w(path.join(queue, "team/apm_modules/_local/persona-mk/PROFILE.md"), "# mk\n");
+  w(path.join(queue, "team/apm_modules/_local/persona-mk/apm.yml"), "name: persona-mk\nversion: 1.0.0\n");
+  const base = path.join(queue, "personas");
+  assert.deepEqual(await personaChoices(queue, base, [], []), ["dev", "mk", "pm"]);
+
+  const bare = project(false).queue;
+  w(path.join(bare, "personas/a/PROFILE.md"), "# a\n");
+  const b = path.join(bare, "personas");
+  const list = [
+    { name: "a", file: path.join(b, "a/PROFILE.md"), body: "# a\n", refs: { open: 0, wip: 0, total: 0 } },
+    { name: "noprofile", file: path.join(b, "noprofile/PROFILE.md"), body: null, refs: { open: 0, wip: 0, total: 1 } },
+  ];
+  assert.deepEqual(await personaChoices(bare, b, list, []), ["a"]);
 });
