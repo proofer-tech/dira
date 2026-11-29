@@ -54,3 +54,19 @@ export function mmss(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
+
+const ORDER: MigrationState[] = ["실패", "진행", "세션 대기", "대기"];
+
+/** 오버레이 줄 배치 (P581 결정 1 - 2): `visible`은 `실패` -> `진행` -> `세션 대기` -> `대기` 순이고
+ *  같은 상태 안에서는 `machine`이 먼저, 나머지는 입력 순서다. `done`은 `완료` 줄, `skipped`는 `건너뜀` 줄이다. */
+export function layoutRows(rows: MigrationRow[]): { visible: MigrationRow[]; done: MigrationRow[]; skipped: MigrationRow[] } {
+  const rank = (r: MigrationRow) => ORDER.indexOf(r.state) * 2 + (r.key === "machine" ? 0 : 1);
+  const visible = rows.filter((r) => ORDER.includes(r.state));
+  // Array.prototype.sort는 안정 정렬이라 같은 순위는 상태 파일 순서를 지킨다
+  visible.sort((a, b) => rank(a) - rank(b));
+  return {
+    visible,
+    done: rows.filter((r) => r.state === "완료"),
+    skipped: rows.filter((r) => r.state === "건너뜀"),
+  };
+}

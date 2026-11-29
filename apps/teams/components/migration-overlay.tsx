@@ -10,7 +10,7 @@ import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLocale, useT } from "@/components/language-provider";
 import {
-  mmss, overlayShown, needsOverlay, waitExpired, CLOSE_DELAY_MS,
+  layoutRows, mmss, overlayShown, needsOverlay, waitExpired, CLOSE_DELAY_MS,
   type MigrationRow, type MigrationStatus,
 } from "@/lib/migration-view";
 
@@ -21,6 +21,7 @@ export function MigrationOverlay() {
   const locale = useLocale();
   const [rows, setRows] = useState<MigrationRow[] | undefined>();
   const [doneAt, setDoneAt] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const root = useRef<HTMLDivElement>(null);
   const was = useRef(false);
@@ -95,6 +96,8 @@ export function MigrationOverlay() {
     }).then(poll);
 
   if (!shown || !rows) return null;
+  const { visible, done, skipped } = layoutRows(rows);
+  const folded = done.length + skipped.length;
   return (
     <div
       ref={root}
@@ -109,10 +112,22 @@ export function MigrationOverlay() {
         <h2 className="text-lg font-semibold">{t("migration.title")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t("migration.subtitle")}</p>
         <ul className="mt-4 space-y-3">
-          {[...rows].sort((a, b) => +(b.key === "machine") - +(a.key === "machine")).map((r) => (
+          {[...visible, ...(open ? [...done, ...skipped] : [])].map((r) => (
             <Row key={r.key} r={r} t={t} en={locale === "en"} post={post} />
           ))}
         </ul>
+        {folded > 0 && (
+          <button
+            type="button"
+            aria-expanded={open}
+            data-testid="migration-folded"
+            onClick={() => setOpen((v) => !v)}
+            className="mt-3 text-sm text-muted-foreground underline-offset-2 hover:underline"
+          >
+            {fill(t("migration.folded"), { n: done.length })}
+            {skipped.length > 0 && fill(t("migration.foldedSkipped"), { m: skipped.length })}
+          </button>
+        )}
       </div>
     </div>
   );
