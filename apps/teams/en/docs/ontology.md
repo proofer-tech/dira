@@ -141,7 +141,7 @@ On a narrow window both sit above the map.
   subjects on one page`. Unlike a card, which covers one subject, it ties several cards together
   in prose, so it is told apart by shape instead of colour.
 - **A hollow circle** - `Other notes`. These are files that belong to no kind, and they start
-  switched off. Under this line the legend adds one line per classification ([below](#the-maps-other-notes-are-split-by-classification)).
+  switched off. Under this line the legend adds one line per classification ([below](#the-map-s-other-notes-are-split-by-classification)).
 
 A dot's size follows how many lines touch it. The more a card is referred to, the bigger it is
 drawn, so the project's central concepts catch the eye first. Small dots carry no name. Zoom in or
@@ -529,7 +529,7 @@ each original note where it is, picks a classification for it, and writes that i
 `## 그 밖의 노트` (Other notes) table in `_ontology/SCHEMA.md`. The session names the
 classifications from what the notes say. Run it again and it adds rows only for notes not yet in
 the table, and leaves rows you edited by hand alone. So when the map shows an
-[`Unclassified` line](#the-maps-other-notes-are-split-by-classification), pressing the button
+[`Unclassified` line](#the-map-s-other-notes-are-split-by-classification), pressing the button
 once more is the easiest way to tidy up. These classifications are for sorting the map; they are
 not card kinds.
 
