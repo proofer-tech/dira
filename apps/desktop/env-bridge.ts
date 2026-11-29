@@ -82,7 +82,7 @@ export function createEnvBridge(opts: {
     const m = /^\/env\/v1\/(list|create|replace|delete|resolve|vercel\/status|vercel\/sync|vercel\/redeploy|vercel\/connect|vercel\/disconnect|vercel\/token)$/.exec(url.pathname);
     if (!m) return reply(404, { error: "not_found" });
     const op = m[1];
-    if ((op === "list" || op === "vercel/status") !== (req.method === "GET") || (op !== "list" && req.method !== "POST")) {
+    if ((op === "list" || op === "vercel/status") !== (req.method === "GET") || (op !== "list" && op !== "vercel/status" && req.method !== "POST")) {
       return reply(405, { error: "method" });
     }
     const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1];

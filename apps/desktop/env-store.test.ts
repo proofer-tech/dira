@@ -240,3 +240,26 @@ test("브리지 - resolve는 인증 뒤 선택한 값만 주고 하나라도 없
     b.server.close();
   }
 });
+
+test("브리지 - vercel/status는 GET만 200이고 POST와 GET connect는 405다", async () => {
+  const dir = path.join(tmp(), "e"), secret = "bridge-secret";
+  const store = createEnvStore({ dir, cipher: fakeCipher() });
+  const vercel = { status: async () => ({ state: "login_required" }), connect: async () => ({ state: "login_required" }) };
+  const { server, port } = await createEnvBridge({ store, secret, vercel: vercel as never }).listen();
+  try {
+    const root = project(), t = deriveToken(secret, (await resolveProject(root)).key);
+    const go = (method: string, op: string) =>
+      fetch(`http://127.0.0.1:${port}/env/v1/${op}${method === "GET" ? `?project=${encodeURIComponent(root)}` : ""}`, {
+        method,
+        headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+        body: method === "POST" ? JSON.stringify({ project: root }) : undefined,
+      });
+    const ok = await go("GET", "vercel/status");
+    assert.strictEqual(ok.status, 200);
+    assert.ok(["login_required", "unlinked", "connected"].includes(((await ok.json()) as { state: string }).state));
+    assert.strictEqual((await go("POST", "vercel/status")).status, 405);
+    assert.strictEqual((await go("GET", "vercel/connect")).status, 405);
+  } finally {
+    server.close();
+  }
+});
