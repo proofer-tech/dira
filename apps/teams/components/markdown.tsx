@@ -4,11 +4,13 @@
  *
  *  `rehype-raw`를 켜지 않는다 — raw HTML 무시가 `react-markdown` 기본값이고, 그게 새니타이저를
  *  안 들이는 근거다(§결정 기록). 각주·이미지는 원문 글자로 문단에 남는다. */
-import { Children } from "react";
+import { Children, type ComponentProps } from "react";
+import type { Element } from "hast";
 import { Square, SquareCheck } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CodeBlockCopyButton } from "@/components/markdown-copy-button";
+import { isRunnableLang } from "@/lib/markdown-runnable";
+import { CodeBlockCopyButton, CodeBlockRunButton } from "@/components/markdown-copy-button";
 import { CODE_SPAN_CLASS, QueueRef, type QueueRefProps } from "@/components/queue-ref";
 import { closeEmphasis } from "@/lib/markdown-emphasis";
 import { softBreaks } from "@/lib/markdown-breaks";
@@ -36,6 +38,39 @@ function drop<T extends { node?: unknown }>(p: T) {
   delete q.node;
   return q;
 }
+
+function preBlock(p: ComponentProps<"pre"> & { node?: Element }, onRunCode?: (code: string) => void) {
+    const codeNode = p.node?.children?.[0];
+    const code = nodeText(codeNode).replace(/\n$/, "");
+    // P444-2: 정보 문자열이 `autonomy`인 펜스(``` autonomy)는 캡션이다 — 줄바꿈하고 본문보다
+    // 작게, 복사 버튼 없이. hast `code` 노드의 `className`이 `["language-autonomy"]`로 온다
+    // (다른 언어 펜스와 같은 자리, 값만 다르다).
+    const lang =
+      codeNode && "properties" in codeNode ? codeNode.properties?.className : undefined;
+    const langName = Array.isArray(lang)
+      ? String(lang.find((c) => String(c).startsWith("language-")) ?? "").slice(9)
+      : "";
+    if (langName === "autonomy") {
+      return (
+        <pre
+          {...drop(p)}
+          className="my-3 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-muted-foreground [&>code]:bg-transparent [&>code]:p-0"
+        />
+      );
+    }
+    return (
+      <div className="group/codeblock relative my-3">
+        <pre
+          {...drop(p)}
+          className="overflow-x-auto rounded-md bg-muted p-3 [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0"
+        />
+        {onRunCode && isRunnableLang(langName) && (
+          <CodeBlockRunButton code={code} onRun={onRunCode} />
+        )}
+        <CodeBlockCopyButton code={code} />
+      </div>
+    );
+  }
 
 /** **`{...drop(p)}`가 `className`보다 먼저다.** `remark-gfm`이 체크리스트에 `contains-task-list`·
  *  `task-list-item` 클래스를 실어 보내는데, 나중에 편 spread가 아래 표의 값을 통째로 덮는다
@@ -103,32 +138,7 @@ const components: Components = {
   // `pre > code`의 배경·패딩만 여기서 끈다. react-markdown 10은 `inline` prop을 안 주므로
   // 코드 스팬과 펜스를 컴포넌트에서 가를 수 없다 — 값은 §10 표 그대로고 거는 자리만 부모다.
   // 높이 상한을 두지 않는다(§9의 `max-h-96`은 512px 컨테이너 안이라 필요했다. 본문은 페이지가 스크롤한다).
-  pre: (p) => {
-    const codeNode = p.node?.children?.[0];
-    const code = nodeText(codeNode).replace(/\n$/, "");
-    // P444-2: 정보 문자열이 `autonomy`인 펜스(``` autonomy)는 캡션이다 — 줄바꿈하고 본문보다
-    // 작게, 복사 버튼 없이. hast `code` 노드의 `className`이 `["language-autonomy"]`로 온다
-    // (다른 언어 펜스와 같은 자리, 값만 다르다).
-    const lang =
-      codeNode && "properties" in codeNode ? codeNode.properties?.className : undefined;
-    if (Array.isArray(lang) && lang.includes("language-autonomy")) {
-      return (
-        <pre
-          {...drop(p)}
-          className="my-3 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-muted-foreground [&>code]:bg-transparent [&>code]:p-0"
-        />
-      );
-    }
-    return (
-      <div className="group/codeblock relative my-3">
-        <pre
-          {...drop(p)}
-          className="overflow-x-auto rounded-md bg-muted p-3 [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0"
-        />
-        <CodeBlockCopyButton code={code} />
-      </div>
-    );
-  },
+  pre: (p) => preBlock(p),
   // 래퍼는 **필수다.** `Card`가 `overflow-hidden`이라 래퍼 없는 넓은 표는 스크롤이 아니라 잘려 사라진다.
   table: (p) => (
     <div className="my-3 overflow-x-auto">
@@ -194,6 +204,7 @@ export function Markdown({
   refs,
   locale = DEFAULT_LOCALE,
   className,
+  onRunCode,
 }: {
   text: string;
   breaks?: "all" | "untilHeading";
@@ -209,6 +220,8 @@ export function Markdown({
    *  `text-base leading-7`을 덮는다 - 안 주는 세 자리(왕복 스레드 - `.wip` 본문 - 메모리 전문)는
    *  이 프롭이 없어 한 픽셀도 안 갈린다. */
   className?: string;
+  /** P578: 있으면 셸 계열 펜스(또는 언어 없음)에 `터미널에서 실행` 버튼이 뜬다. 홈 대화의 `Prose`만 넘긴다. */
+  onRunCode?: (code: string) => void;
 }) {
   if (!text.trim())
     return <p className="text-sm text-muted-foreground">{t(locale, "markdown.empty")}</p>;
@@ -229,7 +242,7 @@ export function Markdown({
           ...(vault ? [wikilinks(vault, locale)] : []),
           ...(refs ? [refMarkers(refs, locale)] : []),
         ]}
-        components={components}
+        components={onRunCode ? { ...components, pre: (p) => preBlock(p, onRunCode) } : components}
       >
         {text}
       </ReactMarkdown>

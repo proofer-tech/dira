@@ -334,6 +334,27 @@ export async function runCommandInTerminal(
   }
 }
 
+/** 홈 답의 명령 블록 `터미널에서 실행`(§P578) - 새 pty 탭을 열고 블록 내용을 그대로 친 뒤 엔터를 보낸다.
+ *  줄바꿈은 바꾸지 않는다. 탭 제목은 첫 줄 40자. 프로젝트는 등록된 id만 받고 cwd는 `repoOf(root)`다. */
+export async function runCodeInTerminal(
+  projectId: string,
+  code: string,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<(HomeChunk & { tabId: string }) | { error: string }> {
+  try {
+    const project = await required(projectId, locale);
+    if (!code.trim()) return { error: "empty command" };
+    const spawned = openPty(repoOf(project.root), process.env.SHELL || "/bin/sh");
+    if ("error" in spawned) return { error: t(locale, "terminal.limitReached") };
+    await openTerminalTab(project.id, spawned.id, repoOf(project.root), code.trim().split("\n")[0].slice(0, 40));
+    writePty(spawned.id, `${code}\r`);
+    const chunk = await pollHomeAnswer(projectId, null, 0);
+    return { ...chunk, tabId: spawned.id };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
 /** `끊긴` 터미널 탭의 `다시 열기`(§11 결정 2) — **죽은 pty를 되살리는 재접속을 안 만든다**:
  *  남아 있어도 먼저 죽이고 같은 탭 자리에 새 pty를 심는다. `cwd`는 그 탭이 이미 가진 값
  *  그대로 화면이 들고 온다(만든 뒤 안 갈리므로 여기서 다시 검증할 신뢰 경계가 아니다 —

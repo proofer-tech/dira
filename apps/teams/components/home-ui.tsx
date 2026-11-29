@@ -77,6 +77,7 @@ import {
   openBrowserTabAction,
   openTerminal,
   runCommandInTerminal,
+  runCodeInTerminal,
   pollHomeAnswer,
   pollTabs,
   refreshRefs,
@@ -1118,6 +1119,25 @@ export function HomeUI({
     setActiveTab(r.tabId);
   };
 
+  /** 답의 명령 블록 `터미널에서 실행`(§P578) - 뒤처리는 `runCommand`와 같다. */
+  const runCode = async (code: string) => {
+    setCommandError(null);
+    const r = await runCodeInTerminal(project, code, locale);
+    if ("error" in r) {
+      setCommandError(r.error);
+      return;
+    }
+    apply(r);
+    setTerminalDisconnected((now) => {
+      if (!now.has(r.tabId)) return now;
+      const next = new Set(now);
+      next.delete(r.tabId);
+      return next;
+    });
+    setSurface("terminal");
+    setActiveTab(r.tabId);
+  };
+
   const changeSurface = (s: Surface) => {
     setSurface(s);
     const target = tabForSurface(home.tabs, s, home.current, activeTab);
@@ -1579,7 +1599,7 @@ export function HomeUI({
                                쓸 데가 없다. 띠가 이 항목 **안**에 있는 이유는 §24 그대로다 — 도는
                                답이 언제나 마지막이라 보이는 자리가 같고, 답이 끝날 때 높이가 안 튄다. */
                             <>
-                              <Prose text={turn.text} refs={liveRefs} />
+                              <Prose text={turn.text} refs={liveRefs} onRunCode={(c) => void runCode(c)} />
                               <Band>
                                 {/* 회차 페르소나(§7-4 결정 4·5 · §비주얼 §75) — 대화는 값이 단위라
                                     회차마다 같은 이름이 반복되고 `persona` 없는 옛 대화는
@@ -1685,7 +1705,7 @@ export function HomeUI({
                             빈 문자열로 내린다(요구 `c5d287ac`) — 화면은 여전히 `partial !== ""`
                             하나만 본다. 워커 세션은 서버가 `partial`을 언제나 빈 문자열로 주므로
                             (`running`이 아니다) 이 산문 자체가 안 뜬다. */}
-                        {partial !== "" && <Prose text={partial} refs={liveRefs} />}
+                        {partial !== "" && <Prose text={partial} refs={liveRefs} onRunCode={(c) => void runCode(c)} />}
                         <Band>
                           {/* 회차 페르소나 — 끝난 답과 같은 값·같은 이유(위 §회차 페르소나 주석). */}
                           {turnPersona && (
@@ -1948,12 +1968,20 @@ export function HomeUI({
  *  글자가 같은 축에 뜬다. 자 단위 상한을 안 얹는다(요청 `bcf8299d`가 지운 값이 `max-w-3xl`
  *  = 읽는 산문 폭이었다).
  *  `// ponytail: 상한이 필요해지면 여기 `max-w-[70ch]` 한 클래스다.` */
-function Prose({ text, refs }: { text: string; refs?: RefIndex }) {
+function Prose({
+  text,
+  refs,
+  onRunCode,
+}: {
+  text: string;
+  refs?: RefIndex;
+  onRunCode?: (code: string) => void;
+}) {
   const t = useT();
   return (
     <div className="px-3">
       <span className="sr-only">{t("home.answerLabel")}</span>
-      <Markdown text={text} refs={refs} />
+      <Markdown text={text} refs={refs} onRunCode={onRunCode} />
     </div>
   );
 }
