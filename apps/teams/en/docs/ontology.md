@@ -122,6 +122,48 @@ directories on the way down to it** unfolded. Follow a link to `_ontology/SCHEMA
 `_ontology` is open with `SCHEMA.md` inside it marked as selected. Nobody has to hunt through the
 tree for the file a link already named.
 
+## The map's `Other notes` - one line per classification
+
+With no file chosen, the editor area shows the knowledge map: one dot per file, lines for the
+relations between cards. Files that belong to no kind are drawn as hollow circles under
+`Other notes` in the legend, and that line starts switched off. These are original notes, not
+cards: meeting notes, old specs, brand material, whatever the migration left where it was. Thirty
+of them in one shape tell you nothing, so the legend puts one line per classification under
+`Other notes`, such as `Old spec 3` or `Brand 2`. Each line switches on and off by itself.
+Turn one off and only that classification's dots go; the other classifications and the cards
+stay. Hover a dot and its card shows the classification name too. The empty shells in
+`templates/` are not on the map at all - dira made them, so they do not count as notes.
+
+The map does not guess these classifications. It reads the `## 그 밖의 노트` (Other notes) table
+in `_ontology/SCHEMA.md` inside the ontology folder. The migration fills that table in after
+reading the notes. The original notes are not moved or edited; the classification lives only in
+that table.
+
+**If the legend shows an `Unclassified` line, say `Unclassified 3`,** that many notes are not
+caught by any row of the table. Notes added after the last migration usually land there. There
+are two ways to fix it. Run the [migration](#already-running-a-project-migration) again, and it
+adds rows only for the notes missing from the table. If you would rather choose the
+classification yourself, edit the table by hand. Once every note is caught by some row, the
+`Unclassified` line goes away.
+
+The table looks like this.
+
+```markdown
+## 그 밖의 노트
+
+| 분류 | 노트 | 근거로 쓰는 객체 |
+|---|---|---|
+| Old spec | `설계/스펙-v1.md`, `설계/스펙-v2.md` | 제품 |
+| Brand | `브랜드/` logo and colour files | - |
+```
+
+The first column is the classification name and the second holds the notes. In the second column
+only paths wrapped in backticks are read; text outside the backticks is a description and is
+skipped. Paths are relative to the ontology folder, and one ending in `/`, like `브랜드/`, means
+everything under that folder, subfolders included. From the third column on, write whatever you
+like; the map ignores it. When one note is caught by several rows, a file path beats a folder, a
+longer folder path beats a shorter one, and after that the higher row wins.
+
 ## Frontmatter is two cells per line
 
 Between the two `---` lines at the top of a card is the frontmatter. In the WYSIWYG editor this
@@ -397,6 +439,15 @@ back until that ticket finishes. **Press twice and there is still one ticket.**
 
 When it completes, the button returns. That is the signal that one session could not walk all of
 it. Press it once more. This is the place where running it again being normal use pays off.
+
+The migration does not skip a single note, even the ones it does not turn into cards. It leaves
+each original note where it is, picks a classification for it, and writes that into the
+`## 그 밖의 노트` (Other notes) table in `_ontology/SCHEMA.md`. The session names the
+classifications from what the notes say. Run it again and it adds rows only for notes not yet in
+the table, and leaves rows you edited by hand alone. So when the map shows an
+[`Unclassified` line](#the-map-s-other-notes-one-line-per-classification), pressing the button
+once more is the easiest way to tidy up. These classifications are for sorting the map; they are
+not card kinds.
 
 ### Pulling in a folder from outside
 
