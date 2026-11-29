@@ -7,7 +7,7 @@
  *  노드 283개를 부품 트리거로 감싸면 SVG 안에서 앵커가 안 잡힌다. 부품을 쓰려면 가상 앵커가 필요하다.
  *  ponytail: 시뮬레이션은 숨은 노드까지 전체를 돈다(반발 O(n^2)). 범례를 끄면 좌표는 그대로 두고 가린다. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { ChevronDown, ChevronUp, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { useT } from "@/components/language-provider";
@@ -29,7 +29,7 @@ type View = { x: number; y: number; k: number };
 type Hover = { kind: "node"; id: number; x: number; y: number } | { kind: "edge"; index: number; x: number; y: number } | null;
 
 /** 노드 견본 - 모양이 종류를 가른다(원 / 모서리 2px 정사각형 / 속이 빈 원). 끄면 빈 윤곽이다. */
-function Swatch({ shape, color, size, off }: { shape: "circle" | "square" | "ring"; color: string; size: number; off?: boolean }) {
+function Swatch({ shape, color, size, off }: { shape: "circle" | "square" | "ring" | "dashed"; color: string; size: number; off?: boolean }) {
   const half = size / 2;
   const s = shape === "square" ? half * 1.77 * 0.5 * 2 : 0;
   const outline = { fill: "none", stroke: MUTED, strokeWidth: 1 };
@@ -37,8 +37,8 @@ function Swatch({ shape, color, size, off }: { shape: "circle" | "square" | "rin
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0">
       {shape === "square" ? (
         <rect x={half - s / 2 * 0.9} y={half - s / 2 * 0.9} width={s * 0.9} height={s * 0.9} rx={2} style={off ? outline : { fill: color }} />
-      ) : shape === "ring" ? (
-        <circle cx={half} cy={half} r={half - 1} style={off ? outline : { fill: BG, stroke: MUTED, strokeWidth: 1.5 }} />
+      ) : shape === "ring" || shape === "dashed" ? (
+        <circle cx={half} cy={half} r={half - 1} style={off ? outline : { fill: BG, stroke: MUTED, strokeWidth: 1.5, strokeDasharray: shape === "dashed" ? "2 1.5" : undefined }} />
       ) : (
         <circle cx={half} cy={half} r={half - 0.5} style={off ? outline : { fill: color }} />
       )}
@@ -54,17 +54,37 @@ function LegendItem({
   color,
   sw,
   onToggle,
+  mixed,
+  countText,
+  title,
+  onHover,
 }: {
   name: string;
   meaning?: string;
   count: number;
   on: boolean;
   color: string;
-  sw: "object" | "doc" | "note" | "dash";
+  sw: "object" | "doc" | "note" | "dash" | "dashed";
   onToggle: () => void;
+  mixed?: boolean;
+  countText?: string;
+  title?: string;
+  /** 켜진 줄에 올리거나 포커스가 들어가면 true, 나가면 false */
+  onHover?: (over: boolean) => void;
 }) {
   return (
-    <Button variant="ghost" size="sm" aria-pressed={on} title={meaning || undefined} onClick={onToggle} className="h-auto w-full justify-start py-1 text-left whitespace-normal">
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-pressed={mixed ? "mixed" : on}
+      title={meaning || title || undefined}
+      onClick={onToggle}
+      onPointerEnter={onHover && on ? () => onHover(true) : undefined}
+      onPointerLeave={onHover ? () => onHover(false) : undefined}
+      onFocus={onHover && on ? () => onHover(true) : undefined}
+      onBlur={onHover ? () => onHover(false) : undefined}
+      className="h-auto w-full justify-start py-1 text-left whitespace-normal"
+    >
       <span className="flex w-full min-w-0 flex-col items-start gap-0.5 overflow-hidden">
         <span className="flex w-full items-center gap-2">
           {sw === "dash" ? (
@@ -72,10 +92,10 @@ function LegendItem({
               <line x1={0} y1={5} x2={16} y2={5} style={{ stroke: MUTED, strokeWidth: 1, strokeDasharray: on ? "3 3" : undefined, opacity: on ? 0.8 : 1 }} />
             </svg>
           ) : (
-            <Swatch shape={sw === "doc" ? "square" : sw === "note" ? "ring" : "circle"} color={color} size={10} off={!on} />
+            <Swatch shape={sw === "doc" ? "square" : sw === "note" ? "ring" : sw === "dashed" ? (on ? "dashed" : "ring") : "circle"} color={color} size={10} off={!on} />
           )}
-          <span className={`text-xs font-medium ${on ? "" : "text-muted-foreground line-through"}`}>{name}</span>
-          <span className="ml-auto text-xs tabular-nums text-muted-foreground">{count}</span>
+          <span className={`min-w-0 truncate text-xs font-medium ${on ? "" : "text-muted-foreground line-through"}`}>{name}</span>
+          <span className="ml-auto text-xs tabular-nums text-muted-foreground">{countText ?? count}</span>
         </span>
         {meaning ? <span className="line-clamp-1 w-full text-xs break-all text-muted-foreground">{meaning}</span> : null}
       </span>
@@ -95,8 +115,17 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
   }, [legend.types]);
   const fillOf = (n: GraphNode) => (n.kind === "object" ? (typeColor.get(n.type ?? "") ?? MUTED) : n.kind === "doc" ? FG : MUTED);
 
-  // 범례 상태 - URL에 안 싣는다. 그 밖의 노트만 기본 꺼짐.
-  const [off, setOff] = useState<Set<string>>(() => new Set(["note"]));
+  // 범례 상태 - URL에 안 싣는다. 그 밖의 노트(분류 줄 전부 - 미분류)만 기본 꺼짐 (비주얼 §82).
+  const noteKey = (n: { category?: string }) => (n.category === undefined ? "note-none" : `note:${n.category}`);
+  const catKeys = useMemo(
+    () => [...legend.noteCategories.map((c) => `note:${c.name}`), ...(legend.uncategorized > 0 ? ["note-none"] : [])],
+    [legend.noteCategories, legend.uncategorized],
+  );
+  const [off, setOff] = useState<Set<string>>(() => new Set(catKeys));
+  const [expanded, setExpanded] = useState(false);
+  // 범례 줄에 올린 분류: "all"(부모 줄) | 분류 이름 | null(미분류 줄) | undefined(없음)
+  const [legendHover, setLegendHover] = useState<"all" | string | null | undefined>(undefined);
+  const hoverCat = (v: "all" | string | null) => (over: boolean) => setLegendHover((cur) => (over ? v : cur === v ? undefined : cur));
   const toggle = (key: string) =>
     setOff((prev) => {
       const next = new Set(prev);
@@ -104,9 +133,15 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
       return next;
     });
   const nodeVisible = useCallback(
-    (n: GraphNode) => (n.kind === "object" ? !off.has(`type:${n.type}`) : n.kind === "doc" ? !off.has("doc") : n.kind === "note" ? !off.has("note") : true),
+    (n: GraphNode) => (n.kind === "object" ? !off.has(`type:${n.type}`) : n.kind === "doc" ? !off.has("doc") : n.kind === "note" ? !off.has(noteKey(n)) : true),
     [off],
   );
+  const toggleAllNotes = () =>
+    setOff((prev) => {
+      // 전부 켬이면 전부 끄고, 일부 켬 - 전부 끔이면 전부 켠다.
+      if (catKeys.every((k) => !prev.has(k))) return new Set([...prev, ...catKeys]);
+      return new Set([...prev].filter((k) => !catKeys.includes(k)));
+    });
   const visible = useMemo(() => new Set(nodes.filter(nodeVisible).map((n) => n.id)), [nodes, nodeVisible]);
   const visEdges = useMemo(
     () =>
@@ -326,25 +361,35 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
     if (first) goTo(first);
   };
 
-  // 흐림 집합 - 올리기가 검색보다 이긴다.
+  // 흐림 집합 - 노드 올리기 > 범례 줄 올리기 > 검색.
   const hoverNode = hover?.kind === "node" ? hover.id : null;
+  const legendTargets = useMemo(
+    () =>
+      legendHover === undefined
+        ? null
+        : new Set(nodes.filter((n) => n.kind === "note" && visible.has(n.id) && (legendHover === "all" || n.category === (legendHover ?? undefined))).map((n) => n.id)),
+    [legendHover, nodes, visible],
+  );
   const lit = useMemo(() => {
     if (hoverNode !== null) return new Set([hoverNode, ...(nbrs.get(hoverNode) ?? [])]);
+    if (legendTargets) return legendTargets;
     if (needle && matched.length) return new Set(matched.map((n) => n.id));
     return null;
-  }, [hoverNode, nbrs, needle, matched]);
-  const matchedIds = useMemo(() => new Set(matched.map((n) => n.id)), [matched]);
+  }, [hoverNode, nbrs, needle, matched, legendTargets]);
+  // 링 - 범례 줄에 올린 동안은 그 분류의 노드가 검색 결과를 대신한다.
+  const matchedIds = useMemo(() => legendTargets ?? new Set(matched.map((n) => n.id)), [matched, legendTargets]);
 
   const k = view?.k ?? 1;
   const shownNodes = nodes.filter((n) => visible.has(n.id));
   const ariaLabel = `${t("ontology.map.ariaPrefix")}${shownNodes.length}${t("ontology.map.ariaMid")}${visEdges.length}${t("ontology.map.ariaSuffix")}`;
   const mentionLabel = t("ontology.map.legend.mention");
 
-  const shape = (n: GraphNode): "circle" | "square" | "ring" => (n.kind === "doc" ? "square" : n.kind === "note" ? "ring" : "circle");
+  const shape = (n: GraphNode): "circle" | "square" | "ring" | "dashed" =>
+    n.kind === "doc" ? "square" : n.kind === "note" ? (n.category === undefined ? "dashed" : "ring") : "circle";
   const meaningOf = (n: GraphNode) =>
     n.kind === "object" ? (legend.types.find((x) => x.name === n.type)?.meaning ?? "") : n.kind === "doc" ? t("ontology.map.legend.docsMeaning") : "";
   const typeNameOf = (n: GraphNode) =>
-    n.kind === "object" ? (n.type ?? "") : n.kind === "doc" ? t("ontology.map.legend.docs") : n.kind === "note" ? t("ontology.map.legend.notes") : "";
+    n.kind === "object" ? (n.type ?? "") : n.kind === "doc" ? t("ontology.map.legend.docs") : n.kind === "note" ? (n.category ?? t("ontology.map.legend.uncategorized")) : "";
 
   const search = (
     <InputGroup className="bg-popover shadow-xs lg:absolute lg:top-3 lg:right-3 lg:z-10 lg:w-56">
@@ -368,6 +413,7 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
     </InputGroup>
   );
 
+  const noteOn = legend.noteCategories.reduce((a, c) => a + (off.has(`note:${c.name}`) ? 0 : c.count), 0) + (off.has("note-none") ? 0 : legend.uncategorized);
   const legendPanel = flat ? null : (
     <div className="flex flex-wrap gap-1 rounded-md border bg-popover p-1 shadow-xs lg:absolute lg:top-3 lg:left-3 lg:z-10 lg:max-h-[calc(100%-4.5rem)] lg:w-64 lg:flex-col lg:flex-nowrap lg:gap-0 lg:overflow-y-auto">
       {legend.types.map((ty) => (
@@ -375,7 +421,35 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
       ))}
       {legend.docs > 0 && <LegendItem name={t("ontology.map.legend.docs")} meaning={t("ontology.map.legend.docsMeaning")} count={legend.docs} on={!off.has("doc")} color={FG} sw="doc" onToggle={() => toggle("doc")} />}
       <LegendItem name={mentionLabel} count={legend.mentions} on={!off.has("mention")} color={MUTED} sw="dash" onToggle={() => toggle("mention")} />
-      {legend.notes > 0 && <LegendItem name={t("ontology.map.legend.notes")} count={legend.notes} on={!off.has("note")} color={MUTED} sw="note" onToggle={() => toggle("note")} />}
+      {legend.notes > 0 && (
+        <>
+          <LegendItem
+            name={t("ontology.map.legend.notes")}
+            count={legend.notes}
+            countText={noteOn > 0 && noteOn < legend.notes ? `${noteOn}/${legend.notes}` : undefined}
+            on={noteOn > 0}
+            mixed={noteOn > 0 && noteOn < legend.notes}
+            color={MUTED}
+            sw="note"
+            onToggle={toggleAllNotes}
+            onHover={hoverCat("all")}
+          />
+          <div role="group" aria-label={t("ontology.map.legend.categories")} className="ml-3.5 flex basis-full flex-col border-l pl-1">
+            {legend.noteCategories.slice(0, expanded ? undefined : 10 + (legend.noteCategories.length <= 12 ? 99 : 0)).map((c) => (
+              <LegendItem key={c.name} name={c.name} title={c.name} count={c.count} on={!off.has(`note:${c.name}`)} color={MUTED} sw="note" onToggle={() => toggle(`note:${c.name}`)} onHover={hoverCat(c.name)} />
+            ))}
+            {legend.uncategorized > 0 && (
+              <LegendItem name={t("ontology.map.legend.uncategorized")} count={legend.uncategorized} on={!off.has("note-none")} color={MUTED} sw="dashed" onToggle={() => toggle("note-none")} onHover={hoverCat(null)} />
+            )}
+            {legend.noteCategories.length > 12 && (
+              <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} className="h-auto w-full justify-start py-1 text-xs text-muted-foreground">
+                {expanded ? <ChevronUp aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
+                {expanded ? t("ontology.map.legend.fewerCategories") : t("ontology.map.legend.moreCategories").replace("{n}", String(legend.noteCategories.length - 10))}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 
@@ -454,7 +528,12 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
                     {n.kind === "doc" ? (
                       <rect x={p.x - side / 2} y={p.y - side / 2} width={side} height={side} rx={2 / k} style={{ fill: FG, stroke: BG, strokeWidth: 1 / k }} />
                     ) : n.kind === "note" ? (
-                      <circle cx={p.x} cy={p.y} r={r} style={{ fill: BG, stroke: MUTED, strokeWidth: 1.5 / k }} />
+                      <circle
+                        cx={p.x}
+                        cy={p.y}
+                        r={r}
+                        style={{ fill: BG, stroke: MUTED, strokeWidth: 1.5 / k, strokeDasharray: n.category === undefined ? `${2 / k} ${1.5 / k}` : undefined }}
+                      />
                     ) : (
                       <circle cx={p.x} cy={p.y} r={r} style={{ fill: flat ? MUTED : fillOf(n), stroke: BG, strokeWidth: 1 / k }} />
                     )}
@@ -488,7 +567,8 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
                 <span className="mr-1.5 inline-block align-middle">
                   <Swatch shape={shape(hn)} color={fillOf(hn)} size={10} />
                 </span>
-                <span>{typeNameOf(hn)}</span>{" "}
+                <span className={hn.kind === "note" ? "font-medium break-words" : undefined}>{typeNameOf(hn)}</span>{" "}
+                {hn.kind === "note" ? <span className="text-muted-foreground">- {t("ontology.map.legend.notes")}</span> : null}
                 {meaningOf(hn) ? <span className="text-muted-foreground">- {meaningOf(hn)}</span> : null}
               </p>
             )}
