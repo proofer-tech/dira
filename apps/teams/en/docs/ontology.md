@@ -122,22 +122,66 @@ directories on the way down to it** unfolded. Follow a link to `_ontology/SCHEMA
 `_ontology` is open with `SCHEMA.md` inside it marked as selected. Nobody has to hunt through the
 tree for the file a link already named.
 
-## The map's `Other notes` - one line per classification
+## The map shows until you pick a file
 
-With no file chosen, the editor area shows the knowledge map: one dot per file, lines for the
-relations between cards. Files that belong to no kind are drawn as hollow circles under
-`Other notes` in the legend, and that line starts switched off. These are original notes, not
-cards: meeting notes, old specs, brand material, whatever the migration left where it was. Thirty
-of them in one shape tell you nothing, so the legend puts one line per classification under
-`Other notes`, such as `Old spec 3` or `Brand 2`. Each line switches on and off by itself.
-Turn one off and only that classification's dots go; the other classifications and the cards
-stay. Hover a dot and its card shows the classification name too. The empty shells in
-`templates/` are not on the map at all - dira made them, so they do not count as notes.
+With no file in the address, the knowledge map takes the editor's place. One dot is one card, and
+the lines between dots are the relations between cards. Fold the tree list away and the map uses
+the extra width. The map is read-only. Nothing you do here changes a single character of any file.
+
+On a wide screen the legend floats at the top left of the map and the search box at the top right.
+On a narrow window both sit above the map.
+
+### Colour is the kind, shape separates cards from documents
+
+- **A coloured circle** - a card. One colour is one kind. Each legend line carries the kind name,
+  that kind's one-line meaning, and at the right end how many cards it has. The name and meaning
+  are exactly what the map card (the first line of the tree list above) says. A kind with no
+  cards does not appear in the legend.
+- **A solid square** - a `Document`. Its legend meaning is `A write-up that gathers several
+  subjects on one page`. Unlike a card, which covers one subject, it ties several cards together
+  in prose, so it is told apart by shape instead of colour.
+- **A hollow circle** - `Other notes`. These are files that belong to no kind, and they start
+  switched off. Under this line the legend adds one line per classification ([below](#the-maps-other-notes-are-split-by-classification)).
+
+A dot's size follows how many lines touch it. The more a card is referred to, the bigger it is
+drawn, so the project's central concepts catch the eye first. Small dots carry no name. Zoom in or
+hover over one and the name appears.
+
+There are two kinds of line. A solid line with an arrowhead is a relation written on a card.
+Hover over it and the relation's name and its meaning appear. A faint dotted line is a `Mention`:
+a place where a body text only names another card, so it has no direction. When the same two cards
+have both a relation and a mention, only the relation line is drawn.
+
+The definition files for kinds and relations, the dated logs, and the empty forms in `templates/`
+do not appear as dots. The definitions become the legend and the line names. The dated logs touch
+every card, so drawing them would pull the map into a single point. The empty forms are shells
+dira made, so they are not counted as notes.
+
+### Click a legend entry to switch it off and on
+
+Each legend line is a button. Press it to switch off, press again to switch on. A switched-off line
+gets a strikethrough on its name and its colour swatch shrinks to an outline. That kind's dots,
+and the lines touching them, leave the map. Switch off `Mention` and only the dotted lines go; the
+dots stay. To see the `Other notes` that start hidden, switch that line on.
+
+The on/off state is not kept in the address. Open a file and come back, and the map is redrawn in
+its first state, that is, with only `Other notes` off. Switch everything off and the middle of the
+map shows `Nothing is switched on. Turn one on in the legend.`
+
+### The map's `Other notes` are split by classification
+
+`Other notes` are original notes that are not cards. Meeting notes, old specs and brand material,
+anything the migration left in place rather than moving into a card, gather here. Dozens of them
+in one shape cannot be told apart. So the legend puts one line per classification under the
+`Other notes` line, such as `Old spec 3` or `Brand 2`, with the classification name and the count.
+Each line switches on and off by itself. Turn one off and only that classification's dots go; the
+other classifications and the cards stay. The card that appears when you hover over a dot shows
+the classification name too.
 
 The map does not guess these classifications. It reads the `## 그 밖의 노트` (Other notes) table
-in `_ontology/SCHEMA.md` inside the ontology folder. The migration fills that table in after
-reading the notes. The original notes are not moved or edited; the classification lives only in
-that table.
+in `_ontology/SCHEMA.md` inside the ontology folder as it is. The migration fills that table in
+after reading the notes. The original notes are not moved or edited; the classification lives only
+in that table.
 
 **If the legend shows an `Unclassified` line, say `Unclassified 3`,** that many notes are not
 caught by any row of the table. Notes added after the last migration usually land there. There
@@ -163,6 +207,46 @@ skipped. Paths are relative to the ontology folder, and one ending in `/`, like 
 everything under that folder, subfolders included. From the third column on, write whatever you
 like; the map ignores it. When one note is caught by several rows, a file path beats a folder, a
 longer folder path beats a shorter one, and after that the higher row wins.
+
+### Hover, click, drag
+
+Hover over a dot and only that dot, its direct neighbours and the lines between them stay dark;
+everything else fades. A small card appears beside it with the name, the kind and its one-line
+meaning, the card's `description:` sentence if it has one, and the line counts, like
+`Relations 3 - Mention 5`.
+
+**Click a dot and that file opens in the editor.** It is the same as choosing it in the tree: the
+file stays in the address, and the tree unfolds only the directories down to that file, with the
+selection mark on it. If the list was folded, it opens folded. There is no separate button back to
+the map. Use the browser's Back.
+
+Drag a dot and it follows your hand while its neighbours are pulled along. Let go and it settles
+back into place. A drag that ends in a release does not count as a click, so no file opens. Drag
+empty background and the whole map moves; zoom in and out with the wheel or two fingers.
+
+### Find a name with the search box
+
+Type in the `Search names` box and dots whose name contains those letters get an outline while the
+rest fade. Case does not matter. At the right of the box the number found appears, like
+`4matches`, and with none it reads `No matching names`. Dots you switched off in the legend are not
+searched.
+
+Press Enter and the first result's file opens. The first result is one whose name starts with the
+typed letters, and among those the one with more lines comes first.
+
+The map's dots cannot be reached with the Tab key. To find a file by keyboard, use the tree or this
+search box.
+
+### If the folder is not in dira format
+
+The map appears even in a folder that raised the [not-dira-format alert](#moving-where-the-cards-are-kept),
+but it does not separate kinds. Every `.md` is a circle of the same colour, every `[[name]]` link
+is an undirected line, and there is no legend. The card that appears on hover has no kind line,
+and the line count is a single number, like `Mention 7`.
+
+There are two cases where no map appears. A folder with nothing in it shows the
+[survey](#empty-means-four-questions-first). A folder with files but not one `.md` shows only a
+one-line prompt to choose a file in the tree.
 
 ## Frontmatter is two cells per line
 
@@ -445,7 +529,7 @@ each original note where it is, picks a classification for it, and writes that i
 `## 그 밖의 노트` (Other notes) table in `_ontology/SCHEMA.md`. The session names the
 classifications from what the notes say. Run it again and it adds rows only for notes not yet in
 the table, and leaves rows you edited by hand alone. So when the map shows an
-[`Unclassified` line](#the-map-s-other-notes-one-line-per-classification), pressing the button
+[`Unclassified` line](#the-maps-other-notes-are-split-by-classification), pressing the button
 once more is the easiest way to tidy up. These classifications are for sorting the map; they are
 not card kinds.
 
