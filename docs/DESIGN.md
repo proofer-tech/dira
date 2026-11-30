@@ -9107,17 +9107,17 @@ PC에서 명령으로 도는 위험은 **승인 화면에 명시**하고 격리�
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P585-1 | 엔진 - `tunnel.py` 대상 `app` - 게이트 통과 두 경로 - `x-dira-*` 헤더 - 손님 로그인(이름) - 손님 grant와 30일 쿠키 + `test_tunnel.py` | developer | - | 발행 |
-| P585-2 | 앱 - `lib/guest-scope.ts` 허용 목록 표(전 진입점) - `proxy.ts` 판정 - `403` 화면 - 표 누락 테스트 | developer | - | 발행 |
-| P585-3 | 앱 - 설정 `호스팅` 절 - 손님 승인 카드(범위 - 이름 - 경고) - 손님 화면(사이드바 - 띠 - 15초 갱신 - 오프라인 장) - 티켓 fm `guest:` + ko-en + 테스트 | developer | - | 발행 |
-| P585-4 | 앱 - 호스트 런타임 서버 `app/api/runtime/v1/**`(claim - 상태 반영 - 질문 - 답 - 묶음 - reap 보호 락 - 300초 회수) + 테스트 | developer | - | 발행 |
-| P585-5 | 앱 - A 워커 화면 `원격 워커 등록`(connect 호출 - 승인 조회) - 원격 워커 행 - 해제 - `병합 대기`와 `병합` + ko-en + 테스트 | developer | - | 발행 |
-| P585-6 | 엔진 - `remote.py share-accept`와 `kind: share` 여섯 가지 - `done` 선택 필드 + `test_remote.py`(가짜 호스트) | developer | - | 발행 |
-| P585-7 | 앱 - B 워커 화면 `워커 공유하기`(키 - 터널 수명) - `app/api/share/v1/connect` 두 경로 - 연결 승인 카드와 알림 - 공유 연결 목록과 끊기 + ko-en + 테스트 | developer | - | 발행 |
-| P585-8 | 매뉴얼과 랜딩 - 새 장 `collaborate.md`, `what-is-dira` 안 하는 것 줄, 방침 중계 조항에 손님 화면 - 공유 작업, 포지셔닝 2번 문구 | writer | - | 발행 |
-| P585-11 | 랜딩 - Free 열 `동료들과 P2P 협업`의 `준비중` 뱃지를 떼고 영어판도 같이 | writer | P585-10 | 발행 |
-| P585-9 | 영어판 - P585-8의 같은 장 - 줄 - 조항 - 문구 | translator | P585-8 | 발행 |
-| P585-10 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다. 컴퓨터 두 대 대신 `TICKET_LOCAL` - `HOME`을 나눈 두 환경으로 판정해도 된다 | qa | P585-1, P585-2, P585-3, P585-4, P585-5, P585-6, P585-7 | 발행 |
+| P585-1 | 엔진 - `tunnel.py` 대상 `app` - 게이트 통과 두 경로 - `x-dira-*` 헤더 - 손님 로그인(이름) - 손님 grant와 30일 쿠키 + `test_tunnel.py` | developer | - | 발행 `66dfe2e6` |
+| P585-2 | 앱 - `lib/guest-scope.ts` 허용 목록 표(전 진입점) - `proxy.ts` 판정 - `403` 화면 - 표 누락 테스트 | developer | - | 발행 `b215cb03` |
+| P585-3 | 앱 - 설정 `호스팅` 절 - 손님 승인 카드(범위 - 이름 - 경고) - 손님 화면(사이드바 - 띠 - 15초 갱신 - 오프라인 장) - 티켓 fm `guest:` + ko-en + 테스트 | developer | - | 발행 `b3216a4f` |
+| P585-4 | 앱 - 호스트 런타임 서버 `app/api/runtime/v1/**`(claim - 상태 반영 - 질문 - 답 - 묶음 - reap 보호 락 - 300초 회수) + 테스트 | developer | - | 발행 `d73bb0a7` |
+| P585-5 | 앱 - A 워커 화면 `원격 워커 등록`(connect 호출 - 승인 조회) - 원격 워커 행 - 해제 - `병합 대기`와 `병합` + ko-en + 테스트 | developer | - | 발행 `9119d707` |
+| P585-6 | 엔진 - `remote.py share-accept`와 `kind: share` 여섯 가지 - `done` 선택 필드 + `test_remote.py`(가짜 호스트) | developer | - | 발행 `ab0dda04` |
+| P585-7 | 앱 - B 워커 화면 `워커 공유하기`(키 - 터널 수명) - `app/api/share/v1/connect` 두 경로 - 연결 승인 카드와 알림 - 공유 연결 목록과 끊기 + ko-en + 테스트 | developer | - | 발행 `4e967ee8` |
+| P585-8 | 매뉴얼과 랜딩 - 새 장 `collaborate.md`, `what-is-dira` 안 하는 것 줄, 방침 중계 조항에 손님 화면 - 공유 작업, 포지셔닝 2번 문구 | writer | - | 발행 `94fb58b8` |
+| P585-11 | 랜딩 - Free 열 `동료들과 P2P 협업`의 `준비중` 뱃지를 떼고 영어판도 같이 | writer | P585-10 | 발행 `bba27978` |
+| P585-9 | 영어판 - P585-8의 같은 장 - 줄 - 조항 - 문구 | translator | P585-8 | 발행 `f91e0db5` |
+| P585-10 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다. 컴퓨터 두 대 대신 `TICKET_LOCAL` - `HOME`을 나눈 두 환경으로 판정해도 된다 | qa | P585-1, P585-2, P585-3, P585-4, P585-5, P585-6, P585-7 | 발행 `cf05ea6a` |
 
 개발 일곱 장은 서로 기다리지 않는다 - 파일 경계(`tunnel.py` - `remote.py` - 앱의 서로 다른 라우트와 화면)와 주고받는 값이 위
 표에 정해져 있다. P585-8은 위 표를 글감으로 바로 쓴다. 뱃지는 기능이 검증된 뒤에 떼야 하므로 P585-11이 QA를 기다린다. designer 0장 - 기존 설정 절 - 카드 - 워커 행 모양을 쓴다.
@@ -9125,7 +9125,7 @@ PC에서 명령으로 도는 위험은 **승인 화면에 명시**하고 격리�
 
 #### 수용조건
 
-- [ ] `python3 test_tunnel.py`와 `python3 test_remote.py`가 통과하고, `git log master --format=%h -E --grep='Ticket: (<P585 개발 해시들>)' -- tickets.py tick.sh dispatch.py`의 출력이 비어 있다.
+- [ ] `python3 test_tunnel.py`와 `python3 test_remote.py`가 통과하고, `git log master --format=%h -E --grep='Ticket: (66dfe2e6|b215cb03|b3216a4f|d73bb0a7|9119d707|ab0dda04|4e967ee8)' -- tickets.py tick.sh dispatch.py`의 출력이 비어 있다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다. `guest-scope.ts` 표에 없는 `app/api/**` 진입점을 하나 더하면 테스트가 실패한다.
 - [ ] 호스팅을 켜고 손님 링크를 다른 브라우저 프로필로 열면 이름 입력 - 확인 문자 화면이 뜨고, 호스트 앱에 같은 확인 문자의 카드가 뜬다. `보기`로 승인하면 그 프로젝트의 보드 - 스쿼드 - 프로토콜 - 온톨로지 - 환경변수 이름이 보이고 값은 안 보인다.
 - [ ] `보기` 손님이 티켓 만들기 API를 부르면 `403 guest_forbidden`이다. `참여` 손님은 티켓을 만들 수 있고 그 티켓 fm에 `guest: <이름>`이 있다.
