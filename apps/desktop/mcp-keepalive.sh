@@ -4,7 +4,7 @@
 #   띄우기:    서버를 떼어 띄우고 첫 줄 {"url"}을 받아 mcp.json(0600)을 쓴다
 #   제거:      엔진이 없거나(즉시) 앱이 10분째 없으면(P570, 둘째 인자가 비면 판정 안 함) 서버-crontab 줄들-sweep 데몬-mcp/를 치운다
 #              (첫째 인자가 비면 아무것도 안 뺀다). 뺀 줄은 run/uninstalled.crontab에 남긴다
-#   터널:      tunnel/mcp.json(외부 접속 켬 표시, P584)이 있을 때만 tunnel.py mcp를 같은 방식으로 살린다(락 run/tunnel.lock)
+#   터널:      tunnel/mcp.json - tunnel/app.json(외부 접속 켬 표시, P584 - P585)이 있을 때만 tunnel.py mcp - app을 같은 방식으로 살린다(락 run/tunnel.lock)
 # ponytail: 포트 점검 없이 47823을 먼저 띄워 보고 서버가 못 묶으면 0(빈 포트)으로 다시 띄운다.
 
 engine=${1:-}
@@ -74,21 +74,23 @@ app_present() { # 앱 삭제 판정 (P570 결정 3) - 하나라도 있으면 0
   mdfind "kMDItemCFBundleIdentifier == 'dev.dira.desktop'" 2>/dev/null | grep -v '/\.Trash/' | grep -q .
 }
 
-tunnel_keep() { # P584 상주: 켬 표시가 있고 tunnel-mcp.json의 pid가 tunnel.py가 아니면 띄운다. 실패해도 MCP 갈래를 막지 않는다
-  local tj=$run/tunnel-mcp.json tl=$run/tunnel.lock tp py
-  [ -f "$local_dir/tunnel/mcp.json" ] || return 0
+tunnel_keep() { # P584 상주: 켬 표시(tunnel/<이름>.json)가 있고 tunnel-<이름>.json의 pid가 tunnel.py가 아니면 띄운다. mcp와 app(P585), 실패해도 MCP 갈래를 막지 않는다
+  local tl=$run/tunnel.lock tp py n
   py=$(dirname "$engine")/tunnel.py
   [ -f "$py" ] || return 0
-  tp=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$tj" 2>/dev/null | head -1)
-  if [ -n "$tp" ] && ps -p "$tp" -o command= 2>/dev/null | grep -q 'tunnel\.py'; then return 0; fi
-  mkdir -p -m 700 "$run"
-  if ! mkdir "$tl" 2>/dev/null; then
-    [ -n "$(find "$tl" -maxdepth 0 -mmin +2 2>/dev/null)" ] && rmdir "$tl" 2>/dev/null
-    return 0
-  fi
-  nohup python3 -c 'import os,sys;os.setsid();os.execvp(sys.argv[1],sys.argv[1:])' python3 "$py" mcp >> "$run/tunnel.log" 2>&1 < /dev/null &
-  sleep 1
-  rmdir "$tl" 2>/dev/null
+  for n in mcp app; do
+    [ -f "$local_dir/tunnel/$n.json" ] || continue
+    tp=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$run/tunnel-$n.json" 2>/dev/null | head -1)
+    if [ -n "$tp" ] && ps -p "$tp" -o command= 2>/dev/null | grep -q 'tunnel\.py'; then continue; fi
+    mkdir -p -m 700 "$run"
+    if ! mkdir "$tl" 2>/dev/null; then
+      [ -n "$(find "$tl" -maxdepth 0 -mmin +2 2>/dev/null)" ] && rmdir "$tl" 2>/dev/null
+      continue
+    fi
+    nohup python3 -c 'import os,sys;os.setsid();os.execvp(sys.argv[1],sys.argv[1:])' python3 "$py" "$n" >> "$run/tunnel.log" 2>&1 < /dev/null &
+    sleep 1
+    rmdir "$tl" 2>/dev/null
+  done
   return 0
 }
 

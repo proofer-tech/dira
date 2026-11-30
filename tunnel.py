@@ -3,6 +3,7 @@
 
   dira tunnel <port>        전경. 공개 URL을 찍고 Ctrl-C까지 돈다
   dira tunnel mcp           대상 = ~/.config/dira/run/mcp.json 의 url
+  dira tunnel app           대상 = 지금 뜬 dira 앱(env DIRA_APP_PORT, 기본 7331). 손님 로그인과 x-dira-* 헤더 (P585-1)
   dira tunnel down <이름>   중계의 터널을 지우고 로컬 파일을 지운다
   dira tunnel status        JSON 한 줄
 
@@ -89,6 +90,9 @@ def call(method, url, body=None, token=None, timeout=35):
 # ponytail: 인가 코드와 승인 결과는 프로세스 메모리다(재기동하면 진행 중인 승인 하나가 무효). 저장소 모양이 커지면 파일로.
 
 ACCESS_TTL, REFRESH_TTL, CODE_TTL, COOKIE_TTL, PENDING_TTL, DOC_TTL = 3600, 30 * 86400, 600, 12 * 3600, 300, 300
+GUEST_TTL = 30 * 86400  # 손님 쿠키: 쓸 때마다 다시 30일
+OPEN_PREFIX = ("/api/runtime/v1/", "/api/share/v1/")  # 대상 app에서 게이트 앞(토큰 판정은 앱)
+DEFAULT_APP_PORT = "7331"
 REDIRECT_RE = re.compile(r"^http://(localhost|127\.0\.0\.1):\d{1,5}(/|$)")
 CLAUDE_CB = "https://claude.ai/api/mcp/auth_callback"  # 허용 redirect 목록은 상수 하나. 늘리는 것은 한 줄
 CONFIRM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 헷갈리는 0 O 1 I 제외
@@ -99,10 +103,14 @@ LOCK = threading.RLock()
 PAGE = {
     "ko": {"title": "MCP 연결 요청", "who": "%s 이(가) 연결을 요청했습니다", "confirm": "확인 문자",
            "do": "dira 앱에서 승인하세요", "denied": "거절되었습니다.", "expired": "요청이 만료되었습니다. 다시 시도하세요.",
-           "ok": "승인되었습니다. 이동합니다."},
+           "ok": "승인되었습니다. 이동합니다.",
+           "g_title": "손님 접속 요청", "g_who": "%s 님이 접속을 요청했습니다", "g_name": "이름 (1 - 40자)",
+           "g_go": "접속 요청", "g_noproj": "호스트가 보낸 프로젝트 링크로 들어오세요."},
     "en": {"title": "MCP connection request", "who": "%s is requesting access", "confirm": "Confirmation code",
            "do": "Approve it in the dira app", "denied": "Denied.", "expired": "The request expired. Try again.",
-           "ok": "Approved. Redirecting."},
+           "ok": "Approved. Redirecting.",
+           "g_title": "Guest access request", "g_who": "%s is requesting access", "g_name": "Your name (1 - 40 chars)",
+           "g_go": "Request access", "g_noproj": "Open the project link the host sent you."},
 }
 
 
@@ -261,8 +269,10 @@ def lang_of(req):
     return "ko" if hget(req, "accept-language").lower().startswith("ko") else "en"
 
 
-def page(req, status, text, extra=""):
-    t = PAGE[lang_of(req)]
+def page(req, status, text, extra="", guest=False):
+    t = dict(PAGE[lang_of(req)])
+    if guest:
+        t["title"] = t["g_title"]
     body = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>%s</title>"
             "<body style='font:16px system-ui;max-width:28rem;margin:4rem auto;padding:0 1rem'><h1>%s</h1>%s</body>"
             % (html.escape(t["title"]), html.escape(t["title"]), text + extra))
@@ -274,7 +284,7 @@ def pending_dir():
     return os.path.join(cfg(), "tunnel", "pending")
 
 
-def start_request(req, t, client_id, client_name, redirect, extra):
+def start_request(req, t, client_id, client_name, redirect, extra, guest=False):
     """pending 파일을 만들고 승인 대기 화면을 낸다. 앱이 같은 확인 문자로 승인을 묻는다."""
     d = pending_dir()
     os.makedirs(d, exist_ok=True)
@@ -301,9 +311,10 @@ def start_request(req, t, client_id, client_name, redirect, extra):
               "if(j.status=='pending')return;clearInterval(iv);document.getElementById('s').textContent=m[j.status]||'';"
               "if(j.redirect)location.href=j.redirect;})},2000)</script>"
               % (json.dumps({"approved": tx["ok"], "denied": tx["denied"], "expired": tx["expired"]}), json.dumps(poll)))
+    who = tx["g_who"] if guest else tx["who"]
     text = ("<p>%s</p><p>%s: <b style='font-size:2rem;letter-spacing:.2em'>%s</b></p><p id=s>%s</p>"
-            % (html.escape(tx["who"] % client_name), html.escape(tx["confirm"]), confirm, html.escape(tx["do"])))
-    return page(req, 200, text, script)
+            % (html.escape(who % client_name), html.escape(tx["confirm"]), confirm, html.escape(tx["do"])))
+    return page(req, 200, text, script, guest)
 
 
 def status_of(req, t, rid):
@@ -327,10 +338,16 @@ def status_of(req, t, rid):
         else:
             g = {"grant_id": str(uuid.uuid4()), "client_id": pj["client_id"], "tunnel": t["name"], "created_at": now(),
                  "last_used_at": now(), "refresh_hash": None, "refresh_expires_at": 0}
+            gu = pj.get("guest") if pj.get("kind") == "guest" else None
+            if pj.get("kind") == "guest":  # 앱이 guest를 안 썼으면 요청 그대로, 범위는 보기
+                gu = gu if isinstance(gu, dict) else {"name": pj.get("guest_name"), "project": pj.get("project"), "scope": "view"}
+                g["guest"] = {"name": str(gu.get("name") or "")[:40], "project": str(gu.get("project") or ""),
+                              "scope": "edit" if gu.get("scope") == "edit" else "view"}
+            ttl = GUEST_TTL if "guest" in g else COOKIE_TTL
             a, _ = mint(g)
-            g["access_expires_at"], g["refresh_hash"] = now() + COOKIE_TTL, None
+            g["access_expires_at"], g["refresh_hash"] = now() + ttl, None
             update(lambda d: d["grants"].append(g))
-            ck = "dira_tunnel=%s; HttpOnly; Secure; SameSite=Lax; Path=%s/; Max-Age=%d" % (a, urlsplit(t["public_url"]).path, COOKIE_TTL)
+            ck = cookie_str(t["public_url"], a, ttl)
             RESULTS[rid] = {"status": "approved", "redirect": t["public_url"] + pj["next"], "cookie": ck}
     else:
         sep = "&" if "?" in pj["redirect_uri"] else "?"
@@ -345,6 +362,27 @@ def status_of(req, t, rid):
         RESULTS.pop(next(iter(RESULTS)))
     r = RESULTS[rid]
     return out(200, {"status": r["status"], "redirect": r.get("redirect")}, {"Set-Cookie": r["cookie"]} if r.get("cookie") else None)
+
+
+def cookie_str(public_url, tok, ttl):
+    return "dira_tunnel=%s; HttpOnly; Secure; SameSite=Lax; Path=%s/; Max-Age=%d" % (tok, urlsplit(public_url).path, ttl)
+
+
+def guest_login(req, t, nxt, q):
+    """대상 app의 로그인: 이름 한 칸을 받고(1 - 40자) 승인 요청 kind guest를 만든다."""
+    tx = PAGE[lang_of(req)]
+    m = re.match(r"^/p/([^/?#]+)", nxt)
+    if not m:
+        return page(req, 200, "<p>%s</p>" % html.escape(tx["g_noproj"]), guest=True)
+    nm = re.sub(r"[\x00-\x1f\x7f<>]", "", (q.get("name") or [""])[0]).strip()
+    if not 1 <= len(nm) <= 40:
+        form = ("<form method=get action='%s/login'><input type=hidden name=next value='%s'>"
+                "<p><input name=name maxlength=40 required autofocus placeholder='%s' style='font:inherit;width:100%%'></p>"
+                "<button style='font:inherit'>%s</button></form>"
+                % (html.escape(t["public_url"]), html.escape(nxt, quote=True), html.escape(tx["g_name"], quote=True), html.escape(tx["g_go"])))
+        return page(req, 200, form, guest=True)
+    return start_request(req, t, "browser", nm, t["public_url"] + "/",
+                         {"login": True, "next": nxt, "kind": "guest", "guest_name": nm, "project": m.group(1)}, True)
 
 
 def authorize(req, t, q):
@@ -469,6 +507,8 @@ def valid_token(name, tok):
                     found.append(1)
                     if now() - g.get("last_used_at", 0) > 60:
                         g["last_used_at"] = now()
+                        if g.get("guest"):
+                            g["access_expires_at"] = now() + GUEST_TTL
                         return True
         return False
     if tok.startswith("dto_"):
@@ -507,9 +547,13 @@ def gate(name, req):
     if path == "/login" and method == "GET":
         nxt = (q.get("next") or ["/"])[0]
         nxt = nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
+        if name == "app":
+            return guest_login(req, t, nxt, q)
         return start_request(req, t, "browser", PAGE[lang_of(req)]["title"], t["public_url"] + "/", {"login": True, "next": nxt})
     meta = '%s/.well-known/oauth-protected-resource/t/%s/mcp' % (t["public_url"].split("/t/")[0], t["tunnel_id"])
     deny = out(401, {"error": "unauthorized"}, {"WWW-Authenticate": 'Bearer resource_metadata="%s"' % meta})
+    if name == "app" and path.startswith(OPEN_PREFIX):
+        return None
     auth = hget(req, "authorization")
     if auth:
         mm = re.match(r"^Bearer (\S+)$", auth, re.I)
@@ -534,6 +578,21 @@ def dict_cors(r):
     return r
 
 
+def app_port():
+    return os.environ.get("DIRA_APP_PORT") or DEFAULT_APP_PORT
+
+
+def cookie_grant(name, req):
+    """요청 쿠키가 가리키는 이 터널의 유효한 grant 또는 None."""
+    ck = re.search(r"(?:^|;\s*)dira_tunnel=([^;\s]+)", hget(req, "cookie"))
+    if not ck:
+        return None, None
+    h = sha(ck.group(1))
+    g = next((g for g in load()["grants"] if g.get("access_hash") and hmac.compare_digest(g["access_hash"], h)
+              and g.get("tunnel", name) == name and g["access_expires_at"] > now()), None)
+    return g, ck.group(1)
+
+
 def mcp_target():
     run = read_json(os.path.join(cfg(), "run", "mcp.json")) or {}
     try:
@@ -552,7 +611,7 @@ def forward(name, target, req):
     """요청 하나를 대상에 보내 {status, headers, body_b64}를 돌려준다."""
     denied = gate(name, req)
     if denied:
-        return reply(*denied)
+        return reply(denied[0], denied[2], denied[1])
     headers = {k: v for k, v in (req.get("headers") or {}).items() if k.lower() not in HOP}
     if name == "mcp":
         url, tok = mcp_target()
@@ -563,6 +622,18 @@ def forward(name, target, req):
         headers["Authorization"] = "Bearer " + tok
         u = urlsplit(url)
         full = "%s://%s%s" % (u.scheme, u.netloc, req["path"])
+    elif name == "app":
+        for k in [k for k in headers if k.lower().startswith("x-dira-")]:
+            del headers[k]  # 밖에서 단 x-dira-*는 믿지 않는다
+        headers["x-dira-via-tunnel"] = "1"
+        guest = None
+        if not req["path"].startswith(OPEN_PREFIX):
+            g, tok = cookie_grant(name, req)
+            guest = g.get("guest") if g else None
+        if guest:
+            headers.update({"x-dira-guest-id": g["grant_id"], "x-dira-guest-project": guest["project"],
+                            "x-dira-guest-scope": guest["scope"], "x-dira-guest-name": quote(guest["name"], safe="")})
+        full = "http://127.0.0.1:%s%s" % (app_port(), req["path"])
     else:
         full = "http://127.0.0.1:%s%s" % (target, req["path"])
     if req.get("query"):
@@ -579,7 +650,12 @@ def forward(name, target, req):
         if "timed out" in str(e):
             return reply(504)
         return reply(502, str(e).encode())
-    return reply(st, body, {k: v for k, v in hd.items() if k.lower() not in HOP})
+    out_h = {k: v for k, v in hd.items() if k.lower() not in HOP}
+    if name == "app" and guest and not any(k.lower() == "set-cookie" for k in out_h):
+        pub = (read_json(tunnel_file(name)) or {}).get("public_url")
+        if pub:
+            out_h["Set-Cookie"] = cookie_str(pub, tok, GUEST_TTL)  # 쓸 때마다 브라우저 쿠키도 30일로
+    return reply(st, body, out_h)
 
 
 def ensure_tunnel(name, target):
@@ -680,6 +756,9 @@ def main(argv):
         return down(argv[1])
     if argv == ["mcp"]:
         serve("mcp", "mcp")
+        return 0
+    if argv == ["app"]:
+        serve("app", "app")
         return 0
     if len(argv) == 1 and argv[0].isdigit():
         serve(argv[0], argv[0])

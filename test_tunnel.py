@@ -292,5 +292,86 @@ class OAuth(unittest.TestCase):
         self.assertEqual(self.g("/mcp", headers={"Authorization": "Bearer " + tok}, name="mcp")[0], 401)
 
 
+class App(unittest.TestCase):
+    """대상 app (P585-1): 쿠키 게이트 - 게이트 앞 두 경로 - x-dira-* 헤더 - 손님 로그인."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        os.environ["HOME"] = self.home
+        self.local = serve(Local)
+        os.environ["DIRA_APP_PORT"] = str(self.local.server_port)
+        Local.seen.clear()
+        tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://r/t/tA", "target": "app"})
+        tunnel.RESULTS.clear()
+
+    def tearDown(self):
+        self.local.shutdown()
+
+    def g(self, path, query="", headers=None):
+        return tunnel.gate("app", {"method": "GET", "path": path, "query": query, "headers": headers or {}})
+
+    def test_no_cookie_goes_to_login(self):
+        res = self.g("/p/x", headers={"Accept": "text/html"})
+        self.assertEqual(res[0], 302)
+        self.assertEqual(res[1]["Location"], "https://r/t/tA/login?next=/p/x")
+
+    def test_runtime_and_share_open_without_cookie(self):
+        for p in ("/api/runtime/v1/runtimes", "/api/share/v1/connect"):
+            out = tunnel.forward("app", "app", req(p, method="POST", headers={"X-Dira-Guest-Scope": "edit"}))
+            self.assertEqual(out["status"], 201)
+        self.assertEqual(Local.seen[0][1], "/api/runtime/v1/runtimes?a=1")
+        h = {k.lower(): v for k, v in Local.seen[0][2].items()}
+        self.assertEqual(h["x-dira-via-tunnel"], "1")
+        self.assertNotIn("x-dira-guest-scope", h)
+        self.assertEqual(tunnel.forward("app", "app", req("/api/runtime/v2/x"))["status"], 401)
+
+    def make_guest(self, scope="view"):
+        tok = "dto_guesttoken"
+        g = {"grant_id": "gid1", "client_id": "browser", "tunnel": "app", "created_at": tunnel.now(), "last_used_at": 0,
+             "access_hash": tunnel.sha(tok), "access_expires_at": tunnel.now() + 100,
+             "guest": {"name": "김 철수", "project": "pj", "scope": scope}}
+        tunnel.update(lambda d: d["grants"].append(g))
+        return tok
+
+    def test_guest_headers_replace_outside(self):
+        tok = self.make_guest("view")
+        out = tunnel.forward("app", "app", req("/p/pj", method="GET", headers={
+            "Cookie": "dira_tunnel=" + tok, "X-Dira-Guest-Scope": "edit", "x-dira-guest-id": "evil", "X-Dira-Foo": "1"}))
+        self.assertEqual(out["status"], 201)
+        h = {k.lower(): v for k, v in Local.seen[0][2].items()}
+        self.assertEqual((h["x-dira-guest-scope"], h["x-dira-guest-id"], h["x-dira-guest-project"]), ("view", "gid1", "pj"))
+        self.assertEqual(h["x-dira-guest-name"], "%EA%B9%80%20%EC%B2%A0%EC%88%98")
+        self.assertEqual(h["x-dira-via-tunnel"], "1")
+        self.assertNotIn("x-dira-foo", h)
+        # 쓸 때마다 30일: 서버 만료가 늘고 쿠키가 다시 내려간다
+        ck = out["headers"]["Set-Cookie"]
+        self.assertIn("Max-Age=%d" % tunnel.GUEST_TTL, ck)
+        g = tunnel.load()["grants"][0]
+        self.assertGreater(g["access_expires_at"], tunnel.now() + tunnel.GUEST_TTL - 5)
+
+    def test_guest_login_flow(self):
+        h = {"Accept": "text/html"}
+        form = self.g("/login", query="next=/p/pj", headers=h)
+        self.assertIn(b"name=name", form[2])
+        self.assertEqual(os.path.exists(tunnel.pending_dir()), False)
+        self.assertIn("/p/", self.g("/login", query="next=/", headers=h)[2].decode() + "/p/")  # 프로젝트 없으면 안내만
+        res = self.g("/login", query="next=/p/pj&name=" + "철수", headers=h)
+        self.assertEqual(res[0], 200)
+        f = os.listdir(tunnel.pending_dir())
+        self.assertEqual(len(f), 1)
+        rec = json.load(open(os.path.join(tunnel.pending_dir(), f[0])))
+        self.assertEqual((rec["kind"], rec["guest_name"], rec["project"]), ("guest", "철수", "pj"))
+        rec.update(decision="approve", guest={"name": "철수2", "project": "pj", "scope": "edit"})
+        json.dump(rec, open(os.path.join(tunnel.pending_dir(), f[0]), "w"))
+        st = self.g("/oauth/status", query="rid=" + rec["request_id"])
+        ck = st[1]["Set-Cookie"]
+        self.assertIn("Max-Age=%d" % tunnel.GUEST_TTL, ck)
+        tok = re.match(r"dira_tunnel=([^;]+)", ck).group(1)
+        g = tunnel.cookie_grant("app", {"headers": {"Cookie": "dira_tunnel=" + tok}})[0]
+        self.assertEqual(g["guest"], {"name": "철수2", "project": "pj", "scope": "edit"})
+        # 이름이 41자면 다시 폼
+        self.assertIn(b"<form", self.g("/login", query="next=/p/pj&name=" + "a" * 41, headers=h)[2])
+
+
 if __name__ == "__main__":
     unittest.main()
