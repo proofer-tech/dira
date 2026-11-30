@@ -561,6 +561,36 @@ function notifyGate(item: GateItem) {
   n.show();
 }
 
+/** P584-5 MCP 연결 요청 알림. `seen`과 같은 씨 뿌리기 규칙이다(앱을 켤 때 밀린 요청은 5분 뒤 어차피 만료된다).
+ *  글자(ko-en)는 서버가 완성해 준다. 클릭은 설정 `MCP` 절을 여는 이벤트를 창에 보낸다. */
+let seenMcp: Set<string> | null = null;
+
+function notifyMcp(item: { id: string; title: string }) {
+  const n = new Notification({ title: item.title });
+  n.on("click", () => {
+    if (!win || win.isDestroyed()) win = openWindow(readyOrigin!);
+    win.show();
+    win.focus();
+    void win.webContents.executeJavaScript("window.dispatchEvent(new CustomEvent('dira:settings-open-mcp'))").catch(() => {});
+  });
+  n.show();
+}
+
+async function pollMcpPending() {
+  try {
+    const res = await fetch(`${readyOrigin}/api/mcp-pending`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const items: unknown = await res.json();
+    if (!Array.isArray(items)) throw new Error("배열이 아닌 응답");
+    const now = new Map<string, { id: string; title: string }>();
+    for (const i of items) if (i && typeof i.id === "string" && typeof i.title === "string") now.set(i.id, i);
+    if (seenMcp !== null) for (const [k, item] of now) if (!seenMcp.has(k)) notifyMcp(item);
+    seenMcp = new Set(now.keys());
+  } catch (e) {
+    console.error(`[dira] MCP 연결 요청 폴링 실패: ${(e as Error).message}`);
+  }
+}
+
 /** `pollAwaiting`과 같은 신뢰 경계·차집합·씨뿌리기 규칙이다. */
 async function pollGate() {
   try {
@@ -1331,6 +1361,7 @@ async function boot() {
 
   await pollAwaiting(); // 첫 응답 = 씨 뿌리기
   await pollGate(); // 마찬가지로 첫 응답은 씨 뿌리기
+  await pollMcpPending();
   void pollFollows(); // 팔로우는 씨 뿌리기 없이 바로 알린다(P564 결정 3)
   // 타이머는 하나다 (N6 · N2 둘째 사건) — 같은 30초를 나눠 쓴다. 셋 다 부를 때마다 지금
   // `readyOrigin`을 읽으므로(고정하는 것 4 개정) 되살리기로 포트가 바뀐 뒤에도 죽은 포트만
@@ -1338,6 +1369,7 @@ async function boot() {
   setInterval(() => {
     pollAwaiting();
     pollGate();
+    pollMcpPending();
     pollFollows();
     pollWork();
   }, POLL_MS);

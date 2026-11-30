@@ -123,6 +123,8 @@ const EXCLUDED: Record<string, string> = {
   readSelfishAction: NO_SCREEN, startSelfishAction: NO_SCREEN, stopSelfishAction: NO_SCREEN, checkSelfishPermissionAction: NO_SCREEN,
   readSelfishPanelAction: NO_SCREEN, previewSelfishAction: NO_SCREEN, saveSelfishSettingsAction: NO_SCREEN,
   reportRendererErrorAction: NO_SCREEN, feedbackMetaAction: NO_SCREEN, readMcpAction: NO_SCREEN,
+  readRemoteAction: NO_SCREEN, setRemoteAction: NO_SCREEN, decideMcpAction: NO_SCREEN, revokeGrantAction: NO_SCREEN,
+  createStaticTokenAction: NO_SCREEN, createPreregAction: NO_SCREEN,
 };
 
 /** 아직 안 옮긴 채움 행 -> 담당 행. P559-4~8이 옮기며 `COVERED`로 보내고 여기서 뺀다. */

@@ -218,3 +218,32 @@ test("P570 5: 정리하면 그 엔진의 sweep 데몬이 SIGTERM을 받고 다�
     other.kill("SIGKILL");
   }
 });
+
+// ---- P584-5: 터널 갈래 - tunnel/mcp.json(켬 표시)이 있을 때만 tunnel.py를 살린다 ----
+test("tunnel/mcp.json이 있을 때만 tunnel.py를 띄우고 살아 있으면 다시 안 띄운다", async () => {
+  const s = setup("* * * * * x\n");
+  const run = join(s.home, ".config/dira/run");
+  // 가짜 tunnel.py: 자기 pid를 run/tunnel-mcp.json에 적고 잔다(진짜는 P584-3이 같은 파일을 쓴다)
+  writeFileSync(
+    join(s.engine, "tunnel.py"),
+    `import json, os, time\nr = os.path.expanduser("~/.config/dira/run")\nn = os.path.join(r, "tunnel-starts")\nopen(n, "a").write("x")\njson.dump({"pid": os.getpid()}, open(os.path.join(r, "tunnel-mcp.json"), "w"))\ntime.sleep(60)\n`,
+  );
+  const tj = join(run, "tunnel-mcp.json");
+  try {
+    assert.equal(s.run(s.tick).status, 0);
+    assert.ok(!existsSync(tj), "켬 표시가 없으면 안 띄운다");
+
+    mkdirSync(join(s.home, ".config/dira/tunnel"), { recursive: true });
+    writeFileSync(join(s.home, ".config/dira/tunnel/mcp.json"), "{}");
+    assert.equal(s.run(s.tick).status, 0);
+    for (let i = 0; i < 25 && !existsSync(tj); i++) await new Promise((r) => setTimeout(r, 200));
+    assert.ok(existsSync(tj), "켬 표시가 있으면 띄운다");
+    assert.equal(s.run(s.tick).status, 0);
+    assert.equal(readFileSync(join(run, "tunnel-starts"), "utf8"), "x", "살아 있으면 다시 안 띄운다");
+  } finally {
+    try {
+      process.kill(JSON.parse(readFileSync(tj, "utf8")).pid, "SIGTERM");
+    } catch {}
+    s.kill();
+  }
+});

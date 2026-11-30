@@ -40,7 +40,13 @@ import {
   deleteEngineProfileAction,
   deleteTokenAction,
   readAnalyticsAction,
+  createPreregAction,
+  createStaticTokenAction,
+  decideMcpAction,
   readMcpAction,
+  readRemoteAction,
+  revokeGrantAction,
+  setRemoteAction,
   readEmergencyStopAction,
   enableEmergencyStopAction,
   disableEmergencyStopAction,
@@ -189,6 +195,8 @@ type SettingsNode =
  *  (`⌘;`가 icon만 듣는 것과 같은 이유, 위 주석 참조). 전역 상태·URL 파라미터를 새로 만들지
  *  않는다는 §0-4 원칙은 그대로다 — DOM 이벤트 하나로 판을 넘긴다(새 커스텀 컴포넌트 0). */
 const OPEN_WORKERS_NODE_EVENT = "dira:settings-open-workers";
+/** 시스템 알림 `MCP 연결 요청`을 누르면 데스크톱 main이 이 이벤트를 보내 설정 `MCP` 절을 연다(P584-5). */
+const OPEN_MCP_NODE_EVENT = "dira:settings-open-mcp";
 export function openWorkerSettingsNode(opts?: { advanced?: boolean }) {
   window.dispatchEvent(new CustomEvent(OPEN_WORKERS_NODE_EVENT, { detail: { advanced: !!opts?.advanced } }));
 }
@@ -444,20 +452,65 @@ function AnalyticsSection({ className }: { className?: string }) {
 }
 
 /** P476 `MCP` 절 - 상태 한 줄과 복사 버튼이 붙은 연결 설정 두 벌. 값은 다이얼로그가 열릴 때 읽는다
- *  (`AnalyticsSection`과 같은 이유). 상태는 `mcp.json`의 `pid`가 살아 있는지로 판정한다(서버). */
+ *  (`AnalyticsSection`과 같은 이유). 상태는 `mcp.json`의 `pid`가 살아 있는지로 판정한다(서버).
+ *  P584-5: 맨 위 승인 카드, 아래 `외부 접속` 스위치 - 연결 방법 - 헤더 토큰 - 연결된 앱. 외부 접속 값은 3초마다 다시 읽는다. */
 function McpSection({ className }: { className?: string }) {
   const [view, setView] = useState<Awaited<ReturnType<typeof readMcpAction>> | null>(null);
+  const [remote, setRemote] = useState<Awaited<ReturnType<typeof readRemoteAction>> | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [shown, setShown] = useState<{ token?: string; prereg?: { clientId: string; secret: string } }>({});
+  const [name, setName] = useState("");
   const t = useT();
 
   useEffect(() => {
     void readMcpAction().then(setView);
+    const load = () => void readRemoteAction().then(setRemote);
+    load();
+    const id = setInterval(load, 3000);
+    return () => clearInterval(id);
   }, []);
+
+  const refresh = () => void readRemoteAction().then(setRemote);
+  const toggle = async () => {
+    if (!remote) return;
+    setFailed(false);
+    if (remote.on) {
+      await setRemoteAction(false);
+      setStarting(false);
+    } else {
+      const ok = await setRemoteAction(true);
+      setStarting(ok);
+      setFailed(!ok);
+    }
+    refresh();
+  };
 
   return (
     <section className={cn("space-y-2 border-t pt-4 md:border-t-0 md:pt-0", className)}>
       <h3 data-setting="mcp" className="text-sm font-medium">
         {t("settings.tree.mcp")}
       </h3>
+      {remote?.pending.map((c) => (
+        <div key={c.id} data-setting="mcp.approve" className="space-y-2 rounded-md border border-primary/40 bg-muted/50 p-3">
+          <p className="text-sm font-medium">{t("settings.mcp.approve.title")}</p>
+          <p className="text-sm">
+            {c.clientName}
+            {c.host && <span className="text-muted-foreground"> ({c.host})</span>}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {t("settings.mcp.approve.confirm")}: <code className="font-mono text-base text-foreground">{c.confirm}</code>
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => void decideMcpAction(c.id, "approve").then(refresh)}>
+              {t("settings.mcp.approve.accept")}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void decideMcpAction(c.id, "deny").then(refresh)}>
+              {t("settings.mcp.approve.deny")}
+            </Button>
+          </div>
+        </div>
+      ))}
       <p className="text-xs text-muted-foreground">{t("settings.mcp.description")}</p>
       {view && (
         <div className="space-y-2">
@@ -476,6 +529,107 @@ function McpSection({ className }: { className?: string }) {
               <p className="text-xs">{t("settings.mcp.off")}</p>
               <p className="text-xs text-muted-foreground">{t("settings.mcp.offHint")}</p>
             </>
+          )}
+        </div>
+      )}
+      {remote && (
+        <div className="space-y-2 border-t pt-3" data-setting="mcp.remote">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-medium">{t("settings.mcp.remote.label")}</p>
+            <Button
+              type="button"
+              role="switch"
+              aria-checked={remote.on}
+              size="sm"
+              variant={remote.on ? "default" : "outline"}
+              data-setting="mcp.remote.switch"
+              onClick={() => void toggle()}
+            >
+              {remote.on ? t("settings.mcp.on") : t("settings.mcp.off")}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t("settings.mcp.remote.hint")}</p>
+          {failed && <p className="text-xs text-destructive">{t("settings.mcp.remote.failed")}</p>}
+          {remote.on && !remote.mcpUrl && starting && <p className="text-xs">{t("settings.mcp.remote.starting")}</p>}
+          {remote.on && remote.mcpUrl && (
+            <>
+              <p className="text-xs text-muted-foreground">{t("settings.mcp.remote.url")}</p>
+              <CopyCommand cmd={remote.mcpUrl} />
+              <p className="text-xs text-muted-foreground">{t("settings.mcp.remote.connector")}</p>
+              <CopyCommand cmd={remote.mcpUrl} />
+              <p className="text-xs text-muted-foreground">{t("settings.mcp.remote.claudeCode")}</p>
+              {remote.claudeCode && <CopyCommand cmd={remote.claudeCode} />}
+              <details>
+                <summary className="cursor-pointer text-xs text-muted-foreground">{t("settings.mcp.remote.header")}</summary>
+                <div className="space-y-2 pt-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void createStaticTokenAction().then((token) => { setShown((p) => ({ ...p, token })); refresh(); })}
+                  >
+                    {remote.staticToken ? t("settings.mcp.remote.tokenRemake") : t("settings.mcp.remote.tokenMake")}
+                  </Button>
+                  {shown.token && (
+                    <>
+                      <p className="text-xs text-muted-foreground">
+                        {t("settings.mcp.remote.tokenOnce")}. {t("settings.mcp.remote.tokenUse")}
+                      </p>
+                      <CopyCommand cmd={shown.token} />
+                    </>
+                  )}
+                </div>
+              </details>
+            </>
+          )}
+          {remote.on && (
+            <div className="space-y-2" data-setting="mcp.apps">
+              <p className="text-sm font-medium">{t("settings.mcp.apps.title")}</p>
+              {remote.grants.length === 0 && <p className="text-xs text-muted-foreground">{t("settings.mcp.apps.empty")}</p>}
+              {remote.grants.map((g) => (
+                <div key={g.grantId} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
+                  <div className="text-xs">
+                    <p className="text-sm">{g.clientName}</p>
+                    <p className="text-muted-foreground">
+                      {t("settings.mcp.apps.connected")} {g.createdAt} / {t("settings.mcp.apps.lastUsed")} {g.lastUsedAt}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => void revokeGrantAction(g.grantId).then(refresh)}>
+                    {t("settings.mcp.apps.revoke")}
+                  </Button>
+                </div>
+              ))}
+              <details>
+                <summary className="cursor-pointer text-xs text-muted-foreground">{t("settings.mcp.prereg.make")}</summary>
+                <div className="space-y-2 pt-2">
+                  <div className="flex gap-2">
+                    <input
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={t("settings.mcp.prereg.name")}
+                      aria-label={t("settings.mcp.prereg.name")}
+                      className="h-8 grow rounded-md border bg-background px-2 text-sm"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!name.trim()}
+                      onClick={() => void createPreregAction(name).then((prereg) => { setShown((p) => ({ ...p, prereg: prereg ?? undefined })); setName(""); refresh(); })}
+                    >
+                      {t("settings.mcp.prereg.create")}
+                    </Button>
+                  </div>
+                  {shown.prereg && (
+                    <>
+                      <p className="text-xs text-muted-foreground">{t("settings.mcp.prereg.once")}</p>
+                      <p className="text-xs text-muted-foreground">{t("settings.mcp.prereg.clientId")}</p>
+                      <CopyCommand cmd={shown.prereg.clientId} />
+                      <p className="text-xs text-muted-foreground">{t("settings.mcp.prereg.secret")}</p>
+                      <CopyCommand cmd={shown.prereg.secret} />
+                    </>
+                  )}
+                </div>
+              </details>
+            </div>
           )}
         </div>
       )}
@@ -2679,6 +2833,16 @@ export function SettingsDialog({
     window.addEventListener(OPEN_WORKERS_NODE_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_WORKERS_NODE_EVENT, onOpen);
   }, [trigger, needsAuth]);
+
+  useEffect(() => {
+    if (trigger !== "icon" && trigger !== "text") return;
+    const onOpen = () => {
+      setOpen(true);
+      setActiveNode("mcp");
+    };
+    window.addEventListener(OPEN_MCP_NODE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_MCP_NODE_EVENT, onOpen);
+  }, [trigger]);
 
   // `controlled`(트리거 `none`, 톱니 둘)는 이 컴포넌트에 `DialogTrigger`가 없어 `open` prop이
   // 호출부에서 바로 바뀐다 — Radix의 `onOpenChange`는 **사용자 상호작용 전용**이라 prop이 밖에서

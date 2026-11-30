@@ -6,6 +6,10 @@
  *
  *  검증은 `lib/projects.ts`에 있고 여기서 다시 하지 않는다 — 실패 문구도 거기 있다. 이 파일이
  *  하는 일은 Error를 **직렬화 가능한 결과로 바꾸는 것**뿐이다(클라이언트로 Error는 못 넘어간다). */
+import {
+  claudeCodeCommand, createPrereg, createStaticToken, decidePending, listGrants, listPending, readRemote, revokeGrant,
+  startTunnel, stopTunnel,
+} from "@/lib/tunnel";
 import { MCP_STDIO_CONFIG, readMcpStatus, type McpStatus } from "@/lib/mcp-status";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -697,6 +701,29 @@ export async function testWebhookAction(): Promise<WebhookTestResult> {
 /** 설정 다이얼로그 `MCP` 절(P476, P480) - 열릴 때 한 번 읽는다. 앱이든 브라우저 셸이든 `mcp.json` 판정 하나다. */
 export async function readMcpAction(): Promise<{ status: McpStatus; stdio: string }> {
   return { status: readMcpStatus(), stdio: MCP_STDIO_CONFIG };
+}
+
+/** P584-5 외부 접속. 화면에 나가는 값은 서버가 `lib/tunnel.ts`로 읽은 것뿐이다(파일 모양은 P584 §값). */
+export async function readRemoteAction() {
+  const r = readRemote();
+  return { ...r, claudeCode: r.mcpUrl ? claudeCodeCommand(r.mcpUrl) : null, pending: listPending(), grants: listGrants() };
+}
+export async function setRemoteAction(on: boolean): Promise<boolean> {
+  if (on) return startTunnel();
+  stopTunnel();
+  return true;
+}
+export async function decideMcpAction(id: string, decision: "approve" | "deny"): Promise<boolean> {
+  return decidePending(id, decision);
+}
+export async function revokeGrantAction(grantId: string): Promise<boolean> {
+  return revokeGrant(grantId);
+}
+export async function createStaticTokenAction(): Promise<string> {
+  return createStaticToken();
+}
+export async function createPreregAction(name: string) {
+  return createPrereg(name);
 }
 
 export async function readMultiplayAction(): Promise<boolean> {

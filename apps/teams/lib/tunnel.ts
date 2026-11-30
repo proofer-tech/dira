@@ -1,0 +1,191 @@
+/** P584-5 외부 접속 - 설정 `MCP` 절이 읽고 쓰는 `~/.config/dira/tunnel/` 파일들(DESIGN.md P584 §값).
+ *  `tunnel.py`(엔진)가 같은 파일을 읽고 쓴다. 이 쪽은 앱이 하는 몫만 한다: 켬 표시 읽기, `pending/`의 결정 쓰기,
+ *  `oauth.json`의 grant 지우기와 사전 등록 클라이언트 더하기, 정적 토큰 만들기.
+ *  server-only(`node:*`). 신뢰 경계: 화면이 넘기는 id는 파일 이름이 되므로 `SAFE_ID`로 서버에서 거른다.
+ *  ponytail: `oauth.json`은 읽고-고치고-임시 파일 rename이다. tunnel.py가 같은 순간 쓰면 한쪽이 진다(드문 일).
+ *  동시 쓰기가 문제가 되면 tunnel.py와 같은 락 파일을 도입한다. */
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { registryPath } from "./projects.ts";
+import { engineRepo } from "./workers.ts";
+
+export type RemoteView = { on: boolean; mcpUrl: string | null; staticToken: boolean };
+export type PendingCard = { id: string; clientName: string; host: string; confirm: string; createdAt: string };
+export type GrantRow = { grantId: string; clientName: string; createdAt: string; lastUsedAt: string };
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+const PENDING_TTL_MS = 5 * 60 * 1000; // 인가 화면이 5분 뒤 만료 문구를 보인다 - 카드도 같이 지운다
+
+export const tunnelDir = (): string => path.join(path.dirname(registryPath()), "tunnel");
+
+const readJson = (file: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+/** 0600 임시 파일 뒤 rename. 새 파일이든 교체든 같다. */
+function atomicWrite(file: string, body: string) {
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  writeFileSync(tmp, body, { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, file);
+}
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const b64url = (n: number) => randomBytes(n).toString("base64url");
+
+/** 켬 표시 = `mcp.json`의 존재. 공개 MCP URL = `public_url` + `/mcp`. */
+export function readRemote(dir = tunnelDir()): RemoteView {
+  const rec = readJson(path.join(dir, "mcp.json")) as { public_url?: unknown } | null;
+  const staticToken = existsSync(path.join(dir, "static-token"));
+  if (!rec) return { on: existsSync(path.join(dir, "mcp.json")), mcpUrl: null, staticToken };
+  const base = typeof rec.public_url === "string" ? rec.public_url.replace(/\/+$/, "") : "";
+  return { on: true, mcpUrl: base ? `${base}/mcp` : null, staticToken };
+}
+
+export const claudeCodeCommand = (mcpUrl: string) => `claude mcp add --transport http dira ${mcpUrl}`;
+
+/** `redirect_uri`의 호스트만. 파싱이 안 되면 빈 문자열 - 카드는 호스트 없이 뜬다. */
+export function hostOf(uri: unknown): string {
+  try {
+    return typeof uri === "string" ? new URL(uri).host : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 확인 문자: 파일에 `confirm`(4자)이 있으면 그것이다(tunnel.py가 인가 화면에 보인 값). 없으면 `request_id` 앞 4자(대문자).
+ *  ponytail: 스펙 값 표의 pending 모양에 확인 문자 칸이 없어 둘 다 받는다. tunnel.py가 `confirm`을 쓰면 첫째 갈래만 탄다. */
+export function listPending(dir = tunnelDir(), now = Date.now()): PendingCard[] {
+  const pdir = path.join(dir, "pending");
+  let names: string[] = [];
+  try {
+    names = readdirSync(pdir).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const out: PendingCard[] = [];
+  for (const n of names) {
+    const id = n.slice(0, -5);
+    if (!SAFE_ID.test(id)) continue;
+    const rec = readJson(path.join(pdir, n)) as Record<string, unknown> | null;
+    if (!rec || typeof rec !== "object" || rec.decision) continue; // 이미 결정됐으면 에이전트가 곧 지운다
+    const created = typeof rec.created_at === "string" ? Date.parse(rec.created_at) : NaN;
+    if (Number.isFinite(created) && now - created > PENDING_TTL_MS) continue;
+    const confirm = typeof rec.confirm === "string" && rec.confirm ? rec.confirm : id.slice(0, 4).toUpperCase();
+    out.push({
+      id,
+      clientName: typeof rec.client_name === "string" && rec.client_name ? rec.client_name : String(rec.client_id ?? ""),
+      host: hostOf(rec.redirect_uri),
+      confirm,
+      createdAt: typeof rec.created_at === "string" ? rec.created_at : "",
+    });
+  }
+  return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** `승인`/`거절`: 그 파일에 `decision`을 원자 교체로 쓴다. 없는 id나 이미 결정된 것은 false. */
+export function decidePending(id: string, decision: "approve" | "deny", dir = tunnelDir()): boolean {
+  if (!SAFE_ID.test(id) || (decision !== "approve" && decision !== "deny")) return false;
+  const file = path.join(dir, "pending", `${id}.json`);
+  const rec = readJson(file) as Record<string, unknown> | null;
+  if (!rec || typeof rec !== "object" || rec.decision) return false;
+  atomicWrite(file, JSON.stringify({ ...rec, decision }));
+  return true;
+}
+
+type OauthFile = { clients?: Record<string, unknown>[]; grants?: Record<string, unknown>[]; [k: string]: unknown };
+
+const readOauth = (dir: string): OauthFile => {
+  const rec = readJson(path.join(dir, "oauth.json"));
+  return rec && typeof rec === "object" ? (rec as OauthFile) : {};
+};
+
+export function listGrants(dir = tunnelDir()): GrantRow[] {
+  const o = readOauth(dir);
+  const names = new Map<string, string>();
+  for (const c of o.clients ?? []) if (typeof c.client_id === "string") names.set(c.client_id, String(c.client_name ?? c.client_id));
+  return (o.grants ?? [])
+    .filter((g) => typeof g.grant_id === "string")
+    .map((g) => ({
+      grantId: g.grant_id as string,
+      clientName: names.get(String(g.client_id)) ?? String(g.client_id ?? ""),
+      createdAt: String(g.created_at ?? ""),
+      lastUsedAt: String(g.last_used_at ?? ""),
+    }));
+}
+
+/** `연결 끊기`: 그 grant를 지운다(액세스와 리프레시가 같이 죽는다). 지웠으면 true. */
+export function revokeGrant(grantId: string, dir = tunnelDir()): boolean {
+  if (!SAFE_ID.test(grantId)) return false;
+  const o = readOauth(dir);
+  const grants = o.grants ?? [];
+  const next = grants.filter((g) => g.grant_id !== grantId);
+  if (next.length === grants.length) return false;
+  atomicWrite(path.join(dir, "oauth.json"), JSON.stringify({ ...o, grants: next }));
+  return true;
+}
+
+/** 정적 토큰: 원문은 반환값으로 한 번만 나가고 파일에는 SHA-256 hex만 남는다(`static-token`, 0600). 다시 만들면 옛 것은 죽는다. */
+export function createStaticToken(dir = tunnelDir()): string {
+  const token = `dts_${b64url(32)}`;
+  atomicWrite(path.join(dir, "static-token"), sha256(token));
+  return token;
+}
+
+/** 사전 등록 클라이언트: `client_id`와 시크릿을 한 번 돌려주고 `oauth.json`에는 `secret_hash`만 남긴다. */
+export function createPrereg(name: string, dir = tunnelDir()): { clientId: string; secret: string } | null {
+  const clean = name.trim().slice(0, 100);
+  if (!clean) return null;
+  const clientId = randomUUID();
+  const secret = `dcs_${b64url(32)}`;
+  const o = readOauth(dir);
+  const clients = [
+    ...(o.clients ?? []),
+    { client_id: clientId, client_name: clean, redirect_uris: [], secret_hash: sha256(secret), kind: "preregistered" },
+  ];
+  atomicWrite(path.join(dir, "oauth.json"), JSON.stringify({ ...o, clients }));
+  return { clientId, secret };
+}
+
+export function removeTunnelFiles(dir = tunnelDir()) {
+  rmSync(path.join(dir, "mcp.json"), { force: true });
+}
+
+/** `tunnel.py` 위치 - `kick.ts`의 `dispatchPy`와 같은 순서(설치본 엔진 -> `bin/engines/`). 없으면 null. */
+export function tunnelPy(): string | null {
+  if (process.env.DIRA_TUNNEL_PY) return process.env.DIRA_TUNNEL_PY;
+  const repo = engineRepo();
+  const cands = [
+    ..."path" in repo ? [path.join(repo.path, "tunnel.py")] : [],
+    path.join(os.homedir(), ".config", "dira", "bin", "engines", "tunnel.py"),
+  ];
+  return cands.find((c) => existsSync(c)) ?? null;
+}
+
+/** 스위치를 켠다: `tunnel.py mcp`를 떼어 띄운다(처음 뜰 때 터널과 `mcp.json`을 만든다). 그 뒤 상주는 keepalive가 맡는다. */
+export function startTunnel(): boolean {
+  const py = tunnelPy();
+  if (!py) return false;
+  const child = spawn("python3", [py, "mcp"], { detached: true, stdio: "ignore" });
+  child.on("error", () => {});
+  child.unref();
+  return true;
+}
+
+/** 스위치를 끈다: `tunnel.py down mcp`(중계의 터널과 로컬 파일을 지운다). 엔진이 없으면 켬 표시만 지워 keepalive가 안 살리게 한다. */
+export function stopTunnel(dir = tunnelDir()) {
+  const py = tunnelPy();
+  if (py) {
+    const child = spawn("python3", [py, "down", "mcp"], { detached: true, stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+  } else removeTunnelFiles(dir);
+}
