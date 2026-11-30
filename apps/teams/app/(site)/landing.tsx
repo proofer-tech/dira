@@ -744,7 +744,7 @@ export default function Landing({
       <b>Free</b>
       <ul className="marks">
         <li>{t("landing.plan.freeItem1")}</li>
-        <li>{t("landing.plan.freeItem2")} <span className="soon">{t("landing.plan.soon")}</span></li>
+        <li>{t("landing.plan.freeItem2")}</li>
         <li>{t("landing.plan.freeItem3")}</li>
       </ul>
       <p>{t("landing.plan.freeBody")}</p>
