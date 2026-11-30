@@ -48,7 +48,7 @@ test("공개 요청 -> 폴 -> 응답이 같은 status - 헤더 - 본문으로 �
     new Request("https://x.test/t/a/mcp?x=1", { method: "POST", body: "hello", headers: { host: "h", "x-forwarded-host": "z", "x-vercel-id": "v", "x-forwarded-for": "9.9.9.9", "content-type": "text/plain" } }),
     id, "/mcp", s,
   );
-  const polled = (await (await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 5, s)).json()) as { requests: Record<string, any>[] };
+  const polled = (await (await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 5, s)).json()) as { requests: { req_id: string; method: string; path: string; query: string; body_b64: string; headers: Record<string, string> }[] };
   assert.strictEqual(polled.requests.length, 1);
   const q = polled.requests[0];
   assert.strictEqual(q.method, "POST");
