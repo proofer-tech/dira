@@ -8988,6 +8988,126 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P584. 로컬 MCP를 dira.proofer.tech 중계로 외부에 열고, 클라이언트는 URL 하나와 dira 앱의 승인 한 번으로 OAuth 인증을 끝낸다 (요구 `2105151b`, 왕복 0회)
+
+사람 요구(2026-12-01): *"ngrok같이 dira.proofer.tech 통해서 로컬서버 외부로 뚫는걸 지원해주고 적절한 Authorization
+알고리즘 사용하여 접근제어해서 MCP를 외부에서도 사용할 수 있게 해주세요."* 진행 중 덧붙인 요구: *"더하여 MCP인증을 손쉽게
+할 수 있게 해주세요. 이건 quiry 작업 참고하면 될거에요"*.
+
+#### 현재 - 2026-12-01 코드 실측
+
+- HTTP MCP는 `127.0.0.1`에만 묶인다(P476, P480). 인증은 `~/.config/dira/mcp/token`의 64자 hex 정적 토큰 하나를
+  `Authorization: Bearer`로 비교하는 것뿐이고, `Origin`이 있으면 `http://127.0.0.1` - `http://localhost`만 받는다.
+  응답은 `application/json`이고 SSE를 안 쓴다.
+- dira.proofer.tech는 Vercel 프로젝트 `dira`(`apps/teams`, `DIRA_LANDING_ONLY=1`)다. `proxy.ts`가 랜딩-only에서
+  `/api/**`를 404로 끊고 `/api/error-report`만 통과시킨다(P513). 서버리스라 상주 연결(ngrok식 TCP 터널)을 들 수 없다.
+- quiry(`~/Projects/quiry`)의 MCP 인증은 `src/lib/oauth.ts` - `src/app/api/oauth/*` - `.well-known/*`이다. OAuth 2.1
+  인가 코드 + PKCE `S256`만, 동적 클라이언트 등록(RFC 7591), CIMD(`client_id`가 https URL인 클라이언트 메타데이터 문서,
+  SSRF 차단), 시크릿이 있는 사전 등록 클라이언트, 토큰은 SHA-256 해시로만 저장, 액세스 3600초 - 리프레시 30일(쓸 때마다
+  회전) - 코드 600초 1회용, `redirect_uri`는 Claude 콜백과 loopback만, 401에 `resource_metadata`. 인증 방식은 셋 -
+  지금 로그인 / 필요할 때 로그인(`tools/call`만 401) / 헤더 토큰이다. 설정에 연결된 앱 목록과 폐기가 있다.
+
+#### 결정
+
+1. **중계는 HTTP 요청 단위 롱폴링이다.** Vercel 함수는 상주 연결을 못 들므로, 공개 주소로 온 요청을 저장소 큐에 넣고
+   로컬 에이전트가 롱폴링으로 꺼내 로컬 서버에 보낸 뒤 응답을 되돌려 보낸다. 공개 주소는 경로 방식
+   `https://dira.proofer.tech/t/<tunnel_id>/<경로>`다(서브도메인은 와일드카드 DNS가 필요해 뺐다).
+2. **중계 서버는 파이프다.** 토큰을 검증하지 않고 본문을 해석하지 않는다. 터널 소유 확인(에이전트 토큰)과 크기 - 시간 - 빈도
+   상한만 지킨다. 접근제어는 전부 로컬 에이전트가 한다 - 자격 증명과 승인이 사람의 머신 밖으로 안 나간다.
+3. **접근제어는 MCP 인가 규격(OAuth 2.1)이고, 모양은 quiry를 그대로 따른다.** 인가 서버와 보호 자원 게이트가 로컬 에이전트
+   안에 있다. quiry와 다른 점은 하나다: 계정 로그인이 없으므로 **인가 화면의 동의를 dira 앱이 한다.** 인가 화면은 요청한
+   클라이언트 이름과 4자리 확인 문자를 보이며 기다리고, 같은 시각 dira 앱이 시스템 알림과 설정 `MCP` 절에 같은 확인 문자로
+   `승인` - `거절`을 띄운다. 승인해야 코드가 나간다. 공개 주소를 아는 사람도 머신 앞의 사람이 승인하지 않으면 토큰을 못 받는다.
+4. **손쉬운 인증 = URL 하나.** 사람은 공개 MCP URL 하나를 클라이언트에 넣는다. 클라이언트가 401의 `resource_metadata`를 따라
+   등록 - 인가를 스스로 하고, 사람은 dira 앱에서 `승인`을 한 번 누른다. 헤더를 손으로 적는 길(정적 토큰)도 남긴다.
+5. **범용 터널도 같은 게이트를 쓴다.** `dira tunnel <port>`가 임의의 로컬 HTTP 서버를 연다. 게이트는 Bearer 토큰 또는 브라우저
+   쿠키(같은 승인 흐름으로 받는다) 없이는 로컬로 안 보낸다. 인증 없는 공개 모드는 만들지 않는다.
+6. **엔진 쪽은 새 파일 `tunnel.py` 하나다.** `tickets.py` - `tick.sh`(워커 갈래) - `dispatch.py` - `mcp_server.py` -
+   `mcp_tools.py`는 안 고친다. 런처 `dira tunnel` 갈래와 엔진 자리 굽기(`ROUTER_BODY` - `refresh_fixed_engine`)만 P476의
+   `dira mcp` 선례대로 더한다.
+
+주도성 5 판단: 저장소는 Upstash Redis(Vercel 마켓플레이스 무료 요금제)로 정한다. 큐 - TTL - `BLPOP`이 한 번에 되고, 이미 쓰는 Vercel 계정 하나로 붙는다. 결제 수단이 필요한 요금제로 올리지 않는다. 무료 한도를 넘으면 중계가 `503`을 내고 끝난다.
+주도성 5 판단: 사람 동의 자리를 계정 로그인 대신 dira 앱 승인으로 정했다. dira에는 계정이 없고, 머신 앞의 사람만 누를 수 있는 자리가 앱이다. 인가 화면의 확인 문자는 다른 사람이 같은 시각에 낸 요청을 잘못 승인하지 않게 하려는 것이다.
+주도성 5 판단: 엔진에 새 파일 `tunnel.py`를 더하지만 사람 승인을 기다리지 않는다. P571 - P559와 같이 큐 상태 규칙과 기존 서브커맨드를 바꾸지 않고, 원격 설정이 없는 머신은 지금과 똑같이 돈다.
+주도성 5 판단: 개인정보 처리방침에 중계 조항을 더한다. TLS가 Vercel에서 끝나므로 중계 서버가 요청 - 응답 본문을 메모리와 저장소(최대 120초)에서 볼 수 있다. 사람에게 그 사실을 알려야 한다.
+
+#### 값 - 구현자가 그대로 옮겨 적는다
+
+| 항목 | 값 |
+|---|---|
+| 중계 - 자리 | `apps/teams/app/api/tunnel/v1/**`(에이전트용)과 `apps/teams/app/t/[id]/[[...path]]/route.ts`(공개 주소). 메타데이터 통과 경로 `app/.well-known/oauth-protected-resource/t/[id]/[[...path]]/route.ts` - `app/.well-known/oauth-authorization-server/t/[id]/route.ts`는 같은 큐로 넣어 에이전트에 `/.well-known/...` 경로로 보낸다. `proxy.ts`는 랜딩-only에서 이 세 갈래와 `/api/tunnel/v1/**`를 통과시킨다. 다른 `/api/**`는 그대로 404다 |
+| 중계 - 저장소 | Upstash Redis(`@upstash/redis`, `apps/teams` 의존성 1개). 환경변수는 마켓플레이스가 넣는 `KV_REST_API_URL` - `KV_REST_API_TOKEN`. 없으면 모든 터널 경로가 `503 {"error":"relay_unconfigured"}` |
+| 터널 만들기 | `POST /api/tunnel/v1/tunnels` 본문 `{}` -> `{tunnel_id, agent_token, public_url}`. `tunnel_id`는 소문자 base32 16자(80비트), `agent_token`은 `dta_` + 32바이트 base64url. 저장은 `tunnel:<id>` = `{agent_hash: sha256, created_at}`, 마지막 폴 뒤 30일 TTL. 같은 IP에서 시간당 5개를 넘으면 `429` |
+| 터널 지우기 | `DELETE /api/tunnel/v1/tunnels/<id>` (Bearer `agent_token`) -> `204`. 대기 중인 요청은 `502` |
+| 에이전트 폴 | `GET /api/tunnel/v1/tunnels/<id>/next?wait=25` (Bearer `agent_token`, 상수 시간 비교, 틀리면 `401`) -> `{requests: [{req_id, method, path, query, headers, body_b64}]}`. 큐 `q:<id>`를 `BLPOP` 최대 25초, 한 번에 최대 8개. 폴마다 `alive:<id>`를 60초 TTL로 갱신한다 |
+| 에이전트 응답 | `POST /api/tunnel/v1/tunnels/<id>/responses/<req_id>` 본문 `{status, headers, body_b64}` -> `204`. `resp:<req_id>`에 넣고 120초 TTL. 이미 지난 요청이면 `410` |
+| 공개 요청 | `/t/<id>/<경로>` 모든 메서드. `alive:<id>`가 없으면 즉시 `502` 본문 `tunnel offline`. 있으면 `q:<id>`에 넣고 `resp:<req_id>`를 `BLPOP` 최대 60초, 넘으면 `504`. 받은 `status` - `headers` - 본문을 그대로 돌려준다. `maxDuration` 70초 |
+| 공개 요청 - 헤더 | 보내는 쪽에서 `host` - `connection` - `x-vercel-*` - `x-forwarded-*`를 빼고 `x-dira-forwarded-for`(클라이언트 IP)와 `x-dira-public-url`(`https://dira.proofer.tech/t/<id>`)을 더한다. 받는 쪽에서 `transfer-encoding` - `connection` - `set-cookie`의 `Domain` 속성을 뺀다 |
+| 상한 | 요청 - 응답 본문 각 4 MB(넘으면 `413`), 터널마다 동시 대기 32개(넘으면 `429`), 터널마다 분당 600 요청(넘으면 `429`). 스트리밍(SSE)은 안 한다 - 응답은 다 모아서 한 번에 보낸다 |
+| 저장소 대체 | `BLPOP`이 REST로 안 되는 것이 확인되면 500ms 간격 `LPOP` 폴링으로 같은 시간 상한을 지킨다. 어느 쪽을 썼는지 `route` 주석 한 줄에 남긴다 |
+| 에이전트 - 파일 | 레포 루트 `tunnel.py`, 테스트 `test_tunnel.py`(가짜 중계와 가짜 로컬 서버를 `http.server`로 띄운다). python3 표준 라이브러리만. 런처 `dira tunnel` |
+| 에이전트 - 명령 | `dira tunnel <port>` (전경, 공개 URL을 찍고 Ctrl-C까지), `dira tunnel mcp` (대상 = `~/.config/dira/run/mcp.json`의 `url`), `dira tunnel down <이름>`(중계의 터널을 지우고 로컬 파일을 지운다), `dira tunnel status`(JSON 한 줄) |
+| 에이전트 - 자리 | `~/.config/dira/tunnel/<이름>.json`(0600) `{tunnel_id, agent_token, public_url, target}`. `<이름>`은 `mcp` 또는 포트 번호. 처음 뜰 때만 터널을 만들고 그 뒤로는 같은 `tunnel_id`를 다시 쓴다 - 공개 URL이 바뀌지 않는다. 떠 있음은 `~/.config/dira/run/tunnel-<이름>.json` `{pid, public_url, started_at}` |
+| 에이전트 - 전달 | 폴로 받은 요청마다 스레드 하나(최대 8개)로 게이트를 거쳐 대상에 보낸다. 대상이 `mcp`면 들어온 `Authorization`과 `Origin`을 빼고 로컬 정적 토큰 `Authorization: Bearer <mcp.json token>`을 붙인다. 로컬 연결 실패는 `502`, 30초 무응답은 `504`로 중계에 보낸다. 폴 실패는 1 - 2 - 4 - ... 최대 30초 지수 대기 |
+| 상주 | `dira tunnel mcp`는 외부 접속을 켠 머신에서만 P480 `keepalive.sh`가 같이 살린다. 켬 표시는 `~/.config/dira/tunnel/mcp.json`의 존재다. 감시 규칙(살아 있음 - 띄우기 - 제거)은 P480 표와 같고 락은 `~/.config/dira/run/tunnel.lock` |
+| 공개 MCP URL | `https://dira.proofer.tech/t/<tunnel_id>/mcp` |
+| OAuth - 메타데이터 | 보호 자원(RFC 9728) `/.well-known/oauth-protected-resource/t/<id>/mcp` -> `{resource: <공개 MCP URL>, authorization_servers: ["https://dira.proofer.tech/t/<id>"]}`. 인가 서버(RFC 8414) `/.well-known/oauth-authorization-server/t/<id>` -> issuer `https://dira.proofer.tech/t/<id>`, 끝점 `<issuer>/oauth/authorize` - `/oauth/token` - `/oauth/register` - `/oauth/revoke`, `response_types_supported ["code"]`, `grant_types_supported ["authorization_code","refresh_token"]`, `code_challenge_methods_supported ["S256"]`, `token_endpoint_auth_methods_supported ["none","client_secret_post","client_secret_basic"]`, `client_id_metadata_document_supported true`. CORS `*` |
+| OAuth - 401 | 게이트가 막을 때 `401` + `WWW-Authenticate: Bearer resource_metadata="https://dira.proofer.tech/.well-known/oauth-protected-resource/t/<id>/mcp"` |
+| OAuth - 클라이언트 | 셋 다 받는다. (가) 동적 등록 `POST /oauth/register` -> uuid `client_id`, 공개 클라이언트 (나) CIMD - `client_id`가 https URL이면 문서를 받아 검증(https만, 리다이렉트 안 따름, 연결 시점 DNS가 사설 - loopback - 링크로컬이면 거절, 5초, 5 KB, 문서의 `client_id`가 URL과 같고 `redirect_uris` 1 - 10개), 5분 캐시 (다) 사전 등록 - 설정에서 이름을 넣으면 `client_id`와 시크릿을 한 번 보여 준다. 규칙은 quiry `src/lib/oauth.ts` `clientOf` - `authClient`와 같다 |
+| OAuth - redirect | `https://claude.ai/api/mcp/auth_callback`, 그리고 `http://localhost:<포트>/...` - `http://127.0.0.1:<포트>/...`(사용자 정보 - 조각 없음). 500자 이하. 목록은 상수 하나라 늘리는 것은 한 줄이다 |
+| OAuth - 인가 | `GET <issuer>/oauth/authorize` - `response_type=code`, PKCE `S256`만(`plain` - 누락이면 `invalid_request`), `resource`가 있으면 공개 MCP URL과 같아야 한다(RFC 8707). 화면은 에이전트가 그리는 HTML 한 장(ko - en, `Accept-Language`) - 클라이언트 이름, 4자리 확인 문자(영대문자 - 숫자, 헷갈리는 `0O1I` 제외), `dira 앱에서 승인하세요`. 승인 요청은 `~/.config/dira/tunnel/pending/<request_id>.json`(0600) `{client_id, client_name, redirect_uri, code, created_at}`에 쓴다. 화면은 2초마다 상태를 묻고, 승인이면 코드(600초, 1회용)를 붙여 `redirect_uri`로, 거절이면 `error=access_denied`로, 5분이 지나면 만료 문구를 보인다 |
+| OAuth - 승인 | 앱이 `pending/` 파일에 `decision: "approve"` 또는 `"deny"`를 쓴다(원자 교체). 에이전트가 읽고 파일을 지운다 |
+| OAuth - 토큰 | `POST <issuer>/oauth/token` - `authorization_code`(코드 1회용 - 먼저 사용 처리, `redirect_uri` - `client_id` - PKCE verifier 일치)와 `refresh_token`(쓸 때마다 회전, 이전 것은 즉시 무효). 액세스 `dto_` + 32바이트 base64url, 3600초. 리프레시 `dtr_` + 32바이트 base64url, 30일. `Cache-Control: no-store` |
+| OAuth - 저장 | `~/.config/dira/tunnel/oauth.json`(0600) - `clients[]`(`client_id` - `client_name` - `redirect_uris` - `secret_hash?` - `kind`) - `grants[]`(`grant_id` - `client_id` - `access_hash` - `access_expires_at` - `refresh_hash` - `refresh_expires_at` - `created_at` - `last_used_at`). 토큰 원문은 어디에도 안 남는다(SHA-256 해시만). 비교는 `hmac.compare_digest`. 쓰기는 임시 파일 뒤 rename |
+| OAuth - 게이트 | (가) `Authorization: Bearer dto_...` - 해시가 맞고 만료 전이면 통과 (나) `Authorization: Bearer <정적 토큰>` - `~/.config/dira/tunnel/static-token`(0600, 설정에서 만든다)과 같으면 통과 (다) 범용 터널의 브라우저 - 쿠키 `dira_tunnel`(HttpOnly - Secure - SameSite=Lax - Path=`/t/<id>/`, 값은 액세스 토큰과 같은 규칙, 12시간). 쿠키가 없는 `GET` + `Accept: text/html`은 `<issuer>/login`으로 보내 같은 승인 흐름을 거친다 (라) 그 밖은 401. 메타데이터 - `/oauth/*` - `/login`은 게이트 앞이다 |
+| OAuth - 필요할 때 로그인 | MCP 대상에서 헤더가 아예 없는 요청은 JSON-RPC 본문의 `method`가 `tools/call`일 때만 401이고 `initialize` - `tools/list` - `ping`은 통과한다(quiry `gate`와 같다). 헤더가 있으면 틀린 토큰은 언제나 401이다. 범용 터널에는 이 예외가 없다 |
+| OAuth - 폐기 | `POST <issuer>/oauth/revoke`(RFC 7009)와 설정의 `연결 끊기`. 끊으면 그 `grant`가 지워져 액세스 - 리프레시가 같이 죽는다 |
+| 화면 - MCP 절 | 설정 `MCP` 절 아래 `외부 접속` 스위치(ko `외부 접속` / en `Remote access`). 켜면 `dira tunnel mcp`를 한 번 띄우고 상주로 넘긴다. 켜짐이면 공개 MCP URL과 복사 버튼, 그리고 복사 버튼이 붙은 연결 방법 둘 - Claude 커넥터 `URL만 넣으세요`, Claude Code `claude mcp add --transport http dira <공개 MCP URL>`. 그 아래 접기 `헤더 토큰으로 연결`(정적 토큰 만들기 - 다시 만들기, 값은 만들 때 한 번만 보인다) |
+| 화면 - 승인 | `pending/`에 파일이 생기면 시스템 알림 `MCP 연결 요청 - <클라이언트 이름> (<확인 문자>)`과 설정 `MCP` 절 맨 위 카드(클라이언트 이름 - `redirect_uri`의 호스트 - 확인 문자 - `승인` - `거절`). 알림을 누르면 설정 `MCP` 절이 열린다 |
+| 화면 - 연결된 앱 | `oauth.json`의 `grants`를 클라이언트 이름 - 연결 시각 - 마지막 사용 - `연결 끊기`로 보인다. `사전 등록 클라이언트 만들기` 버튼(이름 입력 -> `client_id` - 시크릿 한 번 표시) |
+| ko-en | 화면 - 알림 - 인가 화면 글자 전부를 두 언어로 단다(앱은 `lib/i18n.ts`, 인가 화면은 `tunnel.py` 안 표) |
+
+#### 안 하는 것
+
+- 서브도메인 주소(`<id>.dira.proofer.tech`), TCP - WebSocket - SSE 스트리밍 중계. 요청 하나 - 응답 하나만 나른다.
+- 인증 없는 공개 터널.
+- 중계 서버의 토큰 검증 - 사용자 계정. 서버는 파이프다.
+- `mcp_server.py` - `mcp_tools.py` 수정. 로컬 서버는 지금 모양 그대로 받는다.
+- Upstash 유료 요금제와 Vercel 요금제 변경.
+- P478 원격 큐(갈래)와의 통합. 별개 통로다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P584-1 | 중계 서버 - `app/api/tunnel/v1/**` - `app/t/[id]/**` - `.well-known` 통과 두 갈래 - `proxy.ts` 통과 - Upstash 저장 - 상한 + 테스트 | developer | - | 발행 예정 |
+| P584-2 | 인프라 - Vercel 프로젝트 `dira`에 Upstash Redis(무료)를 붙이고 프로덕션 env 두 개 확인, P584-1 배포 뒤 공개 경로 `tunnel offline` 확인 | developer | - | 발행 예정 |
+| P584-3 | 엔진 - `tunnel.py` 에이전트(만들기 - 폴 - 전달 - 응답 - 상주 표시 - 명령 넷) + 런처 `dira tunnel` + `test_tunnel.py` | developer | - | 발행 예정 |
+| P584-4 | 엔진 - `tunnel.py` OAuth(메타데이터 - 등록 3종 - 인가 화면 - 승인 파일 - 토큰 - 회전 - 폐기 - 게이트 - 필요할 때 로그인 - 쿠키) + 테스트 | developer | P584-3 | 발행 예정 |
+| P584-5 | 앱 - 설정 `외부 접속` 스위치 - 연결 방법 복사 - 승인 카드와 시스템 알림 - 연결된 앱 - 정적 토큰 - 사전 등록 클라이언트 + `keepalive.sh` 터널 상주 + ko-en + 테스트 | developer | - | 발행 예정 |
+| P584-6 | 매뉴얼 - `docs/mcp.md` `외부에서 쓰기` 절, `privacy.md` 중계 조항 | writer | - | 발행 예정 |
+| P584-7 | 매뉴얼 영어판 - `en/docs/mcp.md`와 영어 방침의 같은 절 | translator | P584-6 | 발행 예정 |
+| P584-8 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P584-1, P584-2, P584-4, P584-5 | 발행 예정 |
+
+P584-4는 P584-3의 폴 - 전달 골격 위에 게이트를 끼우므로 같은 파일의 하드 선후다. P584-5는 파일 모양이 위 표에 정해져
+있어 기다리지 않는다. writer도 글감이 위 표에 있다. designer 0장 - 기존 설정 절 - 스위치 - 카드 - 알림 모양을 쓴다.
+에픽 `P584`을 연다.
+
+#### 수용조건
+
+- [ ] `python3 test_tunnel.py`가 통과하고, `git log master --format=%h -E --grep='Ticket: (<P584 발행 해시들>)' -- tickets.py tick.sh dispatch.py mcp_server.py mcp_tools.py`의 출력에 런처 - 굽기 두 곳 말고는 없다.
+- [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다. 랜딩-only에서 `/api/tunnel/v1/tunnels` POST는 `200`, `/api/foo`는 그대로 `404`다.
+- [ ] `dira tunnel 8000`(로컬 `python3 -m http.server 8000`)을 띄우면 공개 URL이 찍히고, 그 URL에 토큰 없이 `curl -i`하면 `401`과 `WWW-Authenticate: Bearer resource_metadata=...`가 온다. 에이전트를 끄고 60초 뒤 같은 요청은 `502 tunnel offline`이다.
+- [ ] 같은 터널을 끄고 다시 띄우면 공개 URL이 같다.
+- [ ] `curl https://dira.proofer.tech/.well-known/oauth-protected-resource/t/<id>/mcp`와 `.../oauth-authorization-server/t/<id>`가 위 §값의 키를 담은 JSON이다.
+- [ ] 외부 접속을 켠 앱에서 공개 MCP URL을 Claude 커스텀 커넥터에 넣으면 인가 화면에 확인 문자가 뜨고, 같은 문자의 시스템 알림과 설정 카드가 dira 앱에 뜬다. `승인`을 누르면 커넥터가 연결되고 `projects` 도구 호출이 결과를 낸다. `거절`이면 연결이 실패한다.
+- [ ] `claude mcp add --transport http dira <공개 MCP URL>`로 추가한 Claude Code에서도 같은 승인 한 번으로 도구가 불린다.
+- [ ] `code_challenge_method=plain` 또는 `code_challenge` 없는 인가 요청은 `invalid_request`이고, 이미 쓴 코드를 다시 교환하면 `invalid_grant`, 리프레시를 쓴 뒤 이전 리프레시는 `invalid_grant`다. 허용 목록 밖 `redirect_uri`(예: `https://evil.example/cb`)는 등록이 거절된다.
+- [ ] 헤더 없는 `initialize` - `tools/list`는 `200`이고 헤더 없는 `tools/call`은 `401`이다. 틀린 Bearer는 어느 메서드든 `401`이다.
+- [ ] 설정에서 만든 정적 토큰을 `Authorization: Bearer`로 단 `tools/call`이 `200`이다.
+- [ ] 설정 연결된 앱에서 `연결 끊기`를 누르면 그 클라이언트의 다음 호출이 `401`이다. `oauth.json`에 `dto_` - `dtr_`로 시작하는 원문이 없다(`grep -c 'dto_\|dtr_'`가 0).
+- [ ] 범용 터널 공개 URL을 브라우저로 열면 승인 화면으로 가고, 앱에서 승인하면 로컬 페이지가 보인다.
+- [ ] 5 MB 본문은 `413`이다.
+- [ ] `apps/teams/docs/mcp.md`와 영어판에 `외부에서 쓰기` 절이 있고, `privacy.md`와 영어 방침에 중계 조항이 있다.
+
 ### P583. 홈 대화에서 도는 턴이 흡수한 참견도 질문 말풍선으로 남는다 - `enqueue`에 본문이 없는 경우 (요구 `14b1d39d`, 왕복 0회)
 
 사람 요구(2026-12-01): *"간혹 홈 세션에서 세션이 도는중에 메시지를 입력하면 메시지가 먹히는 경우가 있습니다."*
