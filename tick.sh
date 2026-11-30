@@ -218,6 +218,12 @@ if [ "${1:-}" = mcp ] && [ "$e" = claude ]; then
   [ -f "$d/engines/mcp_server.py" ] && exec python3 "$d/engines/mcp_server.py" "$@"
   echo "dira mcp: 서버가 설치되지 않았습니다" >&2; exit 69
 fi
+# P584: `dira tunnel`은 로컬 서버를 중계로 여는 에이전트다(python3 표준 라이브러리만).
+if [ "${1:-}" = tunnel ] && [ "$e" = claude ]; then
+  shift
+  [ -f "$d/engines/tunnel.py" ] && exec python3 "$d/engines/tunnel.py" "$@"
+  echo "dira tunnel: 에이전트가 설치되지 않았습니다" >&2; exit 69
+fi
 # P478: `dira remote`는 원격 큐 클라이언트다(python3 표준 라이브러리만).
 if [ "${1:-}" = remote ] && [ "$e" = claude ]; then
   shift
@@ -318,7 +324,7 @@ refresh_fixed_engine() {
   case "$rec" in ''|*[!0-9]*) rec= ;; esac
   if [ -z "$rec" ] || [ "$mine" -ge "$rec" ]; then
   # P476: MCP 서버와 그것이 부르는 엔진 파일도 같은 자리에 굽는다(내용이 다르면 원자 교체).
-  for f in mcp_server.py mcp_tools.py tickets.py graph.py learn.py remote.py ontology_read.py dispatch.py slim.py session_digest.py; do
+  for f in mcp_server.py mcp_tools.py tickets.py graph.py learn.py remote.py ontology_read.py dispatch.py slim.py session_digest.py tunnel.py; do
     [ -f "$CODE/$f" ] && ! cmp -s "$CODE/$f" "$ENGINES_DIR/$f" 2>/dev/null || continue
     cp "$CODE/$f" "$ENGINES_DIR/$f.tmp.$$" 2>/dev/null \
       && python3 -c 'import os,sys;os.replace(sys.argv[1],sys.argv[2])' "$ENGINES_DIR/$f.tmp.$$" "$ENGINES_DIR/$f" \
