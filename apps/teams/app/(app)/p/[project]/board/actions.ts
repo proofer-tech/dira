@@ -11,6 +11,9 @@
  *  `[hash]/actions.ts`와 따로 두는 이유는 화면이 다르기 때문이다(그쪽은 있는 파일을 고친다).
  *  `"use server"` 파일은 모든 export가 async 함수여야 해서 헬퍼를 서로 import하지 못한다 —
  *  `fmValue` 네 줄이 양쪽에 있는 건 그 대가다. */
+import { headers } from "next/headers";
+import { guestFromHeaders } from "@/lib/guest";
+import { ticketText } from "@/lib/ticket-text";
 import { randomUUID } from "node:crypto";
 import { open, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -79,6 +82,11 @@ export async function createTicket(
       throw new Error(`${t(locale, "boardPage.action.unknownProjectPrefix")} ${projectId}`);
     }
     const config = await resolveConfig(project);
+
+    // P585-3 손님이 만드는 티켓: `참여` 범위이고 승인된 그 프로젝트일 때만 받고, fm에 `guest: <이름>`을 단다.
+    // (1차 판정은 `proxy.ts`의 허용 목록이다. 여기는 표가 새도 `보기` 손님이 큐에 쓰지 못하게 하는 2차다.)
+    const guest = guestFromHeaders(await headers());
+    if (guest && (guest.scope !== "edit" || guest.project !== projectId)) throw new Error("guest_forbidden");
 
     // textarea는 CRLF로 온다(HTML 폼 규격). 그대로 쓰면 파일 줄끝이 갈린다.
     const body = String(form.get("body") ?? "").replace(/\r\n/g, "\n");
@@ -164,22 +172,7 @@ export async function createTicket(
     if (content && !content.endsWith("\n")) content += "\n";
 
     const text = (h: string) =>
-      [
-        "---",
-        `ticket: ${h}`,
-        `title: ${title}`,
-        ...(kind ? [`kind: ${kind}`] : []),
-        ...(persona ? [`persona: ${persona}`] : []),
-        ...(squad ? [`squad: ${squad}`] : []),
-        ...(epic ? [`epic: ${epic}`] : []),
-        // 요구 접수는 안 쓴다 — 키가 없으면 엔진이 3으로 읽어 서버가 고정한 것과 같은 결과다.
-        ...(req ? [] : [`priority: ${priority}`]),
-        ...(duedate ? [`duedate: ${duedate}`] : []),
-        ...(deps.length ? [`deps: [${deps.join(", ")}]`] : []),
-        "---",
-        "",
-        content,
-      ].join("\n");
+      ticketText({ hash: h, title, kind, persona, squad, epic, guest: guest?.name, req, priority, duedate, deps, content });
 
     // 해시는 서버가 만든다(`randomUUID` 8 hex). `stems` 검사로 접미사 붙은 이름까지 걸러도
     // 검사와 생성 사이에 다른 세션이 끼어들 수 있으므로 **여는 것 자체가 검사**여야 한다 — `wx`.

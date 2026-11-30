@@ -23,7 +23,7 @@ test("EarlyRefreshPolling — 1초마다 /api/revision을 묻고 5초 바닥은 
 });
 
 test("BoardPolling — 5초 바닥을 유지한 채 EarlyRefreshPolling에 1초 축을 위임한다", () => {
-  assert.match(boardUi, /setInterval\(\(\) => \{\s*\n\s*if \(!document\.hidden\) router\.refresh\(\);\s*\n\s*\}, 5000\)/, "5초 바닥이 없다");
+  assert.match(boardUi, /setInterval\(\(\) => \{\s*\n\s*(?:\/\/[^\n]*\n\s*)?if \(!document\.hidden(?: && [^)]*\))?\) router\.refresh\(\);\s*\n\s*\}, 5000\)/, "5초 바닥이 없다");
   assert.match(boardUi, /return <EarlyRefreshPolling project=\{project\} rev=\{rev\} \/>;/, "1초 축을 EarlyRefreshPolling에 위임하지 않는다");
 });
 

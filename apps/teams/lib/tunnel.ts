@@ -11,10 +11,17 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync
 import path from "node:path";
 import { registryPath } from "./projects.ts";
 import { engineRepo } from "./workers.ts";
+import { cleanGuestName } from "./guest.ts";
 
 export type RemoteView = { on: boolean; mcpUrl: string | null; staticToken: boolean };
-export type PendingCard = { id: string; clientName: string; host: string; confirm: string; createdAt: string };
-export type GrantRow = { grantId: string; clientName: string; createdAt: string; lastUsedAt: string };
+export type PendingCard = {
+  id: string; clientName: string; host: string; confirm: string; createdAt: string;
+  /** P585: `kind: "guest"` 승인 파일이면 손님 카드다. `clientName`은 손님이 적은 이름, `project`는 `next`의 `/p/<id>`. */
+  kind: "mcp" | "guest"; project: string;
+};
+export type GuestInfo = { name: string; project: string; scope: "view" | "edit" };
+export type GrantRow = { grantId: string; clientName: string; createdAt: string; lastUsedAt: string; guest: GuestInfo | null };
+export type HostingView = { on: boolean; publicUrl: string | null };
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const PENDING_TTL_MS = 5 * 60 * 1000; // 인가 화면이 5분 뒤 만료 문구를 보인다 - 카드도 같이 지운다
@@ -79,11 +86,16 @@ export function listPending(dir = tunnelDir(), now = Date.now()): PendingCard[] 
     if (!rec || typeof rec !== "object" || rec.decision) continue; // 이미 결정됐으면 에이전트가 곧 지운다
     const created = typeof rec.created_at === "string" ? Date.parse(rec.created_at) : NaN;
     if (Number.isFinite(created) && now - created > PENDING_TTL_MS) continue;
+    const guest = rec.kind === "guest";
     const confirm = typeof rec.confirm === "string" && rec.confirm ? rec.confirm : id.slice(0, 4).toUpperCase();
     out.push({
       id,
-      clientName: typeof rec.client_name === "string" && rec.client_name ? rec.client_name : String(rec.client_id ?? ""),
+      clientName: guest
+        ? cleanGuestName(String(rec.guest_name ?? ""))
+        : typeof rec.client_name === "string" && rec.client_name ? rec.client_name : String(rec.client_id ?? ""),
       host: hostOf(rec.redirect_uri),
+      kind: guest ? "guest" : "mcp",
+      project: guest && SAFE_ID.test(String(rec.project ?? "")) ? String(rec.project) : "",
       confirm,
       createdAt: typeof rec.created_at === "string" ? rec.created_at : "",
     });
@@ -91,12 +103,26 @@ export function listPending(dir = tunnelDir(), now = Date.now()): PendingCard[] 
   return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** `승인`/`거절`: 그 파일에 `decision`을 원자 교체로 쓴다. 없는 id나 이미 결정된 것은 false. */
-export function decidePending(id: string, decision: "approve" | "deny", dir = tunnelDir()): boolean {
+/** `승인`/`거절`: 그 파일에 `decision`을 원자 교체로 쓴다. 없는 id나 이미 결정된 것은 false.
+ *  손님 승인 파일(`kind: "guest"`)은 승인 때 `guest: {name, project, scope}`를 같이 쓴다. 이름은 호스트가 카드에서 고친 값이고,
+ *  프로젝트는 **파일에 적힌 값**만 쓴다(화면이 넘긴 값은 안 믿는다 - 다른 프로젝트로 범위를 넓히는 길을 닫는다). */
+export function decidePending(
+  id: string,
+  decision: "approve" | "deny",
+  dir = tunnelDir(),
+  guest?: { name: string; scope: "view" | "edit" },
+): boolean {
   if (!SAFE_ID.test(id) || (decision !== "approve" && decision !== "deny")) return false;
   const file = path.join(dir, "pending", `${id}.json`);
   const rec = readJson(file) as Record<string, unknown> | null;
   if (!rec || typeof rec !== "object" || rec.decision) return false;
+  if (rec.kind === "guest" && decision === "approve") {
+    const name = cleanGuestName(guest?.name ?? String(rec.guest_name ?? ""));
+    const project = String(rec.project ?? "");
+    if (!name || !SAFE_ID.test(project) || (guest?.scope !== "view" && guest?.scope !== "edit")) return false;
+    atomicWrite(file, JSON.stringify({ ...rec, decision, guest: { name, project, scope: guest.scope } }));
+    return true;
+  }
   atomicWrite(file, JSON.stringify({ ...rec, decision }));
   return true;
 }
@@ -119,7 +145,35 @@ export function listGrants(dir = tunnelDir()): GrantRow[] {
       clientName: names.get(String(g.client_id)) ?? String(g.client_id ?? ""),
       createdAt: String(g.created_at ?? ""),
       lastUsedAt: String(g.last_used_at ?? ""),
+      guest: guestOf(g.guest),
     }));
+}
+
+function guestOf(v: unknown): GuestInfo | null {
+  const g = v as Record<string, unknown> | null;
+  if (!g || typeof g !== "object" || typeof g.name !== "string" || typeof g.project !== "string") return null;
+  return { name: g.name, project: g.project, scope: g.scope === "edit" ? "edit" : "view" };
+}
+
+/** 손님 범위 바꾸기: 그 grant의 `guest.scope`만 고친다. 손님 grant가 아니면 false. */
+export function setGuestScope(grantId: string, scope: "view" | "edit", dir = tunnelDir()): boolean {
+  if (!SAFE_ID.test(grantId) || (scope !== "view" && scope !== "edit")) return false;
+  const o = readOauth(dir);
+  let hit = false;
+  const grants = (o.grants ?? []).map((g) => {
+    if (g.grant_id !== grantId || !guestOf(g.guest)) return g;
+    hit = true;
+    return { ...g, guest: { ...(g.guest as object), scope } };
+  });
+  if (hit) atomicWrite(path.join(dir, "oauth.json"), JSON.stringify({ ...o, grants }));
+  return hit;
+}
+
+/** 호스팅 켬 표시 = `app.json`의 존재(P585 `dira tunnel app`). 공개 주소 = `public_url`. */
+export function readHosting(dir = tunnelDir()): HostingView {
+  const rec = readJson(path.join(dir, "app.json")) as { public_url?: unknown } | null;
+  const on = existsSync(path.join(dir, "app.json"));
+  return { on, publicUrl: rec && typeof rec.public_url === "string" ? rec.public_url.replace(/\/+$/, "") : null };
 }
 
 /** `연결 끊기`: 그 grant를 지운다(액세스와 리프레시가 같이 죽는다). 지웠으면 true. */
@@ -170,22 +224,22 @@ export function tunnelPy(): string | null {
   return cands.find((c) => existsSync(c)) ?? null;
 }
 
-/** 스위치를 켠다: `tunnel.py mcp`를 떼어 띄운다(처음 뜰 때 터널과 `mcp.json`을 만든다). 그 뒤 상주는 keepalive가 맡는다. */
-export function startTunnel(): boolean {
+/** 스위치를 켠다: `tunnel.py <대상>`을 떼어 띄운다(처음 뜰 때 터널과 `<대상>.json`을 만든다). 그 뒤 상주는 keepalive가 맡는다. */
+export function startTunnel(target: "mcp" | "app" = "mcp"): boolean {
   const py = tunnelPy();
   if (!py) return false;
-  const child = spawn("python3", [py, "mcp"], { detached: true, stdio: "ignore" });
+  const child = spawn("python3", [py, target], { detached: true, stdio: "ignore" });
   child.on("error", () => {});
   child.unref();
   return true;
 }
 
 /** 스위치를 끈다: `tunnel.py down mcp`(중계의 터널과 로컬 파일을 지운다). 엔진이 없으면 켬 표시만 지워 keepalive가 안 살리게 한다. */
-export function stopTunnel(dir = tunnelDir()) {
+export function stopTunnel(dir = tunnelDir(), target: "mcp" | "app" = "mcp") {
   const py = tunnelPy();
   if (py) {
-    const child = spawn("python3", [py, "down", "mcp"], { detached: true, stdio: "ignore" });
+    const child = spawn("python3", [py, "down", target], { detached: true, stdio: "ignore" });
     child.on("error", () => {});
     child.unref();
-  } else removeTunnelFiles(dir);
+  } else rmSync(path.join(dir, `${target}.json`), { force: true });
 }

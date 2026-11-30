@@ -7,6 +7,6 @@ import { listPending } from "@/lib/tunnel";
 export async function GET() {
   const locale = await readLanguage();
   return Response.json(
-    listPending().map((c) => ({ id: c.id, title: `${t(locale, "notify.mcp.title")} - ${c.clientName} (${c.confirm})` })),
+    listPending().map((c) => ({ id: c.id, title: `${t(locale, c.kind === "guest" ? "notify.guest.title" : "notify.mcp.title")} - ${c.clientName} (${c.confirm})` })),
   );
 }

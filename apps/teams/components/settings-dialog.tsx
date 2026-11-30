@@ -45,6 +45,9 @@ import {
   decideMcpAction,
   readMcpAction,
   readRemoteAction,
+  readHostingAction,
+  setHostingAction,
+  setGuestScopeAction,
   revokeGrantAction,
   setRemoteAction,
   readEmergencyStopAction,
@@ -183,6 +186,7 @@ type SettingsNode =
   | "keymap"
   | "stats"
   | "mcp"
+  | "hosting"
   | "language"
   | "autonomy"
   | "webhook"
@@ -451,6 +455,163 @@ function AnalyticsSection({ className }: { className?: string }) {
   );
 }
 
+/** 승인 카드 하나. P584 MCP 카드와 P585 손님 카드(`kind: "guest"`)를 같이 그린다 - 손님 카드만 이름 고치기와 범위 고르기가 붙는다. */
+function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host: string; confirm: string; kind: "mcp" | "guest"; project: string }; onDone: () => void }) {
+  const t = useT();
+  const [name, setName] = useState(c.clientName);
+  const [scope, setScope] = useState<"view" | "edit">("view");
+  const guest = c.kind === "guest";
+  return (
+    <div data-setting={guest ? "guest.approve" : "mcp.approve"} className="space-y-2 rounded-md border border-primary/40 bg-muted/50 p-3">
+      <p className="text-sm font-medium">
+        {guest ? `${t("settings.guest.approve.title")} - ${c.clientName} (${c.confirm})` : t("settings.mcp.approve.title")}
+      </p>
+      {guest ? (
+        <>
+          <p className="text-sm">
+            {t("settings.guest.approve.project")}: {c.project}
+          </p>
+          <input
+            value={name}
+            maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+            aria-label={t("settings.guest.approve.name")}
+            className="h-8 w-full rounded-md border bg-background px-2 text-sm"
+          />
+          <div role="radiogroup" aria-label={t("settings.hosting.scopeLabel")} className="flex gap-2">
+            {(["view", "edit"] as const).map((v) => (
+              <Button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={scope === v}
+                size="sm"
+                variant={scope === v ? "default" : "outline"}
+                data-scope={v}
+                onClick={() => setScope(v)}
+              >
+                {t(`settings.hosting.scope.${v}`)}
+              </Button>
+            ))}
+          </div>
+          {scope === "edit" && <p data-setting="guest.approve.warn" className="text-xs text-destructive">{t("settings.guest.approve.editWarn")}</p>}
+        </>
+      ) : (
+        <>
+          <p className="text-sm">
+            {c.clientName}
+            {c.host && <span className="text-muted-foreground"> ({c.host})</span>}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {t("settings.mcp.approve.confirm")}: <code className="font-mono text-base text-foreground">{c.confirm}</code>
+          </p>
+        </>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={guest && !name.trim()} onClick={() => void decideMcpAction(c.id, "approve", guest ? { name, scope } : undefined).then(onDone)}>
+          {t("settings.mcp.approve.accept")}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void decideMcpAction(c.id, "deny").then(onDone)}>
+          {t("settings.mcp.approve.deny")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** P585-3 `호스팅` 절 - 스위치, 프로젝트별 손님 링크, 손님 목록(범위 바꾸기 - 내보내기). 손님 승인 카드는 이 절 맨 위에도 뜬다. 3초마다 다시 읽는다. */
+function HostingSection({ className }: { className?: string }) {
+  const [view, setView] = useState<Awaited<ReturnType<typeof readHostingAction>> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const t = useT();
+  const refresh = () => void readHostingAction().then(setView).catch(() => {});
+  useEffect(() => {
+    refresh();
+    const id = setInterval(refresh, 3000);
+    return () => clearInterval(id);
+  }, []);
+  const toggle = async () => {
+    if (!view) return;
+    setFailed(false);
+    const ok = await setHostingAction(!view.on);
+    if (!view.on) {
+      setStarting(ok);
+      setFailed(!ok);
+    }
+    refresh();
+  };
+  return (
+    <section className={cn("space-y-2 border-t pt-4 md:border-t-0 md:pt-0", className)}>
+      <h3 data-setting="hosting" className="text-sm font-medium">
+        {t("settings.tree.hosting")}
+      </h3>
+      {view?.pending.map((c) => <ApproveCard key={c.id} c={c} onDone={refresh} />)}
+      <p className="text-xs text-muted-foreground">{t("settings.hosting.hint")}</p>
+      {view && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-medium">{t("settings.hosting.label")}</p>
+            <Button
+              type="button"
+              role="switch"
+              aria-checked={view.on}
+              size="sm"
+              variant={view.on ? "default" : "outline"}
+              data-setting="hosting.switch"
+              onClick={() => void toggle()}
+            >
+              {view.on ? t("settings.mcp.on") : t("settings.mcp.off")}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t("settings.hosting.offKeep")}</p>
+          {failed && <p className="text-xs text-destructive">{t("settings.hosting.failed")}</p>}
+          {view.on && !view.publicUrl && starting && <p className="text-xs">{t("settings.hosting.starting")}</p>}
+          {view.on && view.publicUrl && (
+            <div className="space-y-2" data-setting="hosting.links">
+              <p className="text-xs text-muted-foreground">{t("settings.hosting.links")}</p>
+              {view.projects.map((p) => (
+                <div key={p.id} className="space-y-1">
+                  <p className="text-sm">{p.name}</p>
+                  {p.link && <CopyCommand cmd={p.link} />}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="space-y-2" data-setting="hosting.guests">
+            <p className="text-sm font-medium">{t("settings.hosting.guests")}</p>
+            {view.guests.length === 0 && <p className="text-xs text-muted-foreground">{t("settings.hosting.guestsEmpty")}</p>}
+            {view.guests.map((g) => (
+              <div key={g.grantId} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
+                <div className="text-xs">
+                  <p className="text-sm">{g.guest?.name}</p>
+                  <p className="text-muted-foreground">
+                    {view.projects.find((p) => p.id === g.guest?.project)?.name ?? g.guest?.project} / {t("settings.hosting.lastUsed")} {g.lastUsedAt}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={g.guest?.scope}
+                    aria-label={t("settings.hosting.scopeLabel")}
+                    className="h-8 rounded-md border bg-background px-2 text-sm"
+                    onChange={(e) => void setGuestScopeAction(g.grantId, e.target.value as "view" | "edit").then(refresh)}
+                  >
+                    <option value="view">{t("settings.hosting.scope.view")}</option>
+                    <option value="edit">{t("settings.hosting.scope.edit")}</option>
+                  </select>
+                  <Button size="sm" variant="outline" onClick={() => void revokeGrantAction(g.grantId).then(refresh)}>
+                    {t("settings.hosting.export")}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** P476 `MCP` 절 - 상태 한 줄과 복사 버튼이 붙은 연결 설정 두 벌. 값은 다이얼로그가 열릴 때 읽는다
  *  (`AnalyticsSection`과 같은 이유). 상태는 `mcp.json`의 `pid`가 살아 있는지로 판정한다(서버).
  *  P584-5: 맨 위 승인 카드, 아래 `외부 접속` 스위치 - 연결 방법 - 헤더 토큰 - 연결된 앱. 외부 접속 값은 3초마다 다시 읽는다. */
@@ -491,26 +652,7 @@ function McpSection({ className }: { className?: string }) {
       <h3 data-setting="mcp" className="text-sm font-medium">
         {t("settings.tree.mcp")}
       </h3>
-      {remote?.pending.map((c) => (
-        <div key={c.id} data-setting="mcp.approve" className="space-y-2 rounded-md border border-primary/40 bg-muted/50 p-3">
-          <p className="text-sm font-medium">{t("settings.mcp.approve.title")}</p>
-          <p className="text-sm">
-            {c.clientName}
-            {c.host && <span className="text-muted-foreground"> ({c.host})</span>}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t("settings.mcp.approve.confirm")}: <code className="font-mono text-base text-foreground">{c.confirm}</code>
-          </p>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => void decideMcpAction(c.id, "approve").then(refresh)}>
-              {t("settings.mcp.approve.accept")}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => void decideMcpAction(c.id, "deny").then(refresh)}>
-              {t("settings.mcp.approve.deny")}
-            </Button>
-          </div>
-        </div>
-      ))}
+      {remote?.pending.map((c) => <ApproveCard key={c.id} c={c} onDone={refresh} />)}
       <p className="text-xs text-muted-foreground">{t("settings.mcp.description")}</p>
       {view && (
         <div className="space-y-2">
@@ -2697,6 +2839,7 @@ export function SettingsDialog({
       anchor: "stats.toggle",
     },
     { node: "mcp", crumbs: "", name: mcpCrumb, anchor: "mcp" },
+    { node: "hosting", crumbs: "", name: t("settings.tree.hosting"), anchor: "hosting" },
     { node: "mcp", crumbs: mcpCrumb, name: t("settings.mcp.on"), anchor: "mcp.status" },
     { node: "language", crumbs: "", name: languageLabel, anchor: "language" },
     {
@@ -3086,6 +3229,15 @@ export function SettingsDialog({
                       <span>{mcpCrumb}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      isActive={activeNode === "hosting"}
+                      aria-current={activeNode === "hosting" ? "true" : undefined}
+                      onClick={() => selectNode("hosting")}
+                    >
+                      <span>{t("settings.tree.hosting")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
                   {/* §0-16 다섯째 노드 — 넷과 같은 그릇, 같은 헤더 없는 그룹(§45 ③ 판정 그대로) */}
                   <SidebarMenuItem>
                     <SidebarMenuButton
@@ -3381,6 +3533,7 @@ export function SettingsDialog({
             <KeymapSection className={cn(activeNode !== "keymap" && "md:hidden")} />
             <AnalyticsSection className={cn(activeNode !== "stats" && "md:hidden")} />
             <McpSection className={cn(activeNode !== "mcp" && "md:hidden")} />
+            <HostingSection className={cn(activeNode !== "hosting" && "md:hidden")} />
             <LanguageSection className={cn(activeNode !== "language" && "md:hidden")} />
             <AutonomySection className={cn(activeNode !== "autonomy" && "md:hidden")} />
             <WebhookSection className={cn(activeNode !== "webhook" && "md:hidden")} />

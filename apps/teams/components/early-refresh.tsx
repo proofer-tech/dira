@@ -20,7 +20,7 @@ export function EarlyRefreshPolling({ project, rev }: { project: string; rev: nu
     let since = rev;
     const poll = async () => {
       try {
-        if (!document.hidden) {
+        if (!document.hidden && !document.documentElement.hasAttribute("data-dira-guest")) {
           const r = await fetch(`/api/revision?project=${encodeURIComponent(project)}`).then(
             (res) => res.json() as Promise<{ rev: number }>,
           );

@@ -7,9 +7,11 @@
  *  검증은 `lib/projects.ts`에 있고 여기서 다시 하지 않는다 — 실패 문구도 거기 있다. 이 파일이
  *  하는 일은 Error를 **직렬화 가능한 결과로 바꾸는 것**뿐이다(클라이언트로 Error는 못 넘어간다). */
 import {
-  claudeCodeCommand, createPrereg, createStaticToken, decidePending, listGrants, listPending, readRemote, revokeGrant,
-  startTunnel, stopTunnel,
+  claudeCodeCommand, createPrereg, createStaticToken, decidePending, listGrants, listPending, readHosting, readRemote,
+  revokeGrant, setGuestScope, startTunnel, stopTunnel,
 } from "@/lib/tunnel";
+import { headers } from "next/headers";
+import { guestFromHeaders } from "@/lib/guest";
 import { MCP_STDIO_CONFIG, readMcpStatus, type McpStatus } from "@/lib/mcp-status";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -708,16 +710,44 @@ export async function readRemoteAction() {
   const r = readRemote();
   return { ...r, claudeCode: r.mcpUrl ? claudeCodeCommand(r.mcpUrl) : null, pending: listPending(), grants: listGrants() };
 }
+/** 호스트만 부를 수 있다. 손님 판정의 1차는 `proxy.ts`(`guest-scope.ts` 표)이고, 이 가드는 표가 새도 설정 쓰기가 안 열리게 하는 2차다. */
+async function ownerOnly() {
+  if (guestFromHeaders(await headers())) throw new Error("guest_forbidden");
+}
 export async function setRemoteAction(on: boolean): Promise<boolean> {
+  await ownerOnly();
   if (on) return startTunnel();
   stopTunnel();
   return true;
 }
-export async function decideMcpAction(id: string, decision: "approve" | "deny"): Promise<boolean> {
-  return decidePending(id, decision);
+export async function decideMcpAction(
+  id: string,
+  decision: "approve" | "deny",
+  guest?: { name: string; scope: "view" | "edit" },
+): Promise<boolean> {
+  await ownerOnly();
+  return decidePending(id, decision, undefined, guest);
 }
 export async function revokeGrantAction(grantId: string): Promise<boolean> {
+  await ownerOnly();
   return revokeGrant(grantId);
+}
+/** P585-3 설정 `호스팅` 절: 스위치 - 프로젝트별 손님 링크 - 손님 목록. 링크는 `app.json`의 공개 주소에서 서버가 만든다. */
+export async function readHostingAction() {
+  await ownerOnly();
+  const h = readHosting();
+  const projects = (await readProjects()).map((p) => ({ id: p.id, name: p.name, link: h.publicUrl ? `${h.publicUrl}/p/${p.id}` : null }));
+  return { ...h, projects, guests: listGrants().filter((g) => g.guest), pending: listPending().filter((c) => c.kind === "guest") };
+}
+export async function setHostingAction(on: boolean): Promise<boolean> {
+  await ownerOnly();
+  if (on) return startTunnel("app");
+  stopTunnel(undefined, "app");
+  return true;
+}
+export async function setGuestScopeAction(grantId: string, scope: "view" | "edit"): Promise<boolean> {
+  await ownerOnly();
+  return setGuestScope(grantId, scope);
 }
 export async function createStaticTokenAction(): Promise<string> {
   return createStaticToken();

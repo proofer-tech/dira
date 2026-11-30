@@ -2,7 +2,10 @@
  *
  *  프로젝트는 URL이 담는다. 모듈 전역에 "현재 프로젝트"를 두지 않는다 — 서버 컴포넌트는 동시에
  *  여러 요청을 처리하므로 전역에 담으면 엉뚱한 큐에 쓰는 사고가 난다. */
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
+import { headers } from "next/headers";
+import { GuestWatch } from "@/components/guest-watch";
+import { guestFromHeaders, shellFor } from "@/lib/guest";
 import { Suspense } from "react";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
@@ -82,10 +85,14 @@ export default async function ProjectLayout({
   const projects = await readProjects();
   // 등록 안 된 프로젝트는 404다. 경로를 조립해 읽어보지 않는다 — 등록된 root가 이 앱의 권한 범위다.
   if (!projects.some((t) => t.id === id)) notFound();
+  // P585-3 손님 화면: 터널을 지나온 `x-dira-guest-*` 요청이면 프로젝트 하나만 읽고 그려서 호스트의 다른 프로젝트가 화면에 새지 않는다.
+  const guest = guestFromHeaders(await headers());
+  if (guest && guest.project !== id) notFound();
+  const shell = shellFor(projects, guest);
 
   // 전환기 항목의 카운트는 팔레트를 열 때 세지 않고 여기서 한 번에 센다(프로젝트는 한 자릿수).
   const items = await Promise.all(
-    projects.map(async (t) => {
+    shell.projects.map(async (t) => {
       const s = await readSummary(t);
       return {
         id: t.id,
@@ -240,12 +247,14 @@ export default async function ProjectLayout({
             안 움직인다 — `/p/<project>/`는 그대로다. `/`(프로젝트 관리)로 가는 길은 전환기 하단
             항목 하나로 남는다(§4). 나머지 값은 루트 셸과 같다(§14 · BrandMark).
             **홈에서는 이 자리가 0개다**(§비주얼 §74 §남는 규칙 2) — 판정은 `BrandMark` 자신이 한다. */}
-        <BrandMark href={`/p/${id}`} wip={current.wip ?? 0} />
+        <BrandMark href={shell.home ? `/p/${id}` : `/p/${id}/board`} wip={current.wip ?? 0} />
         <ProjectNav id={id} />
         {/* 우측 끝은 전환기 오른쪽의 `설정`이다 — 두 셸이 같은 자리에 같은 것을 갖는다
             (§비주얼 §4). 헤더의 `gap-6`이 아니라 이 둘 사이는 `gap-2`라 묶어서 오른쪽으로 민다.
             홈에서는 `ml-auto`가 `ProjectNav`로 옮겨 가고 이 그릇은 `gap-6`만 받는다(§74 ④). */}
         <ShellHeaderRight>
+          {shell.settings && (
+          <>
           {/* 기능 → 매뉴얼(§상호 링크). `[종] [전환기] [설정]`(§0-10 · §비주얼 §28 ①) 앞에 붙여
               그 셋의 순서·`설정`이 우측 맨 끝이라는 규칙은 안 건드린다. 랜딩-only는 `/p/**` 자체가
               404라 이 자리를 따로 안 가린다. */}
@@ -322,8 +331,11 @@ export default async function ProjectLayout({
             auth={auth}
             project={{ id: current.id, name: current.name, shortRoot: current.shortRoot }}
           />
+          </>
+          )}
         </ShellHeaderRight>
       </ShellHeader>
+      {guest && <GuestWatch host={hostname().replace(/\.local$/, "")} scope={guest.scope} pollMs={shell.pollMs} project={id} />}
 
       {/* 스크롤하는 것은 이 `main`이다(§비주얼 §4). `min-h-0`이 없으면 flex 자식 기본값
           (`min-height: auto`)이 내용만큼 늘어나 문서가 도로 길어진다.

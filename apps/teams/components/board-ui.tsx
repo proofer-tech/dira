@@ -244,7 +244,8 @@ export function BoardPolling({ project, rev }: { project: string; rev: number })
   const router = useRouter();
   useEffect(() => {
     const timer = setInterval(() => {
-      if (!document.hidden) router.refresh();
+      // 손님 화면의 갱신은 `GuestWatch`가 15초로 한다(P585 결정 10)
+      if (!document.hidden && !document.documentElement.hasAttribute("data-dira-guest")) router.refresh();
     }, 5000);
     return () => clearInterval(timer);
   }, [router]);
