@@ -8988,6 +8988,51 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P583. 홈 대화에서 도는 턴이 흡수한 참견도 질문 말풍선으로 남는다 - `enqueue`에 본문이 없는 경우 (요구 `14b1d39d`, 왕복 0회)
+
+사람 요구(2026-12-01): *"간혹 홈 세션에서 세션이 도는중에 메시지를 입력하면 메시지가 먹히는 경우가 있습니다."*
+
+#### 현재 - 2026-12-01 코드와 이 머신의 트랜스크립트 실측
+
+- P561은 도는 턴이 흡수한 참견을 `queue-operation enqueue`의 `content`로 그리게 했다(`lib/transcript.ts`의
+  `queue-operation` 갈래 -> `kind: "interject"` -> `home-session.ts` `toTurns`가 `queued: true` 질문으로 세운다).
+- 홈의 `sayAsk`는 참견을 `content: [{type: "text", ...}]` 배열로 stdin에 민다. claude 2.1.321은 이 배열 참견을 도는 턴이
+  흡수할 때 **`enqueue`에 `content`를 남기지 않는다.** 본문은 뒤따르는 `queue-operation remove`의 `content`(문자열)와
+  `attachment` `queued_command`의 `prompt`(배열)에만 있다. 화면은 `remove`와 `attachment`를 둘 다 버리므로 질문
+  말풍선이 생기지 않는다.
+- 실측 사례: 홈 세션 `cba3d74d-f212-42e6-a240-c4da4937e944.jsonl`(2026-11-19, P561 이후)의 156-164번 레코드.
+  `enqueue`(content 없음) -> `remove`(content 있음) -> `attachment queued_command`(prompt 배열) 순서다. 이 머신의 최근
+  트랜스크립트 400개에서 사람이 보낸 흡수 참견은 이 1건이고, 그 1건이 본문 없는 `enqueue`였다.
+- 화면 쪽 결과: 보낸 순간의 낙관적 에코(`echo`)는 질문 줄이 올 때까지 남지만, 다음 질문을 보내면 `run`이 `echo`를 새 글로
+  갈아 끼우고, 새로고침하면 서버의 `pendingInterject`가 이미 비어 있다. 그래서 보낸 글이 화면에서 사라진다. claude는 그
+  글을 받았다(`queued_command`) - 사라지는 것은 기록뿐이다.
+- 턴 경계에서 `sayAsk`가 `false`를 돌려주는 경우(stdin이 이미 닫힘)는 글이 입력칸으로 돌아오므로 이 요구의 증상이 아니다.
+
+#### 결정
+
+1. **흡수된 참견의 본문은 `attachment` `queued_command`에서도 읽는다.** `lib/transcript.ts`가 `queued_command`의
+   `prompt`(문자열 또는 `text` 블록 배열)를 `kind: "interject"` 사건 하나로 흘린다. `<task-notification>` 같은 하네스
+   봉투(`HARNESS_ENVELOPE`)와 엔진 배정 - 재촉 문구의 기존 판정은 `enqueue` 갈래와 같게 적용한다.
+2. **한 참견은 질문 말풍선 하나다.** 같은 참견의 `enqueue`에 본문이 있었으면 `queued_command`는 흘리지 않는다(또는
+   `toTurns` 단계에서 같은 글의 `queued` 질문을 한 벌로 줄인다 - 방법은 developer가 고른다). `remove`는 계속 안 흘린다.
+3. 화면 코드(`home-ui.tsx`)의 에코 규칙은 바꾸지 않는다. 질문 줄이 정본에 서면 P561의 규칙대로 에코가 내려간다.
+4. 엔진(`tick.sh` - `tickets.py`)은 안 건드린다.
+
+주도성 5 판단: 사람에게 재현 화면을 묻지 않고, 이 머신의 트랜스크립트에서 찾은 유일한 흡수 사례를 근거로 원인을 확정했다. 증상(보낸 글이 화면에서 사라진다)과 원인(본문 없는 `enqueue`)이 P561 이후 날짜에 일치한다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P583-1 | 구현 - `queued_command` 첨부를 흡수 참견 질문으로 흘리고(결정 1) 한 벌로 줄인다(결정 2), 회귀 시험 | developer | - | 발행 |
+
+**한 장이다.** 문구와 그릇이 새로 생기지 않아 designer - writer 티켓은 없다.
+
+#### 수용조건
+
+- [ ] `lib/transcript.test.ts`(또는 `home-session.test.ts`)에 위 실측 순서(`enqueue` 본문 없음 -> `remove` 본문 있음 -> `attachment queued_command` prompt 배열)를 넣으면 `toTurns` 결과에 그 글의 `question` 턴이 정확히 하나 있다.
+- [ ] `enqueue`에 본문이 있고 뒤에 `queued_command`도 있는 순서를 넣으면 같은 글의 `question` 턴이 하나다. `queued_command`의 prompt가 `<task-notification>`이면 `question` 턴이 0개다.
+- [ ] 홈 대화에서 도구를 여러 번 쓰는 긴 작업을 시키고 도는 동안 글을 보낸 뒤, 그 턴이 끝나면 새 질문을 하나 더 보내고 새로고침한다. 앞서 보낸 글이 질문 말풍선으로 한 번 보인다.
+- [ ] `cd apps/teams && pnpm exec tsc --noEmit`이 통과하고 고친 파일의 시험이 통과한다. `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
+
 ### P582. 설정을 열 때 Vercel 줄이 오류로 뜨지 않고 실제 연결 상태를 보인다 (요구 `0a9c0ae7`, 왕복 0회)
 
 사람 요구(2026-11-30, 첨부 화면): *"설정에 처음 들어오면 vercel 연결이 무조건 끊겨있네요"*. 첨부 화면에서는 환경변수 영역의
