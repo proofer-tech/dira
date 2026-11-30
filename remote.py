@@ -384,7 +384,7 @@ def new_hash(tdir):
             return h
 
 
-def create_ticket(root, job, token_info):
+def create_ticket(root, job, token_info, extra=None):
     tdir = os.path.join(root, "tickets")
     h = new_hash(tdir)
     persona = one_line(job.get("persona"))
@@ -400,9 +400,11 @@ def create_ticket(root, job, token_info):
     if not text.endswith("\n"):
         text += "\n"
     # 토큰 파일이 먼저다. 티켓이 보이는 순간 tick.sh가 읽을 수 있어야 한다
-    write_json(os.path.join(jobs_dir(), h + ".json"),
-               {"job_id": job["job_id"], "job_token": token_info[0],
-                "job_token_expires_at": token_info[1]}, 0o600)
+    tok = {"job_id": job["job_id"], "job_token": token_info[0], "job_token_expires_at": token_info[1]}
+    if extra:
+        tok.update(extra)
+        tok["body_len"] = len(split_fm(text)[1])  # share: done 때 서버가 준 본문 뒤만 올린다 (P585-6)
+    write_json(os.path.join(jobs_dir(), h + ".json"), tok, 0o600)
     tmp = os.path.join(root, ".remote-tmp-" + h)
     try:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -513,7 +515,8 @@ def claim_jobs(ctx):
         if not jid or jid in have:
             continue
         try:
-            made.append(create_ticket(ctx.root, job, (job.get("job_token"), job.get("job_token_expires_at"))))
+            extra = {"env": clean_env(job.get("env"))} if is_share(ctx.cfg) else None
+            made.append(create_ticket(ctx.root, job, (job.get("job_token"), job.get("job_token_expires_at")), extra))
             have.add(jid)
         except (ValueError, KeyError, OSError) as e:
             log("claim-skip %s: %s" % (jid, e))
@@ -545,10 +548,16 @@ def launch_remote(root, hashes, used=None):
             break
         n = idle.pop(0)
         used.update((n, h))
+        env = dict(os.environ, TICKET_NAME="remote%d" % n)
+        if is_share(load_config(root)):
+            extra = share_prepare(root, n, h)
+            if extra is None:
+                continue  # 못 띄운 티켓은 열린 채 남고 다음 sync가 다시 시도한다
+            env.update(extra)
         try:
             with open(os.path.join(wdir, "cron.log"), "ab") as out:
                 subprocess.Popen(["bash", os.path.join(wdir, base + ".sh"), "remote", h],
-                                 env=dict(os.environ, TICKET_NAME="remote%d" % n),
+                                 env=env,
                                  stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
         except (OSError, subprocess.SubprocessError) as e:
             log("launch %s: %s" % (h, type(e).__name__))
@@ -666,6 +675,10 @@ def report_status(ctx):
             continue
         at = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         body = {"state": s, "hash": t["hash"], "at": at}
+        hh = []
+        if s == "done" and is_share(ctx.cfg):
+            fields, hh = share_done(ctx, t, state)
+            body.update(fields)
         if s == "failed":
             body["reason"] = fm_get(t["fm"], "remote_failed")
         st, _ = ctx.call("POST", "jobs/%s/status" % urllib.parse.quote(t["job_id"], safe=""), body)
@@ -680,12 +693,184 @@ def report_status(ctx):
         changed = True
         if s == "done":
             drop_token(t["hash"])
+            if is_share(ctx.cfg):
+                state["handoffs"] = sorted(set(state.get("handoffs", [])) | set(hh))
     if changed:
         os.makedirs(os.path.dirname(sp), exist_ok=True)
         tmp = sp + ".tmp-%d" % os.getpid()
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(state, f, ensure_ascii=False)
         os.replace(tmp, sp)
+
+
+# ---- 공유 연결 kind: share (P585-6) ----
+
+SHARE_SIGNAL = 60  # 초. 공유 연결의 살아 있음 신호 간격 (결정 10)
+BLOCKED_ENV = re.compile(r"^(PATH|HOME|SHELL|USER|LOGNAME|PWD|TMPDIR|LD_.*|DYLD_.*|DIRA_.*|TICKET_.*|GIT_.*)$")
+SHARE_PUSH_SH = """#!/bin/bash
+# 공유 연결의 사본 큐 push 헬퍼(P585-6). 인자: ship <해시> "<제목>" ["<본문>"]. 현재 브랜치를 origin 같은 이름으로 push한다(통합 브랜치로 안 간다)
+set -u
+[ "${1:-}" = ship ] || { echo "push.sh: ship만 지원합니다" >&2; exit 2; }
+h=${2:?해시}; title=${3:?제목}; body=${4:-}
+git add -A
+if ! git diff --cached --quiet; then
+  git commit -q -m "$title" -m "${body:+$body
+
+}Ticket: $h" || exit 1
+fi
+br=$(git rev-parse --abbrev-ref HEAD)
+git push -q origin "HEAD:refs/heads/$br" || { git fetch -q origin && git push -q origin "HEAD:refs/heads/$br"; }
+"""
+
+
+def is_share(cfg):
+    return isinstance(cfg, dict) and cfg.get("kind") == "share"
+
+
+def ws_is_share(ws):
+    return any(is_share(load_config(p["queue_root"])) for p in list_projects(ws))
+
+
+def slug(v):
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", str(v)).strip("-.")[:60] or "x"
+
+
+def clean_env(env):
+    """잡기 응답의 env: 이름이 안전한 문자열 값만. 실행 환경을 바꾸는 이름은 버린다."""
+    if not isinstance(env, dict):
+        return {}
+    return {k: v for k, v in env.items() if isinstance(k, str) and isinstance(v, str)
+            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) and not BLOCKED_ENV.match(k) and "\0" not in v}
+
+
+def share_git(root, *args, cwd=None):
+    r = subprocess.run(["git", *args], cwd=cwd or os.path.join(root, "repo"), capture_output=True, text=True,
+                       env=dict(os.environ, GIT_ALLOW_PROTOCOL="file:git:http:https:ssh", GIT_TERMINAL_PROMPT="0"),
+                       stdin=subprocess.DEVNULL, timeout=300)
+    return r.returncode == 0, (r.stderr or r.stdout).strip()
+
+
+def share_branch(cfg, job_id):
+    return "shared/%s/%s" % (slug(cfg.get("worker_name") or "worker"), slug(job_id))
+
+
+def share_prepare(root, n, h):
+    """작업 하나의 cwd를 만든다: repo의 git worktree wt/remote<n>을 origin/<base>에서 작업 브랜치로 맞추고,
+    tick.sh가 쓰는 remote-cwd 자리를 그 worktree 심링크로 바꾼다(tick.sh를 안 고친다). 세션 환경에 넣을 env를 돌려준다. 실패는 None."""
+    cfg = load_config(root)
+    tok = read_json(os.path.join(jobs_dir(), h + ".json")) or {}
+    jid = tok.get("job_id")
+    if not jid:
+        return None
+    base, br = cfg.get("base_branch") or "master", share_branch(cfg, jid)
+    wt = os.path.join(root, "wt", "remote%d" % n)
+    ok, why = share_git(root, "fetch", "-q", "origin")
+    if ok:
+        if os.path.isdir(wt):
+            ok, why = share_git(root, "checkout", "-q", "-f", "-B", br, "origin/" + base, cwd=wt)
+            if ok:
+                ok, why = share_git(root, "clean", "-fdq", cwd=wt)
+        else:
+            os.makedirs(os.path.dirname(wt), exist_ok=True)
+            ok, why = share_git(root, "worktree", "add", "-q", "-f", "-B", br, wt, "origin/" + base)
+    if not ok:
+        log("share-prepare %s: %s" % (h, one_line(why)[:200]))
+        return None
+    link = os.path.join(wt, ".dira")
+    if not os.path.islink(link):
+        os.symlink(root, link)
+    local = os.environ.get("TICKET_LOCAL") or os.path.join(os.path.expanduser("~"), ".config", "dira")
+    cwd = os.path.join(local, "run", "remote-cwd", hashlib.sha1(root.encode()).hexdigest()[:8], "remote%d" % n)
+    os.makedirs(os.path.dirname(cwd), exist_ok=True)
+    if os.path.islink(cwd) or os.path.isfile(cwd):
+        os.unlink(cwd)
+    elif os.path.isdir(cwd):
+        os.rmdir(cwd)
+    os.symlink(wt, cwd)
+    return clean_env(tok.get("env"))
+
+
+def share_done(ctx, t, state):
+    """done 상태에 싣는 선택 필드 셋과 이번에 올린 handoff 해시들.
+    직전에 한 번 더 push한다(push.sh가 이미 했어도 무해). branch는 push가 성공했을 때만 싣는다."""
+    tok = read_json(os.path.join(jobs_dir(), t["hash"] + ".json")) or {}
+    fields = {"body": t["body"][tok.get("body_len", 0):].strip("\n")}
+    br = share_branch(ctx.cfg, t["job_id"])
+    ok, why = share_git(ctx.root, "push", "-q", "origin", "refs/heads/%s:refs/heads/%s" % (br, br))
+    if ok:
+        fields["branch"] = br
+    else:
+        log("share-push %s: %s" % (t["hash"], one_line(why)[:200]))
+    sent, hand = set(state.get("handoffs", [])), []
+    tdir = os.path.join(ctx.root, "tickets")
+    # ponytail: remote_job 없는 열린 티켓은 전부 이 done의 handoff로 본다(동시에 도는 작업이 둘이면 먼저 done 되는 쪽이 가져간다)
+    for n in sorted(os.listdir(tdir)):
+        m = re.fullmatch(r"([0-9a-f]{8})\.md", n)
+        if not m or m.group(1) in sent:
+            continue
+        fm, body = split_fm(open(os.path.join(tdir, n), encoding="utf-8").read())
+        if fm_get(fm, "remote_job") is not None:
+            continue
+        hand.append({"fm": {l.split(":", 1)[0]: l.split(":", 1)[1].strip() for l in fm if ":" in l}, "body": body.strip("\n"), "_h": m.group(1)})
+    if hand:
+        fields["handoffs"] = [{"fm": x["fm"], "body": x["body"]} for x in hand]
+    return fields, [x["_h"] for x in hand]
+
+
+def cmd_share_accept(pending):
+    """승인된 pending 파일로 사본 큐 - clone - 자격 증명 - 등록을 만든다. 실패하면 만든 것을 지우고 rc 1."""
+    p = read_json(pending)
+    keys = ("host_name", "project_name", "server", "runtime_token", "git_url", "base_branch")
+    if not isinstance(p, dict) or not all(isinstance(p.get(k), str) and p[k] for k in keys):
+        print("pending 파일이 올바르지 않습니다", file=sys.stderr)
+        return 1
+    conn = str(p.get("conn_id") or os.path.basename(pending)[:-5])
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", conn) or p["git_url"].startswith("-") \
+            or not re.fullmatch(r"[A-Za-z0-9._/-]+", p["base_branch"]) or p["base_branch"].startswith("-"):
+        print("pending 값이 올바르지 않습니다", file=sys.stderr)
+        return 1
+    ws = "share-" + conn
+    root = os.path.join(os.path.expanduser("~"), ".config", "dira", "shared", conn)
+    if os.path.exists(root):
+        print("이미 있는 연결입니다: " + conn, file=sys.stderr)
+        return 1
+    worker = slug(p.get("worker_name") or socket.gethostname().split(".")[0])
+    server = p["server"].rstrip("/")
+    try:
+        for d in ("tickets", "personas", "protocols", "workers"):
+            os.makedirs(os.path.join(root, d))
+        write_worker(os.path.join(root, "workers"), "s1")  # 크론에는 안 넣는다. 원격 슬롯이 기준 워커로 쓴다
+        with open(os.path.join(root, "push.sh"), "w") as f:
+            f.write(SHARE_PUSH_SH)
+        os.chmod(os.path.join(root, "push.sh"), 0o755)
+        ok, why = share_git(root, "clone", "-q", "--", p["git_url"], os.path.join(root, "repo"), cwd=root)
+        if not ok:
+            raise RuntimeError("git clone 실패: " + one_line(why)[:200])
+        with open(os.path.join(root, "repo", ".git", "info", "exclude"), "a") as f:
+            f.write("\n.dira\n")
+        write_json(os.path.join(ws_dir(ws), "credentials.json"), {"runtime_token": p["runtime_token"]}, 0o600)
+        project = p["project_name"]
+        st, reg = http(server, "POST", "runtimes",
+                       {"machine_name": socket.gethostname(), "project": project,
+                        "projects": [{"project": project, "queue_root": root}],
+                        "tools": tools_payload(ws, refresh_health(ws, force=True))}, p["runtime_token"])
+        if st != 200 or not reg or not reg.get("runtime_id"):
+            raise RuntimeError("런타임을 등록하지 못했습니다 (HTTP %s)" % st)
+        rid = reg["runtime_id"]
+        write_json(os.path.join(ws_dir(ws), "runtime.json"), {"server": server, "runtime_id": rid})
+        write_json(os.path.join(root_dir(ws, root), "root.json"), {"queue_root": os.path.realpath(root), "project": project})
+        write_json(os.path.join(root, "remote.json"),
+                   {"server": server, "workspace_id": ws, "runtime_id": rid, "project": project,
+                    "slots": min(max(int(p.get("slots") or 1), 1), 4), "kind": "share",
+                    "base_branch": p["base_branch"], "worker_name": worker})
+    except (OSError, RuntimeError, Unauthorized, ValueError, subprocess.SubprocessError) as e:
+        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(ws_dir(ws), ignore_errors=True)
+        print("share-accept 실패: %s" % one_line(e), file=sys.stderr)
+        return 1
+    ensure_clock()  # sync-all이 ~/.config/dira/remote/ 아래 이 워크스페이스를 돈다
+    print("공유 연결을 만들었습니다: " + ws)
+    return 0
 
 
 def take_lock(lock):
@@ -1315,7 +1500,8 @@ def signal_body(ws, projs=None):
         if err:
             e["error"] = err.encode("utf-8")[:ERROR_MAX].decode("utf-8", "ignore")
         entries.append(e)
-    return {"tools": tools_payload(ws, refresh_health(ws)), "projects": entries, "reads": True, "read_names": True}
+    rd = not ws_is_share(ws)  # 공유 연결은 원격 읽기를 끈다 (P585 결정 10)
+    return {"tools": tools_payload(ws, refresh_health(ws)), "projects": entries, "reads": rd, "read_names": rd}
 
 
 def send_signal(server, rid, token, ws, projs=None):
@@ -1436,12 +1622,8 @@ def remove_reader():
         pass
 
 
-def ensure_worker(root):
-    wdir = os.path.join(root, "workers")
-    if os.path.isdir(wdir) and any(n.endswith(".sh") for n in os.listdir(wdir)):
-        return False
-    os.makedirs(wdir, exist_ok=True)
-    sh = os.path.join(wdir, "w1.sh")
+def write_worker(wdir, name):
+    sh = os.path.join(wdir, name + ".sh")
     here = os.path.dirname(os.path.abspath(__file__))
     tick = os.path.join(here, "tick.sh")
     if not os.path.exists(tick):  # 구운 사본(engines/)에서 돌 때: tick.sh가 code-dir에 적어 둔 자리
@@ -1452,6 +1634,15 @@ def ensure_worker(root):
     with open(sh, "w", encoding="utf-8") as f:
         f.write('#!/bin/bash\n. "%s"\n' % tick)
     os.chmod(sh, 0o755)
+    return sh
+
+
+def ensure_worker(root):
+    wdir = os.path.join(root, "workers")
+    if os.path.isdir(wdir) and any(n.endswith(".sh") for n in os.listdir(wdir)):
+        return False
+    os.makedirs(wdir, exist_ok=True)
+    sh = write_worker(wdir, "w1")
     log_ = os.path.join(wdir, "cron.log")
     one = '"%s" >> "%s" 2>&1' % (sh, log_)
     crontab_rw(["* * * * * " + one, "* * * * * sleep 30; " + one])
@@ -2010,8 +2201,9 @@ def sync_all():
                 continue
             prune_roots(ws)
             stamp = os.path.join(home, ws, "last-heartbeat")
+            share = ws_is_share(ws)
             try:
-                fresh = time.time() - os.stat(stamp).st_mtime < SIGNAL_INTERVAL
+                fresh = time.time() - os.stat(stamp).st_mtime < (SHARE_SIGNAL if share else SIGNAL_INTERVAL)
             except OSError:
                 fresh = False
             if not fresh:
@@ -2025,7 +2217,8 @@ def sync_all():
                 except Exception as e:  # 신호 실패는 루트 sync를 막지 않는다
                     log("signal %s %s: %s" % (ws, type(e).__name__, e))
             roots += [(ws, p["queue_root"]) for p in list_projects(ws)]
-            waiters.append((ws, rt, token))
+            if not share:
+                waiters.append((ws, rt, token))
         waits = start_long_wait(waiters)  # 신호 직후 시작한다. 루트 sync는 옆 스레드에서 돈다 (P500)
 
         def sync_roots():
@@ -2175,7 +2368,7 @@ def cmd_reads():
             for ws in sorted(os.listdir(home)):
                 if ws.startswith(".") or not os.path.isdir(os.path.join(home, ws)):
                     continue
-                if not (load_runtime(ws) and load_token(ws)):
+                if not (load_runtime(ws) and load_token(ws)) or ws_is_share(ws):
                     continue
                 live.add(ws)
                 cur = workers.get(ws)
@@ -2227,6 +2420,8 @@ def main(argv=None):
         if name == "sync":
             p.add_argument("--now", action="store_true")
             p.add_argument("--report", action="store_true")
+    p = sub.add_parser("share-accept")
+    p.add_argument("--pending", required=True)
     p = sub.add_parser("notoken")
     p.add_argument("path")
     p = sub.add_parser("check-health")
@@ -2237,6 +2432,8 @@ def main(argv=None):
         return sync_all()
     if a.cmd == "reads":
         return cmd_reads()
+    if a.cmd == "share-accept":
+        return cmd_share_accept(a.pending)
     if a.cmd == "notoken":
         return cmd_notoken(a.path)
     if a.cmd == "check-health":
