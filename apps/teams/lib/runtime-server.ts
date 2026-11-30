@@ -196,7 +196,7 @@ function appendSection(file: string, text: string, fmSet?: Record<string, string
   let t = readFileSync(file, "utf8");
   if (fmSet) {
     const { fm, rest } = splitFm(t);
-    let lines = fm.split("\n");
+    const lines = fm.split("\n");
     for (const [k, v] of Object.entries(fmSet)) {
       const i = lines.findIndex((l) => l.startsWith(`${k}:`));
       if (i >= 0) lines[i] = `${k}: ${v}`;

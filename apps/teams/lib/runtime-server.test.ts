@@ -43,7 +43,7 @@ const call = (method: string, p: string, body?: unknown, token: string | null = 
     p.split("?")[0].split("/"),
     deps,
   );
-const j = async (r: Response) => (await r.json()) as any;
+const j = async (r: Response) => (await r.json()) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 test("틀린 Bearer는 401이고 device는 404다", async () => {
   assert.strictEqual((await call("POST", "runtimes", {}, "drt_" + "b".repeat(43))).status, 401);
@@ -55,7 +55,7 @@ let rid = "";
 test("등록 후 jobs/claim은 kind work만 잡아 .wip과 owner r-를 남기고 env를 싣는다", async () => {
   rid = (await j(await call("POST", "runtimes", { machine_name: "m" }))).runtime_id;
   const r = await j(await call("POST", "jobs/claim", { runtime_id: rid, tools: ["claude"], max: 3 }));
-  assert.deepStrictEqual(r.jobs.map((x: any) => x.job_id), ["bbbb2222"]);
+  assert.deepStrictEqual(r.jobs.map((x: { job_id: string }) => x.job_id), ["bbbb2222"]);
   assert.deepStrictEqual(r.jobs[0].env, { FOO: "bar" });
   assert.strictEqual(r.jobs[0].persona, "developer");
   assert.ok(existsSync(path.join(TD, "bbbb2222.wip.md")));
