@@ -41,6 +41,7 @@ export const APIS: Record<string, Class> = {
   "/api/gate": "deny",
   "/api/mcp-pending": "deny",
   "/api/share-pending": "deny",
+  "/api/runtime/v1/[...path]": "deny", // P585-4 라우트가 표에 없어 가드 테스트가 막았다. 열리는 것은 TOKEN_OPEN(Bearer 런타임 토큰을 라우트가 판정)
   "/api/share/v1/connect": "deny", // 손님은 못 연다. 열리는 것은 아래 TOKEN_OPEN(Bearer 키를 라우트가 판정)
   "/api/share/v1/connect/[connId]": "deny",
   "/api/migrations": "deny",
@@ -124,12 +125,14 @@ export interface Probe {
 /** P585-7 호스트(A)가 B 앱에 보내는 `connect` 두 경로. 손님 판정이 아니라 Bearer 키를 라우트가 판정하므로 손님 없이 통과한다
  *  (`tunnel.py`도 `/api/share/v1/**`는 게이트 앞이다). 다른 메서드와 경로는 아래 규칙 그대로 deny다. */
 const TOKEN_OPEN = /^\/api\/share\/v1\/connect(\/[A-Za-z0-9_-]{1,80})?$/;
+const RUNTIME_OPEN = /^\/api\/runtime\/v1(\/|$)/; // 스펙 값 표: `/api/runtime/v1/**`는 게이트 앞이다(토큰은 라우트가 판정)
 
 /** `allow` 또는 `deny`. 손님이 없으면 어떤 경로든 deny다(TOKEN_OPEN 제외). */
 export function decideGuest(p: Probe): "allow" | "deny" {
   const m0 = p.method.toUpperCase();
   const pth = p.pathname.replace(/\/+$/, "");
   if (TOKEN_OPEN.test(pth) && (pth.endsWith("/connect") ? m0 === "POST" : m0 === "GET")) return "allow";
+  if (RUNTIME_OPEN.test(pth) && !pth.split("/").includes("..")) return "allow";
   const g = p.guest;
   if (!g) return "deny";
   const path = p.pathname.length > 1 ? p.pathname.replace(/\/+$/, "") : p.pathname;
