@@ -13,10 +13,15 @@
 import { NextResponse, type NextRequest } from "next/server.js";
 import { isLandingOnly } from "./lib/flags.ts";
 import { LOCALE_COOKIE, localePath, stripEn } from "./lib/i18n.ts";
+import { decideGuest, guestFromHeaders } from "./lib/guest-scope.ts";
 import { acceptLanguageLocale } from "./lib/site-locale.ts";
 
 export const config = {
-  matcher: ["/", "/p/:path*", "/api/:path*", "/market", "/en", "/en/:path*", "/docs", "/docs/:path*", "/privacy", "/terms"],
+  matcher: ["/", "/p/:path*", "/api/:path*", "/market", "/en", "/en/:path*", "/docs", "/docs/:path*", "/privacy", "/terms",
+    // P585: 터널을 지난 요청은 경로와 무관하게 이 함수를 지난다(손님 판정이 빠지는 경로가 없게).
+    // Next가 정적 리터럴로 읽어야 해서 여기에 `has`로 둔다. 로컬 요청에는 맞지 않는다.
+    { source: "/((?!_next/static|_next/image).*)", has: [{ type: "header", key: "x-dira-via-tunnel" }] },
+  ],
 };
 
 /** 공개 사이트 주소(한국어 기준)다 - 언어 판정이 걸리는 자리 전부. */
@@ -55,7 +60,38 @@ function publicLocale(request: NextRequest): NextResponse {
   return res;
 }
 
+const FORBIDDEN_PAGE = {
+  ko: "이 화면은 호스트만 볼 수 있습니다",
+  en: "This page is for the host only",
+};
+
+/** P585 결정 3 - 터널 요청은 허용 목록에 있을 때만 통과한다. 거절은 API 403 JSON, 페이지 403 한 장. */
+function guestGate(request: NextRequest): NextResponse | null {
+  const { pathname } = request.nextUrl;
+  const verdict = decideGuest({
+    method: request.method,
+    pathname,
+    actionId: request.headers.get("next-action"),
+    queryProject: request.nextUrl.searchParams.get("project"),
+    guest: guestFromHeaders(request.headers),
+  });
+  if (verdict === "allow") return null;
+  if (pathname.startsWith("/api/") || request.method !== "GET") {
+    return NextResponse.json({ error: "guest_forbidden" }, { status: 403 });
+  }
+  const loc = acceptLanguageLocale(request.headers.get("accept-language")) === "en" ? "en" : "ko";
+  const msg = FORBIDDEN_PAGE[loc];
+  return new NextResponse(
+    `<!doctype html><html lang="${loc}"><meta charset="utf-8"><title>403</title><body style="font-family:system-ui;padding:3rem"><h1>403</h1><p>${msg}</p></body></html>`,
+    { status: 403, headers: { "content-type": "text/html; charset=utf-8" } },
+  );
+}
+
 export function proxy(request: NextRequest) {
+  if (request.headers.has("x-dira-via-tunnel")) {
+    const denied = guestGate(request);
+    if (denied) return denied;
+  }
   const { pathname } = request.nextUrl;
   // 공개 주소의 서버 액션 POST는 아래 랜딩-only 경로(403)가 맡는다.
   const action = request.method === "POST" && request.headers.has("next-action");
