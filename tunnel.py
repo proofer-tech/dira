@@ -9,14 +9,27 @@
 중계 주소는 env DIRA_RELAY_URL(기본 https://dira.proofer.tech). python3 표준 라이브러리만.
 """
 import base64
+import contextlib
+import fcntl
+import hashlib
+import hmac
+import html
+import http.client
+import ipaddress
 import json
 import os
+import re
+import secrets
+import socket
+import ssl
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 DEFAULT_RELAY = "https://dira.proofer.tech"
 HOP = {"host", "connection", "transfer-encoding", "content-length", "keep-alive"}
@@ -71,10 +84,454 @@ def call(method, url, body=None, token=None, timeout=35):
         return None, str(e).encode()
 
 
+# ---------------------------------------------------------------------------
+# OAuth 2.1 인가 서버와 게이트 (P584-4). 모양은 quiry src/lib/oauth.ts. 동의는 앱이 pending 파일에 쓴 결정이다.
+# ponytail: 인가 코드와 승인 결과는 프로세스 메모리다(재기동하면 진행 중인 승인 하나가 무효). 저장소 모양이 커지면 파일로.
+
+ACCESS_TTL, REFRESH_TTL, CODE_TTL, COOKIE_TTL, PENDING_TTL, DOC_TTL = 3600, 30 * 86400, 600, 12 * 3600, 300, 300
+REDIRECT_RE = re.compile(r"^http://(localhost|127\.0\.0\.1):\d{1,5}(/|$)")
+CLAUDE_CB = "https://claude.ai/api/mcp/auth_callback"  # 허용 redirect 목록은 상수 하나. 늘리는 것은 한 줄
+CONFIRM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 헷갈리는 0 O 1 I 제외
+CODES = {}    # sha256(code) -> {client_id, redirect_uri, challenge, expires, resource}
+RESULTS = {}  # request_id -> {status, redirect, cookie}
+LOCK = threading.RLock()
+
+PAGE = {
+    "ko": {"title": "MCP 연결 요청", "who": "%s 이(가) 연결을 요청했습니다", "confirm": "확인 문자",
+           "do": "dira 앱에서 승인하세요", "denied": "거절되었습니다.", "expired": "요청이 만료되었습니다. 다시 시도하세요.",
+           "ok": "승인되었습니다. 이동합니다."},
+    "en": {"title": "MCP connection request", "who": "%s is requesting access", "confirm": "Confirmation code",
+           "do": "Approve it in the dira app", "denied": "Denied.", "expired": "The request expired. Try again.",
+           "ok": "Approved. Redirecting."},
+}
+
+
+def sha(v):
+    return hashlib.sha256(v.encode()).hexdigest()
+
+
+def rand(prefix):
+    return prefix + secrets.token_urlsafe(32)
+
+
+def hget(req, name):
+    for k, v in (req.get("headers") or {}).items():
+        if k.lower() == name:
+            return v if isinstance(v, str) else (v[0] if v else "")
+    return ""
+
+
+def oauth_file():
+    return os.path.join(cfg(), "tunnel", "oauth.json")
+
+
+@contextlib.contextmanager
+def locked():
+    os.makedirs(os.path.dirname(oauth_file()), exist_ok=True)
+    with LOCK, open(oauth_file() + ".lock", "a+") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        yield
+
+
+def load():
+    d = read_json(oauth_file()) or {}
+    d.setdefault("clients", [])
+    d.setdefault("grants", [])
+    return d
+
+
+def update(fn):
+    with locked():
+        d = load()
+        r = fn(d)
+        write_json(oauth_file(), d)
+        return r
+
+
+def now():
+    return int(time.time())
+
+
+def out(status, body=b"", headers=None, ctype=None):
+    if isinstance(body, (dict, list)):
+        body, ctype = json.dumps(body).encode(), "application/json"
+    elif isinstance(body, str):
+        body = body.encode()
+    h = {"Cache-Control": "no-store"}
+    if ctype:
+        h["Content-Type"] = ctype
+    h.update(headers or {})
+    return status, h, body
+
+
+def allowed_redirect(u):
+    if not isinstance(u, str) or len(u) > 500 or u != u.strip():
+        return False
+    if u == CLAUDE_CB:
+        return True
+    if not REDIRECT_RE.match(u):
+        return False
+    x = urlsplit(u)
+    return not x.username and not x.password and not x.fragment and "@" not in x.netloc and x.port is not None
+
+
+def public_ip_ok(ip):
+    a = ipaddress.ip_address(ip)
+    return a.is_global and not (a.is_loopback or a.is_link_local or a.is_private or a.is_multicast or a.is_reserved)
+
+
+def fetch_doc(url):
+    """CIMD 문서. https만, 리다이렉트 안 따름, 연결 시점 DNS가 사설이면 거절하고 푼 주소에 그대로 연결한다."""
+    u = urlsplit(url)
+    if u.scheme != "https" or not u.hostname or u.username or u.password or u.fragment:
+        return None
+    try:
+        ips = [a[4][0] for a in socket.getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM)]
+        if not ips or not all(public_ip_ok(i) for i in ips):
+            return None
+
+        class Pinned(http.client.HTTPSConnection):
+            def connect(self):
+                sock = socket.create_connection((ips[0], self.port), 5)
+                self.sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host)
+
+        c = Pinned(u.hostname, u.port or 443, timeout=5)
+        c.request("GET", (u.path or "/") + ("?" + u.query if u.query else ""), headers={"Accept": "application/json"})
+        r = c.getresponse()
+        if r.status != 200:
+            return None
+        raw = r.read(5121)
+        return json.loads(raw) if len(raw) <= 5120 else None
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+
+
+def client_of(cid):
+    if not isinstance(cid, str):
+        return None
+    if re.fullmatch(r"[0-9a-fA-F-]{36}", cid):
+        return next((c for c in load()["clients"] if c["client_id"] == cid and c.get("kind") != "cimd"), None)
+    if not cid.startswith("https://"):
+        return None
+    hit = next((c for c in load()["clients"] if c["client_id"] == cid and c.get("kind") == "cimd"), None)
+    if hit and now() - hit.get("fetched_at", 0) < DOC_TTL:
+        return hit
+    d = fetch_doc(cid)
+    if not isinstance(d, dict) or d.get("client_id") != cid:
+        return None
+    uris = d.get("redirect_uris")
+    if not isinstance(uris, list) or not 1 <= len(uris) <= 10 or not all(allowed_redirect(x) for x in uris):
+        return None
+    nm = d.get("client_name")
+    nm = re.sub(r"[\x00-\x1f\x7f<>]", "", nm).strip()[:100] if isinstance(nm, str) else ""
+    row = {"client_id": cid, "client_name": nm or cid, "redirect_uris": uris, "kind": "cimd", "fetched_at": now()}
+
+    def up(d):
+        d["clients"] = [c for c in d["clients"] if c["client_id"] != cid] + [row]
+    update(up)
+    return row
+
+
+def auth_client(form, req):
+    cid, secret = form.get("client_id"), form.get("client_secret")
+    m = re.match(r"^Basic (.+)$", hget(req, "authorization"), re.I)
+    if m:
+        try:
+            i, _, sec = base64.b64decode(m.group(1)).decode().partition(":")
+            from urllib.parse import unquote
+            cid, secret = unquote(i), unquote(sec)
+        except (ValueError, UnicodeDecodeError):
+            return None
+    c = client_of(cid)
+    if not c:
+        return None
+    if not c.get("secret_hash"):
+        return c
+    return c if hmac.compare_digest(sha(secret or ""), c["secret_hash"]) else None
+
+
+def mint(grant):
+    a, r = rand("dto_"), rand("dtr_")
+    grant.update(access_hash=sha(a), access_expires_at=now() + ACCESS_TTL,
+                 refresh_hash=sha(r), refresh_expires_at=now() + REFRESH_TTL)
+    return a, r
+
+
+def lang_of(req):
+    return "ko" if hget(req, "accept-language").lower().startswith("ko") else "en"
+
+
+def page(req, status, text, extra=""):
+    t = PAGE[lang_of(req)]
+    body = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>%s</title>"
+            "<body style='font:16px system-ui;max-width:28rem;margin:4rem auto;padding:0 1rem'><h1>%s</h1>%s</body>"
+            % (html.escape(t["title"]), html.escape(t["title"]), text + extra))
+    return out(status, body, {"X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+                              "Content-Security-Policy": "frame-ancestors 'none'"}, "text/html; charset=utf-8")
+
+
+def pending_dir():
+    return os.path.join(cfg(), "tunnel", "pending")
+
+
+def start_request(req, t, client_id, client_name, redirect, extra):
+    """pending 파일을 만들고 승인 대기 화면을 낸다. 앱이 같은 확인 문자로 승인을 묻는다."""
+    d = pending_dir()
+    os.makedirs(d, exist_ok=True)
+    live = 0
+    for fn in os.listdir(d):
+        pj = read_json(os.path.join(d, fn))
+        if not pj or now() - pj.get("created_at", 0) > PENDING_TTL:
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(d, fn))
+        else:
+            live += 1
+    if live >= 20:
+        return out(429, {"error": "too_many_pending"})
+    rid = secrets.token_urlsafe(16)
+    confirm = "".join(secrets.choice(CONFIRM_CHARS) for _ in range(4))
+    rec = dict(extra, request_id=rid, client_id=client_id, client_name=client_name, redirect_uri=redirect,
+               code=rand("dtc_"), confirm=confirm, created_at=now())
+    fd = os.open(os.path.join(d, rid + ".json"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(rec, f)
+    tx = PAGE[lang_of(req)]
+    poll = "%s/oauth/status?rid=%s" % (t["public_url"], rid)
+    script = ("<script>var m=%s;var iv=setInterval(function(){fetch(%s).then(function(r){return r.json()}).then(function(j){"
+              "if(j.status=='pending')return;clearInterval(iv);document.getElementById('s').textContent=m[j.status]||'';"
+              "if(j.redirect)location.href=j.redirect;})},2000)</script>"
+              % (json.dumps({"approved": tx["ok"], "denied": tx["denied"], "expired": tx["expired"]}), json.dumps(poll)))
+    text = ("<p>%s</p><p>%s: <b style='font-size:2rem;letter-spacing:.2em'>%s</b></p><p id=s>%s</p>"
+            % (html.escape(tx["who"] % client_name), html.escape(tx["confirm"]), confirm, html.escape(tx["do"])))
+    return page(req, 200, text, script)
+
+
+def status_of(req, t, rid):
+    r = RESULTS.get(rid)
+    if r:
+        return out(200, {"status": r["status"], "redirect": r.get("redirect")}, {"Set-Cookie": r["cookie"]} if r.get("cookie") else None)
+    p = os.path.join(pending_dir(), "%s.json" % rid)
+    pj = read_json(p) if re.fullmatch(r"[A-Za-z0-9_-]{10,40}", rid or "") else None
+    if not pj or now() - pj.get("created_at", 0) > PENDING_TTL:
+        with contextlib.suppress(OSError):
+            os.unlink(p)
+        return out(200, {"status": "expired"})
+    dec = pj.get("decision")
+    if dec not in ("approve", "deny"):
+        return out(200, {"status": "pending"})
+    with contextlib.suppress(OSError):
+        os.unlink(p)
+    if pj.get("login"):
+        if dec == "deny":
+            RESULTS[rid] = {"status": "denied"}
+        else:
+            g = {"grant_id": str(uuid.uuid4()), "client_id": pj["client_id"], "tunnel": t["name"], "created_at": now(),
+                 "last_used_at": now(), "refresh_hash": None, "refresh_expires_at": 0}
+            a, _ = mint(g)
+            g["access_expires_at"], g["refresh_hash"] = now() + COOKIE_TTL, None
+            update(lambda d: d["grants"].append(g))
+            ck = "dira_tunnel=%s; HttpOnly; Secure; SameSite=Lax; Path=%s/; Max-Age=%d" % (a, urlsplit(t["public_url"]).path, COOKIE_TTL)
+            RESULTS[rid] = {"status": "approved", "redirect": t["public_url"] + pj["next"], "cookie": ck}
+    else:
+        sep = "&" if "?" in pj["redirect_uri"] else "?"
+        q = {"state": pj["state"]} if pj.get("state") else {}
+        if dec == "deny":
+            RESULTS[rid] = {"status": "denied", "redirect": pj["redirect_uri"] + sep + urlencode(dict(q, error="access_denied"))}
+        else:
+            CODES[sha(pj["code"])] = {"client_id": pj["client_id"], "redirect_uri": pj["redirect_uri"], "tunnel": t["name"],
+                                      "challenge": pj["code_challenge"], "expires": now() + CODE_TTL}
+            RESULTS[rid] = {"status": "approved", "redirect": pj["redirect_uri"] + sep + urlencode(dict(q, code=pj["code"]))}
+    if len(RESULTS) > 200:
+        RESULTS.pop(next(iter(RESULTS)))
+    r = RESULTS[rid]
+    return out(200, {"status": r["status"], "redirect": r.get("redirect")}, {"Set-Cookie": r["cookie"]} if r.get("cookie") else None)
+
+
+def authorize(req, t, q):
+    g = lambda k: (q.get(k) or [""])[0]
+    c = client_of(g("client_id"))
+    ru = g("redirect_uri")
+    if not c or ru not in c["redirect_uris"] or not allowed_redirect(ru):
+        return page(req, 400, "<p>invalid client or redirect_uri</p>")
+    state = g("state")
+
+    def err(code):
+        sep = "&" if "?" in ru else "?"
+        return out(302, b"", {"Location": ru + sep + urlencode(dict({"state": state} if state else {}, error=code))})
+    if g("response_type") != "code":
+        return err("unsupported_response_type")
+    ch = g("code_challenge")
+    if g("code_challenge_method") != "S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", ch):
+        return err("invalid_request")
+    if g("resource") and g("resource").rstrip("/") != t["public_url"] + "/mcp":
+        return err("invalid_target")
+    return start_request(req, t, c["client_id"], c.get("client_name") or c["client_id"], ru,
+                         {"code_challenge": ch, "state": state})
+
+
+def token_endpoint(req, form):
+    c = auth_client(form, req)
+    if not c:
+        return out(401, {"error": "invalid_client"})
+    gt = form.get("grant_type")
+    if gt == "authorization_code":
+        with LOCK:
+            e = CODES.pop(sha(form.get("code") or ""), None)  # 먼저 사용 처리
+        v = form.get("code_verifier") or ""
+        ok = (e and e["expires"] > now() and e["client_id"] == c["client_id"] and e["redirect_uri"] == form.get("redirect_uri")
+              and re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", v)
+              and hmac.compare_digest(base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode(), e["challenge"]))
+        if not ok:
+            return out(400, {"error": "invalid_grant"})
+        g = {"grant_id": str(uuid.uuid4()), "client_id": c["client_id"], "tunnel": e["tunnel"],
+             "created_at": now(), "last_used_at": now()}
+        a, r = mint(g)
+        update(lambda d: d["grants"].append(g))
+    elif gt == "refresh_token":
+        rt = form.get("refresh_token") or ""
+        res = {}
+
+        def rot(d):
+            g = next((g for g in d["grants"] if g.get("refresh_hash") and hmac.compare_digest(g["refresh_hash"], sha(rt))), None)
+            if g and g["client_id"] == c["client_id"] and g["refresh_expires_at"] > now():
+                res["a"], res["r"] = mint(g)
+        update(rot)
+        if not res:
+            return out(400, {"error": "invalid_grant"})
+        a, r = res["a"], res["r"]
+    else:
+        return out(400, {"error": "unsupported_grant_type"})
+    return out(200, {"access_token": a, "token_type": "Bearer", "expires_in": ACCESS_TTL, "refresh_token": r})
+
+
+def register(req, body):
+    try:
+        d = json.loads(body or b"{}")
+    except ValueError:
+        d = None
+    uris = d.get("redirect_uris") if isinstance(d, dict) else None
+    if not isinstance(uris, list) or not 1 <= len(uris) <= 10 or not all(allowed_redirect(x) for x in uris):
+        return out(400, {"error": "invalid_redirect_uri"}, {"Access-Control-Allow-Origin": "*"})
+    nm = d.get("client_name")
+    nm = re.sub(r"[\x00-\x1f\x7f<>]", "", nm).strip()[:100] if isinstance(nm, str) else ""
+    row = {"client_id": str(uuid.uuid4()), "client_name": nm or "MCP client", "redirect_uris": uris, "kind": "dynamic",
+           "created_at": now()}
+    res = []
+
+    def add(d):
+        if sum(c.get("kind") == "dynamic" for c in d["clients"]) >= 200:  # 공개 끝점이라 파일이 자라지 않게 막는다
+            return
+        d["clients"].append(row)
+        res.append(1)
+    update(add)
+    if not res:
+        return out(429, {"error": "too_many_clients"}, {"Access-Control-Allow-Origin": "*"})
+    return out(201, {"client_id": row["client_id"], "client_name": row["client_name"], "redirect_uris": uris,
+                     "token_endpoint_auth_method": "none", "grant_types": ["authorization_code", "refresh_token"],
+                     "response_types": ["code"]}, {"Access-Control-Allow-Origin": "*"})
+
+
+def revoke(form):
+    tok = form.get("token") or ""
+    h = sha(tok)
+    update(lambda d: d.__setitem__("grants", [g for g in d["grants"] if h not in (g.get("access_hash"), g.get("refresh_hash"))]))
+    return out(200, {})
+
+
+def metadata(kind, t):
+    iss, res = t["public_url"], t["public_url"] + "/mcp"
+    if kind == "resource":
+        return {"resource": res, "authorization_servers": [iss]}
+    return {"issuer": iss, "authorization_endpoint": iss + "/oauth/authorize", "token_endpoint": iss + "/oauth/token",
+            "registration_endpoint": iss + "/oauth/register", "revocation_endpoint": iss + "/oauth/revoke",
+            "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
+            "code_challenge_methods_supported": ["S256"],
+            "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
+            "client_id_metadata_document_supported": True}
+
+
+def valid_token(name, tok):
+    """(가) dto_ 액세스 토큰이거나 (나) 정적 토큰이면 True."""
+    try:
+        with open(os.path.join(cfg(), "tunnel", "static-token")) as f:
+            st = f.read().strip()
+    except OSError:
+        st = ""
+    if st and hmac.compare_digest(st, tok):
+        return True
+    h = sha(tok)
+    found = []
+
+    def chk(d):
+        for g in d["grants"]:
+            if g.get("access_hash") and hmac.compare_digest(g["access_hash"], h):
+                if g["access_expires_at"] > now() and g.get("tunnel", name) == name:
+                    found.append(1)
+                    if now() - g.get("last_used_at", 0) > 60:
+                        g["last_used_at"] = now()
+                        return True
+        return False
+    if tok.startswith("dto_"):
+        with locked():
+            d = load()
+            if chk(d):
+                write_json(oauth_file(), d)
+    return bool(found)
+
+
 def gate(name, req):
-    """접근제어 자리. 지금은 모두 통과다(None). P584-4가 OAuth를 끼운다.
-    막을 때는 (status, headers, body bytes)를 돌려주면 그 응답이 중계로 간다."""
-    return None
+    """접근제어. None이면 통과, (status, headers, body bytes)이면 그 응답이 중계로 간다.
+    메타데이터 - /oauth/* - /login은 게이트 앞이다."""
+    t = read_json(tunnel_file(name)) or {}
+    if not t.get("public_url"):
+        return out(401, {"error": "unauthorized"})
+    t["name"] = name
+    path, method = req.get("path", "/"), req.get("method", "GET").upper()
+    cors = {"Access-Control-Allow-Origin": "*"}
+    if method == "OPTIONS" and (path.startswith("/oauth/") or path.startswith("/.well-known/")):
+        return out(204, b"", dict(cors, **{"Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "*"}))
+    m = re.fullmatch(r"/\.well-known/oauth-(protected-resource|authorization-server)/t/([^/]+)(/mcp)?", path)
+    if m and method == "GET" and m.group(2) == t["tunnel_id"]:
+        return out(200, metadata("resource" if m.group(1) == "protected-resource" else "as", t), cors)
+    body = base64.b64decode(req.get("body_b64") or "")
+    q = parse_qs(req.get("query") or "")
+    if path == "/oauth/register" and method == "POST":
+        return register(req, body)
+    if path == "/oauth/authorize" and method == "GET":
+        return authorize(req, t, q)
+    if path == "/oauth/status" and method == "GET":
+        return status_of(req, t, (q.get("rid") or [""])[0])
+    if path in ("/oauth/token", "/oauth/revoke") and method == "POST":
+        form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
+        return dict_cors(token_endpoint(req, form) if path == "/oauth/token" else revoke(form))
+    if path == "/login" and method == "GET":
+        nxt = (q.get("next") or ["/"])[0]
+        nxt = nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
+        return start_request(req, t, "browser", PAGE[lang_of(req)]["title"], t["public_url"] + "/", {"login": True, "next": nxt})
+    meta = '%s/.well-known/oauth-protected-resource/t/%s/mcp' % (t["public_url"].split("/t/")[0], t["tunnel_id"])
+    deny = out(401, {"error": "unauthorized"}, {"WWW-Authenticate": 'Bearer resource_metadata="%s"' % meta})
+    auth = hget(req, "authorization")
+    if auth:
+        mm = re.match(r"^Bearer (\S+)$", auth, re.I)
+        return None if mm and valid_token(name, mm.group(1)) else deny
+    if name == "mcp":
+        try:
+            j = json.loads(body)
+            calls = [x.get("method") for x in (j if isinstance(j, list) else [j]) if isinstance(x, dict)]
+        except ValueError:
+            calls = []
+        return deny if "tools/call" in calls else None  # 필요할 때 로그인
+    ck = re.search(r"(?:^|;\s*)dira_tunnel=([^;\s]+)", hget(req, "cookie"))
+    if ck and valid_token(name, ck.group(1)):
+        return None
+    if method == "GET" and "text/html" in hget(req, "accept"):
+        return out(302, b"", {"Location": "%s/login?next=%s" % (t["public_url"], quote(path + ("?" + req["query"] if req.get("query") else "")))})
+    return deny
+
+
+def dict_cors(r):
+    r[1]["Access-Control-Allow-Origin"] = "*"
+    return r
 
 
 def mcp_target():

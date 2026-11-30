@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """tunnel.py 테스트. http.server 가짜 중계와 가짜 로컬 서버를 세운다."""
 import base64
+import hashlib
 import json
+import re
+from unittest import mock
+from urllib.parse import parse_qs, urlencode, urlsplit
 import os
 import socket
 import sys
@@ -87,11 +91,17 @@ class T(unittest.TestCase):
     def setUp(self):
         Relay.log.clear(); Relay.queue.clear(); Local.seen.clear()
 
+    def static(self, tok):
+        tunnel.write_json(os.path.join(self.home, ".config", "dira", "tunnel", "x.json"), {})
+        with open(os.path.join(self.home, ".config", "dira", "tunnel", "static-token"), "w") as f:
+            f.write(tok)
+
     def lport(self):
         return str(self.local.server_port)
 
     def test_forward_to_port_and_respond(self):
         t = tunnel.ensure_tunnel("p1", self.lport())
+        self.static("pub")
         Relay.queue.append(req())
         pool = ThreadPoolExecutor(2)
         self.assertTrue(tunnel.poll_once(t, "p1", pool))
@@ -107,7 +117,8 @@ class T(unittest.TestCase):
 
     def test_mcp_swaps_auth(self):
         d = os.path.join(self.home, ".config", "dira")
-        os.makedirs(os.path.join(d, "run")); os.makedirs(os.path.join(d, "mcp"))
+        tunnel.ensure_tunnel("mcp", "mcp"); self.static("pub")
+        os.makedirs(os.path.join(d, "run"), exist_ok=True); os.makedirs(os.path.join(d, "mcp"), exist_ok=True)
         json.dump({"url": "http://127.0.0.1:%s/mcp" % self.lport()}, open(os.path.join(d, "run", "mcp.json"), "w"))
         open(os.path.join(d, "mcp", "token"), "w").write("local-tok\n")
         out = tunnel.forward("mcp", "mcp", req("/mcp"))
@@ -124,6 +135,7 @@ class T(unittest.TestCase):
         self.assertEqual(oct(os.stat(tunnel.tunnel_file("p2")).st_mode & 0o777), "0o600")
 
     def test_connect_failure_502(self):
+        tunnel.ensure_tunnel("p3", "1"); self.static("pub")
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
         self.assertEqual(tunnel.forward("p3", str(port), req())["status"], 502)
 
@@ -132,6 +144,152 @@ class T(unittest.TestCase):
         self.assertEqual(tunnel.down("p4"), 0)
         self.assertIn(("DELETE", "/api/tunnel/v1/tunnels/" + t["tunnel_id"], "Bearer dta_x", b""), Relay.log)
         self.assertFalse(os.path.exists(tunnel.tunnel_file("p4")))
+
+
+class OAuth(unittest.TestCase):
+    PUB = "https://r/t/tX"
+    CB = "http://localhost:5555/cb"
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        os.environ["HOME"] = self.home
+        tunnel.write_json(tunnel.tunnel_file("mcp"), {"tunnel_id": "tX", "agent_token": "a", "public_url": self.PUB, "target": "mcp"})
+        tunnel.write_json(tunnel.tunnel_file("8080"), {"tunnel_id": "tY", "agent_token": "a", "public_url": "https://r/t/tY", "target": "8080"})
+        tunnel.CODES.clear(); tunnel.RESULTS.clear()
+
+    def g(self, path, method="GET", query="", body=b"", headers=None, name="mcp"):
+        r = {"method": method, "path": path, "query": query, "headers": headers or {},
+             "body_b64": base64.b64encode(body).decode()}
+        res = tunnel.gate(name, r)
+        return res
+
+    def j(self, res):
+        return json.loads(res[2])
+
+    def register(self, uris=None):
+        res = self.g("/oauth/register", "POST", body=json.dumps({"client_name": "Cl<b>", "redirect_uris": uris or [self.CB]}).encode())
+        return res
+
+    def pkce(self):
+        v = "v" * 50
+        return v, base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode()
+
+    def authorize(self, cid, ch, **kw):
+        q = dict(client_id=cid, redirect_uri=self.CB, response_type="code", code_challenge=ch,
+                 code_challenge_method="S256", state="st1")
+        q.update(kw)
+        return self.g("/oauth/authorize", query=urlencode({k: v for k, v in q.items() if v is not None}))
+
+    def decide(self, decision):
+        d = os.path.join(self.home, ".config", "dira", "tunnel", "pending")
+        files = os.listdir(d)
+        self.assertEqual(len(files), 1)
+        p = os.path.join(d, files[0])
+        rec = json.load(open(p))
+        rec["decision"] = decision
+        json.dump(rec, open(p, "w"))
+        return rec
+
+    def flow(self):
+        cid = self.j(self.register())["client_id"]
+        v, ch = self.pkce()
+        res = self.authorize(cid, ch)
+        self.assertEqual(res[0], 200)
+        rec = self.decide("approve")
+        self.assertRegex(rec["confirm"], r"^[A-HJ-NP-Z2-9]{4}$")
+        st = self.j(self.g("/oauth/status", query="rid=" + rec["request_id"]))
+        self.assertEqual(st["status"], "approved")
+        code = parse_qs(urlsplit(st["redirect"]).query)
+        self.assertEqual(code["state"], ["st1"])
+        return cid, v, code["code"][0]
+
+    def token(self, cid, v, code, **kw):
+        f = dict(grant_type="authorization_code", client_id=cid, code=code, redirect_uri=self.CB, code_verifier=v)
+        f.update(kw)
+        return self.g("/oauth/token", "POST", body=urlencode(f).encode())
+
+    def test_full_flow_and_gate(self):
+        cid, v, code = self.flow()
+        res = self.token(cid, v, code)
+        tok = self.j(res)
+        self.assertEqual(res[0], 200)
+        self.assertEqual(res[1]["Cache-Control"], "no-store")
+        self.assertTrue(tok["access_token"].startswith("dto_") and tok["refresh_token"].startswith("dtr_"))
+        raw = open(tunnel.oauth_file()).read()
+        self.assertNotIn("dto_", raw); self.assertNotIn("dtr_", raw)
+        self.assertEqual(oct(os.stat(tunnel.oauth_file()).st_mode & 0o777), "0o600")
+        call = json.dumps({"method": "tools/call"}).encode()
+        self.assertIsNone(self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer " + tok["access_token"]}))
+        # 코드 재사용
+        self.assertEqual(self.j(self.token(cid, v, code))["error"], "invalid_grant")
+        # 회전: 이전 리프레시는 무효
+        r2 = self.j(self.token(cid, v, "", grant_type="refresh_token", refresh_token=tok["refresh_token"]))
+        self.assertTrue(r2["access_token"].startswith("dto_"))
+        self.assertEqual(self.j(self.token(cid, v, "", grant_type="refresh_token", refresh_token=tok["refresh_token"]))["error"], "invalid_grant")
+        # 폐기
+        self.g("/oauth/revoke", "POST", body=urlencode({"token": r2["access_token"]}).encode())
+        res = self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer " + r2["access_token"]})
+        self.assertEqual(res[0], 401)
+
+    def test_deny_and_pkce(self):
+        cid = self.j(self.register())["client_id"]
+        v, ch = self.pkce()
+        self.authorize(cid, ch)
+        self.decide("deny")
+        rid = os.listdir(os.path.join(self.home, ".config", "dira", "tunnel", "pending"))[0][:-5]
+        st = self.j(self.g("/oauth/status", query="rid=" + rid))
+        self.assertEqual(st["status"], "denied")
+        self.assertIn("error=access_denied", st["redirect"])
+        for kw in ({"code_challenge_method": "plain"}, {"code_challenge": None}):
+            res = self.authorize(cid, ch, **kw)
+            self.assertEqual(res[0], 302)
+            self.assertIn("error=invalid_request", res[1]["Location"])
+
+    def test_redirect_rejected(self):
+        for bad in ("https://evil.example/cb", "http://localhost/cb", "http://user@localhost:1/cb"):
+            self.assertEqual(self.register([bad])[0], 400)
+        self.assertEqual(self.register(["https://claude.ai/api/mcp/auth_callback"])[0], 201)
+
+    def test_gate_modes(self):
+        meta = self.g("/.well-known/oauth-protected-resource/t/tX/mcp")
+        self.assertEqual(self.j(meta)["resource"], self.PUB + "/mcp")
+        self.assertEqual(self.j(self.g("/.well-known/oauth-authorization-server/t/tX"))["code_challenge_methods_supported"], ["S256"])
+        lst = json.dumps({"method": "tools/list"}).encode()
+        call = json.dumps({"method": "tools/call"}).encode()
+        self.assertIsNone(self.g("/mcp", "POST", body=lst))
+        res = self.g("/mcp", "POST", body=call)
+        self.assertEqual(res[0], 401)
+        self.assertIn('resource_metadata="https://r/.well-known/oauth-protected-resource/t/tX/mcp"', res[1]["WWW-Authenticate"])
+        self.assertEqual(self.g("/mcp", "POST", body=lst, headers={"Authorization": "Bearer wrong"})[0], 401)
+        with open(os.path.join(self.home, ".config", "dira", "tunnel", "static-token"), "w") as f:
+            f.write("stat")
+        self.assertIsNone(self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer stat"}))
+
+    def test_cimd_private_ip_rejected(self):
+        fake = [(2, 1, 6, "", ("10.0.0.5", 443))]
+        with mock.patch("socket.getaddrinfo", return_value=fake):
+            self.assertIsNone(tunnel.client_of("https://evil.example/client.json"))
+        res = self.authorize("https://evil.example/client.json", "x" * 43)
+        self.assertEqual(res[0], 400)
+
+    def test_generic_login_cookie(self):
+        h = {"Accept": "text/html"}
+        res = self.g("/page", query="a=1", headers=h, name="8080")
+        self.assertEqual(res[0], 302)
+        self.assertEqual(res[1]["Location"], "https://r/t/tY/login?next=/page%3Fa%3D1")
+        self.assertEqual(self.g("/api", "POST", name="8080")[0], 401)
+        self.assertEqual(self.g("/login", query="next=/page", headers=h, name="8080")[0], 200)
+        self.decide("approve")
+        # 상태 호출이 쿠키를 낸다
+        pend = os.listdir(os.path.join(self.home, ".config", "dira", "tunnel", "pending"))[0][:-5]
+        st = self.g("/oauth/status", query="rid=" + pend, name="8080")
+        ck = st[1]["Set-Cookie"]
+        self.assertIn("HttpOnly", ck); self.assertIn("Path=/t/tY/", ck)
+        tok = re.match(r"dira_tunnel=([^;]+)", ck).group(1)
+        self.assertIsNone(self.g("/page", headers={"Cookie": "dira_tunnel=" + tok}, name="8080"))
+        self.assertEqual(self.g("/page", headers={"Cookie": "dira_tunnel=bad"}, name="8080")[0], 401)
+        # 다른 터널에서는 안 통한다
+        self.assertEqual(self.g("/mcp", headers={"Authorization": "Bearer " + tok}, name="mcp")[0], 401)
 
 
 if __name__ == "__main__":
