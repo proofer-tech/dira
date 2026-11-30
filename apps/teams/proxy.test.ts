@@ -150,3 +150,15 @@ test("P548 - /en/p/dira는 공개 주소가 아니다(랜딩-only 404가 아니�
     delete process.env.DIRA_LANDING_ONLY;
   }
 });
+
+test("랜딩-only - P584 /api/tunnel/v1/tunnels POST는 통과하고 /api/foo는 404다", () => {
+  process.env.DIRA_LANDING_ONLY = "1";
+  try {
+    assert.ok(isPassthrough(proxy(req("/api/tunnel/v1/tunnels", { method: "POST" }))));
+    assert.ok(isPassthrough(proxy(req("/api/tunnel/v1/tunnels/abc/next"))));
+    assert.strictEqual(proxy(req("/api/foo")).status, 404);
+    assert.strictEqual(proxy(req("/api/tunnel")).status, 404);
+  } finally {
+    delete process.env.DIRA_LANDING_ONLY;
+  }
+});

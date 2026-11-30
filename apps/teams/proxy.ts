@@ -64,6 +64,9 @@ export function proxy(request: NextRequest) {
 
   // 오류 제보 수신(§P513 결정 2)은 랜딩-only에서도 열린 유일한 `/api/**`다. fs를 읽지 않는 라우트다.
   // 90일 파기 크론(§P513 결정 7)의 purge도 열린다 - 라우트가 CRON_SECRET으로 스스로 막는다.
+  // P584 중계: 에이전트용 `/api/tunnel/v1/**`도 열린다. 라우트가 fs를 안 읽고 저장소(Upstash)만 쓴다.
+  // 공개 `/t/**`와 `/.well-known/**`은 matcher 밖이라 이 함수에 오지 않는다.
+  if (pathname.startsWith("/api/tunnel/v1/")) return NextResponse.next();
   if (pathname === "/api/error-report" || pathname === "/api/error-report/purge") return NextResponse.next();
   if (
     pathname === "/p" ||

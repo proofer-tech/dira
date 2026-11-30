@@ -1,0 +1,138 @@
+import { test } from "node:test";
+import assert from "node:assert";
+import { createTunnel, deleteTunnel, pollTunnel, publicRequest, respondTunnel, upstashStore, type Store } from "./tunnel-relay.ts";
+
+/** 가짜 저장소 - TTL은 무시하고 pop은 짧게 폴링한다. */
+function fakeStore(): Store {
+  const kv = new Map<string, string>();
+  const lists = new Map<string, string[]>();
+  const n = new Map<string, number>();
+  return {
+    get: async (k) => kv.get(k) ?? null,
+    set: async (k, v) => void kv.set(k, v),
+    del: async (k) => void kv.delete(k),
+    incr: async (k) => n.set(k, (n.get(k) ?? 0) + 1).get(k)!,
+    decr: async (k) => void n.set(k, (n.get(k) ?? 0) - 1),
+    push: async (k, v) => void lists.set(k, [...(lists.get(k) ?? []), v]),
+    pop: async (k, t) => {
+      const end = Date.now() + t * 1000;
+      for (;;) {
+        const v = lists.get(k)?.shift();
+        if (v !== undefined) return v;
+        if (Date.now() >= end) return null;
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    },
+  };
+}
+
+const post = (url: string, init: RequestInit = {}) => new Request(`https://x.test${url}`, { method: "POST", ...init });
+const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
+
+async function mk(store: Store, ip = "1.1.1.1") {
+  const r = await createTunnel(post("/api/tunnel/v1/tunnels", { body: "{}", headers: { "x-forwarded-for": ip } }), store);
+  return { r, ...((await r.clone().json()) as { tunnel_id: string; agent_token: string; public_url: string }) };
+}
+
+test("공개 요청 -> 폴 -> 응답이 같은 status - 헤더 - 본문으로 돌아온다", async () => {
+  const s = fakeStore();
+  const { tunnel_id: id, agent_token: tok, public_url } = await mk(s);
+  assert.match(id, /^[a-z2-7]{16}$/);
+  assert.strictEqual(public_url, `https://dira.proofer.tech/t/${id}`);
+  assert.ok(tok.startsWith("dta_"));
+  // 폴이 한 번 있어야 alive
+  const empty = await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, s);
+  assert.deepStrictEqual(await empty.json(), { requests: [] });
+
+  const pub = publicRequest(
+    new Request("https://x.test/t/a/mcp?x=1", { method: "POST", body: "hello", headers: { host: "h", "x-forwarded-host": "z", "x-vercel-id": "v", "x-forwarded-for": "9.9.9.9", "content-type": "text/plain" } }),
+    id, "/mcp", s,
+  );
+  const polled = (await (await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 5, s)).json()) as { requests: Record<string, any>[] };
+  assert.strictEqual(polled.requests.length, 1);
+  const q = polled.requests[0];
+  assert.strictEqual(q.method, "POST");
+  assert.strictEqual(q.path, "/mcp");
+  assert.strictEqual(q.query, "x=1");
+  assert.strictEqual(Buffer.from(q.body_b64, "base64").toString(), "hello");
+  assert.strictEqual(q.headers.host, undefined);
+  assert.strictEqual(q.headers["x-vercel-id"], undefined);
+  assert.strictEqual(q.headers["x-forwarded-host"], undefined);
+  assert.strictEqual(q.headers["x-dira-forwarded-for"], "9.9.9.9");
+  assert.strictEqual(q.headers["x-dira-public-url"], public_url);
+
+  const ack = await respondTunnel(
+    post("/r", { headers: bearer(tok), body: JSON.stringify({ status: 201, headers: { "x-a": "1", "set-cookie": ["k=v; Domain=evil.test; Path=/"], connection: "close" }, body_b64: Buffer.from("world").toString("base64") }) }),
+    id, q.req_id, s,
+  );
+  assert.strictEqual(ack.status, 204);
+  const res = await pub;
+  assert.strictEqual(res.status, 201);
+  assert.strictEqual(res.headers.get("x-a"), "1");
+  assert.strictEqual(res.headers.get("connection"), null);
+  assert.strictEqual(res.headers.get("set-cookie"), "k=v; Path=/");
+  assert.strictEqual(await res.text(), "world");
+  // 이미 지난 요청에 다시 응답하면 410
+  const again = await respondTunnel(post("/r", { headers: bearer(tok), body: JSON.stringify({ status: 200, headers: {}, body_b64: "" }) }), id, "0".repeat(32), s);
+  assert.strictEqual(again.status, 410);
+});
+
+test("폴이 없는 터널은 502 tunnel offline", async () => {
+  const s = fakeStore();
+  const { tunnel_id: id } = await mk(s);
+  const res = await publicRequest(new Request("https://x.test/t/a"), id, "/", s);
+  assert.strictEqual(res.status, 502);
+  assert.strictEqual(await res.text(), "tunnel offline");
+});
+
+test("틀린 agent_token은 401", async () => {
+  const s = fakeStore();
+  const { tunnel_id: id } = await mk(s);
+  const get = (h: HeadersInit) => new Request("https://x.test/p", { headers: h });
+  assert.strictEqual((await pollTunnel(get(bearer("dta_wrong")), id, 0, s)).status, 401);
+  assert.strictEqual((await pollTunnel(get({}), id, 0, s)).status, 401);
+  assert.strictEqual((await deleteTunnel(new Request("https://x.test/d", { method: "DELETE", headers: bearer("dta_wrong") }), id, s)).status, 401);
+  assert.strictEqual((await pollTunnel(get(bearer("dta_x")), "../etc", 0, s)).status, 401);
+});
+
+test("4 MB 넘는 본문은 413", async () => {
+  const s = fakeStore();
+  const { tunnel_id: id, agent_token: tok } = await mk(s);
+  await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, s);
+  const big = Buffer.alloc(4 * 1024 * 1024 + 1);
+  const res = await publicRequest(new Request("https://x.test/t/a", { method: "POST", body: big }), id, "/", s);
+  assert.strictEqual(res.status, 413);
+  // 응답 쪽도 같다
+  const pub = publicRequest(new Request("https://x.test/t/a"), id, "/", s);
+  const q = ((await (await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 5, s)).json()) as { requests: { req_id: string }[] }).requests[0];
+  const r = await respondTunnel(post("/r", { headers: bearer(tok), body: JSON.stringify({ status: 200, headers: {}, body_b64: big.toString("base64") }) }), id, q.req_id, s);
+  assert.strictEqual(r.status, 413);
+  void pub; // 응답이 안 와 60초 뒤 504가 되지만 시험은 기다리지 않는다
+});
+
+test("같은 IP 시간당 6번째 만들기는 429", async () => {
+  const s = fakeStore();
+  for (let i = 0; i < 5; i++) assert.strictEqual((await mk(s, "2.2.2.2")).r.status, 200);
+  assert.strictEqual((await mk(s, "2.2.2.2")).r.status, 429);
+  assert.strictEqual((await mk(s, "3.3.3.3")).r.status, 200);
+});
+
+test("저장소 env가 없으면 503 relay_unconfigured", async () => {
+  assert.strictEqual(upstashStore({}), null);
+  const res = await createTunnel(post("/api/tunnel/v1/tunnels"), upstashStore({}));
+  assert.strictEqual(res.status, 503);
+  assert.deepStrictEqual(await res.json(), { error: "relay_unconfigured" });
+  assert.strictEqual((await publicRequest(new Request("https://x.test/t/a"), "a".repeat(16), "/", null)).status, 503);
+});
+
+test("터널 지우기 - 204 뒤 대기 중인 요청은 502, 터널은 사라진다", async () => {
+  const s = fakeStore();
+  const { tunnel_id: id, agent_token: tok } = await mk(s);
+  await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, s);
+  const pub = publicRequest(new Request("https://x.test/t/a"), id, "/", s);
+  await new Promise((r) => setTimeout(r, 30));
+  const del = await deleteTunnel(new Request("https://x.test/d", { method: "DELETE", headers: bearer(tok) }), id, s);
+  assert.strictEqual(del.status, 204);
+  assert.strictEqual((await pub).status, 502);
+  assert.strictEqual((await publicRequest(new Request("https://x.test/t/a"), id, "/", s)).status, 502);
+});
