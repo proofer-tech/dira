@@ -311,6 +311,13 @@ codex 계정의 사용량 한도를 claude 토큰 관리와 같은 방식으로 
 > 없다"를 알려 준다. 갈린 것은 §랜딩 §미래를 말하지 않는다의 첫째 모양 하나이고 폭도 성질
 > 하나다(사람이 요구 본문에 직접 적어 보낸 항목 -> §랜딩 §플랜 세 열). 여기 없는 기능을
 > 만들려면 여전히 이 줄이 요구로 갈리는 것이 먼저다.
+>
+> **2026-12-01, 요구 `8718fe4f`가 `인증-멀티유저-팀 협업 기능 없다`를 가른다**(-> 로드맵 P585). 사람의 PC가
+> 프로젝트를 동료에게 호스팅하고, 워커를 동료 프로젝트에 빌려준다. 갈린 폭은 둘이다 - (1) 손님은 사람 단위로
+> 승인되고 프로젝트 하나와 범위(`보기` - `참여`) 하나를 받는다 (2) 공유 워커는 호스트의 티켓을 받아 자기 PC에서
+> 돌리고 결과를 git 브랜치로 돌려준다. **서버가 없다는 것은 그대로다** - 호스팅하는 것은 사람의 PC이고
+> dira.proofer.tech는 P584 중계 파이프다. 계정 - 워크스페이스 - RBAC도 여전히 없다. 손님 권한은 호스트 PC의
+> 승인 기록(`oauth.json`)에 있고, 호스트 PC가 꺼지면 손님도 못 들어온다.
 
 ## 제약 (깨면 블록)
 
@@ -6589,6 +6596,11 @@ grep으로 확인되는 사실은 **큐-티켓-산출물이 맥에만 살고 dir
 | dira는 서버가 없다. 호스팅도 원격 접속도 없다 | §비목표 - 매뉴얼 `what-is-dira` §안 하는 것 |
 | 큐-티켓-산출물-온톨로지가 내 맥의 파일시스템에만 있다 | §비목표 - §5-3 §아카이빙 산출물은 큐 안에 있다 |
 | 인증-멀티유저-팀 협업 기능이 0이다. 파일시스템 권한이 곧 권한이다 | §비목표 |
+
+> **2026-12-01 개정(P585).** 위 표의 첫째 줄과 셋째 줄은 P584 - P585 뒤에 그대로 팔 수 없다. 사람이 켜면 내 PC가
+> 손님에게 화면을 열고(호스팅), 내 워커가 남의 티켓을 받는다(공유 워커). 팔 수 있는 문장은 "dira는 서버가 없다 -
+> 열어도 여는 것은 내 PC다", "계정 - 워크스페이스가 없다 - 손님은 내 PC가 승인한다", "작업한 내용은 각자의 PC에
+> 남는다"까지다. 포지셔닝 2번 문구는 이 셋으로 고친다(P585-8).
 | dira가 작업 내용을 가져가지 않는다 - 사용 통계는 티켓 본문-경로-프롬프트를 안 보내고 끌 수 있다 | 매뉴얼 `analytics` §보내지 않는 것 - §끄는 법 |
 
 | 팔 수 없는 것 | 왜 |
@@ -8987,6 +8999,146 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 누른 뒤 스레드에 그 글의 말풍선이 하나만 있고, `답을 기다리는 중`과 버튼이 사라진다.
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
+
+### P585. 동료들과 P2P 협업 - 내 프로젝트를 동료에게 호스팅하고, 내 워커를 동료 프로젝트에 공유한다 (요구 `8718fe4f`, 왕복 0회)
+
+사람 요구(2026-12-01): *"프로젝트를 호스팅 할 수 있게 하고, 호스팅된 프로젝트의 컨텍스트(보드, 스쿼드, 프로토콜, 온톨로지,
+환경변수)를 호스팅 받는 사람들이 보고 쓸 수 있게 됩니다. ... 워커를 공유할 수 있게 하고, 공유해둔 워커는 외부 MCP와 같이
+dira.proofer.tech으로 공유하고 워커 링크와 키를 입력하여 워커 페이지에서 원격 워커를 등록하는 방식으로 사용할 수 있게
+되는거에요."* 출처는 요구 `1c513231`(2026-08-03)의 `(준비중) 동료들과 P2P 협업` 한 줄이고, 시나리오는 이 요구에서 처음 정해졌다.
+
+홈 대화에서 사람이 답한 넷: (1) 공유 워커는 호스트의 git 원격을 clone해 브랜치로 push하고 호스트가 병합한다 (2) 티켓이 상대
+PC에서 명령으로 도는 위험은 **승인 화면에 명시**하고 격리는 구현하지 않는다 (3) 환경변수 값은 손님에게 안 보이고, 공유 워커가
+쓸 때는 **그 세션 환경에만 넣고 끝나면 지운다** (4) §비목표와 랜딩 포지셔닝 2번 문구는 pm이 정한다. 그리고 **둘을 한꺼번에** 한다.
+
+#### 현재 - 2026-12-01 코드 실측
+
+- P584 `tunnel.py`가 `dira tunnel <port>`로 임의의 로컬 HTTP 서버를 `https://dira.proofer.tech/t/<id>/...`로 연다. 브라우저는
+  쿠키 `dira_tunnel`(12시간)로, 쿠키가 없으면 `<issuer>/login` -> dira 앱 `승인` 카드로 들어온다. 승인 카드에는 클라이언트
+  이름만 있고 사람 - 범위가 없다. 승인된 쿠키는 대상 서버 전체에 닿는다.
+- 앱(`apps/teams`, 포트 7331)은 등록된 모든 프로젝트와 설정 - 토큰 - 환경변수 쓰기를 한 서버에서 낸다. 요청한 사람을 구분하지 않는다.
+- P478 `remote.py`는 `/api/runtime/v1/` 계약의 **클라이언트**다(기기 코드 연결 - 등록 - 신호 - `jobs/claim` - 상태 - 진행 기록 -
+  질문 - 답 - 묶음 - 원격 읽기-쓰기). 서버는 갈래가 구현했고 dira 안에는 서버가 없다. 잡은 작업은 P499 원격 슬롯
+  (`remote1`..)이 `tick.sh remote H`로 바로 띄우고, 작업 토큰은 그 세션 환경에만 들어간다(R7).
+- `tickets.py select`(후보 정렬)와 `tickets.py claim`(원자 링크)이 워커 밖에서도 불린다. reap은 fm `owner:`의 워커 이름으로
+  `$LOCAL/run/<이름>-<sha1(<root>/workers/<이름>) 8자>.lock/pid` 생존을 본다(§워커 상태 판정).
+
+#### 결정
+
+1. **호스팅 = 호스트 앱 화면을 터널로 연다.** 손님은 브라우저로 `https://dira.proofer.tech/t/<id>/p/<프로젝트>`를 연다. 손님
+   쪽에 dira 설치가 필요 없다. 손님 앱이 원격 프로젝트를 자기 화면에 그리는 둘째 데이터 층은 만들지 않는다 - 화면이 한 벌이다.
+2. **손님은 사람 단위로 승인하고, 승인마다 프로젝트 하나와 범위 하나가 붙는다.** 범위는 `보기`(읽기만)와 `참여`(티켓 만들기 -
+   고치기 - 답하기 - 참견 - 디스패치)다. 티켓을 만들면 크론이 디스패치하므로 "만들기만"이라는 범위는 성립하지 않는다.
+3. **손님 요청의 판정은 앱이 하고, 손님이 누구인지는 `tunnel.py`가 붙인다.** 터널을 지난 요청에는 `tunnel.py`가 언제나
+   `x-dira-via-tunnel: 1`을 붙이고, 손님이면 `x-dira-guest-*`를 붙인다(밖에서 온 `x-dira-*`는 먼저 지운다). 앱은
+   `x-dira-via-tunnel`이 있는 요청을 **허용 목록에 있을 때만** 통과시킨다. 기본은 거절이다.
+4. **공유 워커 = 호스트 앱이 P478 `/api/runtime/v1/` 계약의 서버가 되고, 워커 주인의 `remote.py`가 그 서버에 붙는다.**
+   P478 클라이언트 - P499 원격 슬롯 - 작업 토큰 R7을 그대로 쓴다. 호스트의 터널(대상 = 앱) 하나가 손님 화면과 런타임 API를
+   같이 낸다.
+5. **연결 방향은 사람이 정한 대로 워커 쪽이 링크와 키를 낸다.** 워커 주인(B)이 `워커 공유하기`로 링크와 키를 받고, 호스트(A)가
+   워커 화면에서 그 둘을 넣는다. A의 앱이 B의 링크로 `connect`를 보내 A의 서버 주소와 런타임 토큰을 넘기고, B가 승인하면 B의
+   `remote.py`가 A에 붙는다. 그래서 P478 기기 코드 절차(`device/*`)는 이 경로에서 안 쓴다.
+6. **위험은 승인 화면 세 곳에 적는다(사람 답 2).** 호스트의 손님 승인 카드(`참여`를 고를 때), 호스트의 원격 워커 등록 창,
+   워커 주인의 연결 승인 카드다. 격리 - 샌드박스는 만들지 않는다.
+7. **환경변수 값은 공유 워커 세션에만 들어간다(사람 답 3).** 손님 화면은 지금처럼 이름만 보인다. `jobs/claim` 응답이 그
+   프로젝트의 환경변수 값을 싣고, B는 작업 토큰 파일과 같은 자리에 두었다가 그 세션 환경에만 넣고 끝나면 지운다.
+8. **코드는 호스트의 git 원격으로 오간다(사람 답 1).** B는 A 프로젝트의 `origin`을 clone하고, 작업마다
+   `shared/<워커 이름>/<해시>` 브랜치에 커밋해 push한다. A는 워커 화면의 `병합` 버튼으로 받는다. B 계정이 A의 원격에 push
+   권한을 가져야 하는 것은 사람이 GitHub 등에서 맞춘다(dira가 권한을 만들지 않는다).
+9. **공유 워커는 `kind: work` 티켓만 받는다.** `request` - `feedback` - `tc`는 A의 로컬 워커가 한다. pm 왕복과 QA 판정이 A의
+   큐 파일을 여러 장 고치는 일이라 B의 사본 큐에서 끝나지 않는다.
+10. **중계 한도를 아낀다.** 손님 화면의 자동 갱신은 15초, 공유 연결의 살아 있음 신호는 60초, 공유 연결에서는 원격 읽기
+    (`GET reads` 긴 대기와 P504 상주)를 끈다. B의 터널은 쓰이지 않은 공유 키가 있을 때만 뜬다.
+
+주도성 5 판단: §비목표의 `인증-멀티유저-팀 협업 기능 없다` 줄을 이 요구로 가른다(사람 답 4가 맡겼다). 서버는 여전히 없다 - 호스팅하는 것은 사람의 PC이고, 중계는 P584 파이프 그대로다. 그래서 §비목표에는 가름 문단 하나를 더하고 원래 줄은 지우지 않는다.
+주도성 5 판단: 랜딩 포지셔닝 2번는 "작업한 내용은 각자의 PC에 남는다" 쪽으로 고친다(홈 대화의 안). Free 열 `동료들과 P2P 협업`의 `준비중` 뱃지는 이 에픽의 QA가 통과한 뒤에 뗀다 - P585-11이 `deps`로 그 순서를 지킨다.
+주도성 5 판단: 사람 이름은 손님이 로그인 화면에서 스스로 적는 값이다(계정이 없어 검증할 수 없다). 그래서 승인 카드에 확인 문자를 같이 보이고, 호스트가 카드에서 이름을 고칠 수 있게 한다.
+주도성 5 판단: 엔진 수정은 `tunnel.py`(게이트 - 대상 `app`)와 `remote.py`(공유 연결 종류) 두 파일이다. `tickets.py` - `tick.sh` - `dispatch.py`는 안 고친다 - 공유 슬롯은 P499 `tick.sh remote`를 그대로 쓰고, 호스트 쪽 claim은 `tickets.py`를 부르기만 한다. P584와 같이 원격 설정이 없는 머신은 지금과 똑같이 돈다.
+주도성 5 판단: 손님 쪽 dira 앱에서 호스팅된 프로젝트를 사이드바에 거는 기능은 이번에 안 한다. 브라우저 주소 하나로 같은 화면이 열리고, 앱 창으로 띄우는 것은 사람이 원하면 다음 요구로 받는다.
+
+#### 값 - 호스팅 (A = 호스트)
+
+| 항목 | 값 |
+|---|---|
+| 터널 대상 `app` | `dira tunnel app` - 대상은 지금 뜬 앱의 포트(기본 7331). 저장 자리 `~/.config/dira/tunnel/app.json`, 상주는 P584 `mcp`와 같은 `keepalive.sh` 규칙(켬 표시는 그 파일의 존재). 공개 주소 `https://dira.proofer.tech/t/<id>` |
+| 게이트 - 통과 | 대상이 `app`일 때 `tunnel.py` 게이트는 (가) `/api/runtime/v1/**` - `/api/share/v1/**`는 게이트 앞이다(토큰 판정은 앱이 한다) (나) 그 밖은 P584 쿠키 게이트. 대상이 `mcp`나 포트면 지금 그대로다 |
+| 게이트 - 헤더 | 대상 `app`으로 보내는 모든 요청에서 들어온 `x-dira-*`를 지운 뒤 `x-dira-via-tunnel: 1`을 붙인다. 쿠키 grant에 `guest`가 있으면 `x-dira-guest-id: <grant_id>` - `x-dira-guest-project: <프로젝트 id>` - `x-dira-guest-scope: view` 또는 `edit` - `x-dira-guest-name: <이름, percent-encoding>`을 붙인다 |
+| 손님 로그인 | 쿠키 없이 `/p/<프로젝트>/...`를 연 브라우저는 `<issuer>/login?next=<경로>`로 간다. 로그인 화면은 P584 화면에 `이름` 입력 한 칸(1 - 40자)을 더하고, 넣은 뒤에 확인 문자를 보인다. 승인 요청 파일 `pending/<id>.json`에 `kind: "guest"` - `guest_name` - `project`(`next`의 `/p/<id>`)를 더한다 |
+| 손님 승인 | 앱 카드는 `손님 접속 요청 - <이름> (<확인 문자>)`, 프로젝트 이름, 범위 고르기 `보기`(기본) - `참여`, 이름 고치기, `승인` - `거절`. `참여`를 고르면 카드에 경고 한 줄을 보인다: ko `이 사람이 만든 티켓은 이 PC의 워커가 확인 없이 명령으로 실행합니다. 믿는 사람만 참여로 승인하세요.` / en `Tickets this person creates run as commands on this computer's workers without confirmation. Only approve people you trust.` 승인하면 `decision: "approve"`와 `guest: {name, project, scope}`를 쓴다 |
+| 손님 grant | `oauth.json`의 `grants[]` 항목에 `guest: {name, project, scope}`가 붙는다. 쿠키 수명은 손님이면 30일(쓸 때마다 다시 30일), 손님이 아니면 P584대로 12시간 |
+| 앱 판정 - 자리 | 새 파일 `apps/teams/lib/guest-scope.ts` 하나가 `(method, pathname, 서버 액션 id, guest)` -> `allow` 또는 `deny`를 낸다. `proxy.ts`가 `x-dira-via-tunnel`이 있는 요청마다 부른다. 거절은 페이지면 `403` 한 장(ko - en `이 화면은 호스트만 볼 수 있습니다`), API면 `403 {"error":"guest_forbidden"}` |
+| 앱 판정 - 규칙 | 허용 목록 방식이고 목록에 없으면 `deny`다. `guest`가 없으면 전부 `deny`(쿠키 게이트를 지난 손님 아닌 터널 요청도 앱은 안 연다). `보기`: 그 프로젝트의 보드 - 티켓 상세 - 에픽 - 페르소나(스쿼드) - 워커 - 프로토콜 - 온톨로지 - 환경변수 이름 목록과, 그 화면들이 부르는 읽기 API - 정적 자산. `참여`: `보기` + 그 프로젝트의 티켓 만들기 - 고치기 - 답하기 - 참견 - 지목 디스패치. 언제나 `deny`: 다른 프로젝트, 설정 전부(토큰 - 인증 - MCP - 호스팅 - Vercel), 환경변수 쓰기, 프로젝트 등록 - 해제 - 이름 바꾸기, 페르소나 - 프로토콜 - 온톨로지 파일 쓰기, 홈 대화, git 조작, 원격 워커 등록 - 병합 |
+| 앱 판정 - 표 | 목록은 `guest-scope.ts` 안의 표 하나다. 구현자는 먼저 `app/api/**`와 `actions.ts`의 모든 진입점을 표에 `view` - `edit` - `deny`로 적고, 표에 없는 진입점이 생기면 실패하는 테스트를 같이 둔다(새 API가 조용히 열리지 않게) |
+| 손님 화면 | `x-dira-guest-*`가 있으면 사이드바에 그 프로젝트 하나만 보이고 프로젝트 전환 - 설정 - 홈 대화 입구가 없다. 머리에 `<호스트 이름>의 프로젝트 - 손님(<보기 또는 참여>)` 띠. 자동 갱신 주기는 15초다(로컬은 그대로). 손님이 만든 티켓의 fm에 `guest: <이름>` 한 줄이 붙는다 |
+| 설정 - 호스팅 절 | 새 절 `호스팅`(en `Hosting`): 스위치 `호스팅 켜기`(켜면 `dira tunnel app`을 띄우고 상주로 넘긴다), 프로젝트마다 손님 링크 `https://dira.proofer.tech/t/<id>/p/<프로젝트>`와 복사 버튼, 손님 목록(이름 - 프로젝트 - 범위 - 마지막 사용 - 범위 바꾸기 - `내보내기`). `내보내기`는 grant를 지운다(P584 `연결 끊기`와 같다). 끄면 터널을 내리고 손님 grant는 남긴다(다시 켜면 그대로 들어온다) |
+| 호스트가 꺼지면 | 앱이나 PC가 꺼지면 공개 주소는 P584대로 `502 tunnel offline`이다. 손님 화면이 이 응답을 받으면 `호스트가 오프라인입니다` 한 장을 보이고 60초마다 다시 묻는다 |
+
+#### 값 - 공유 워커 (B = 워커 주인, A = 호스트)
+
+| 항목 | 값 |
+|---|---|
+| B - 공유하기 | 워커 화면 머리 `워커 공유하기`(en `Share a worker`): 워커 이름(기본 `<컴퓨터 이름>`), 도구(실재하는 엔진 중 고르기, 기본 `claude`), 슬롯 수(기본 1, 1 - 4). 누르면 B의 `dira tunnel app`을 띄우고 링크 `https://dira.proofer.tech/t/<B id>/api/share/v1`과 키 `dsk_` + 32바이트 base64url을 한 번 보인다. 키는 `~/.config/dira/share/keys.json`(0600)에 SHA-256 해시로만 둔다. 한 키는 한 번 쓰이고 24시간 뒤 만료된다 |
+| B - 터널 수명 | B의 터널은 쓰이지 않은 키가 있거나 호스팅이 켜져 있을 때만 상주한다. 둘 다 없으면 상주가 내린다 |
+| A - 등록 | A 워커 화면 `원격 워커 등록`(en `Add a remote worker`): 링크 - 키 입력. 창에 경고 한 줄: ko `이 워커의 주인은 이 프로젝트의 티켓 본문 - 페르소나 - 프로토콜과 환경변수 값을 보게 되고, 결과는 git 브랜치로 돌아옵니다.` / en `The owner of this worker will see this project's tickets, personas, protocols and environment variable values. Results come back as git branches.` 누르면 A의 `dira tunnel app`이 없으면 띄우고, 런타임 토큰 `drt_` + 32바이트 base64url을 만들어 `~/.config/dira/hosting/<프로젝트 id>/workers.json`(0600)에 해시로 두고, B 링크로 `POST connect`를 보낸다 |
+| `POST <B 링크>/connect` | B 앱 라우트 `app/api/share/v1/connect/route.ts`. `Authorization: Bearer dsk_...`(해시 대조 - 상수 시간 - 쓰인 키 - 만료면 `401`). 본문 `{host_name, project_name, server: "https://dira.proofer.tech/t/<A id>", runtime_token, git_url, base_branch}`. 받으면 키를 쓰인 것으로 바꾸고 `~/.config/dira/share/pending/<conn id>.json`(0600)에 두고 `202 {conn_id}` |
+| B - 연결 승인 | 시스템 알림 `워커 공유 요청 - <host_name>`과 워커 화면 맨 위 카드(호스트 이름 - 프로젝트 이름 - git 원격 - 경고 - `승인` - `거절`). 경고: ko `이 호스트의 티켓 - 페르소나 - 프로토콜이 이 PC에서 확인 없이 명령으로 실행됩니다.` / en `This host's tickets, personas and protocols run as commands on this computer without confirmation.` 승인하면 앱이 `python3 remote.py share-accept --pending <파일>`을 부른다 |
+| `GET <B 링크>/connect/<conn id>` | Bearer 키(쓰인 키도 이 조회에는 받는다) -> `{state: "pending" - "approved" - "denied"}`. A의 등록 창은 5초마다 묻고 `approved`면 원격 워커 행을 만든다 |
+| B - `share-accept` | `remote.py share-accept --pending <파일>`: (1) 사본 큐 `~/.config/dira/shared/<conn id>/`(`tickets/` - `personas/` - `protocols/` - `workers/s1.sh`)를 만든다. `s1.sh`는 P499 기준 워커 역할만 하고 크론에 넣지 않는다 (2) `git clone <git_url> repo` (3) `remote.json` `{server, workspace_id: "share-<conn id>", runtime_id, project, slots, kind: "share"}`와 자격 증명 `{runtime_token}`(P478 자리) (4) `POST runtimes`로 등록 (5) sync-all이 이 루트를 돌게 등록한다. 실패하면 사본 큐를 지우고 rc 1 |
+| B - `kind: share` 동작 | P478 - P499와 같고 다른 점은 여섯이다. (1) 살아 있음 신호 60초 (2) 원격 읽기 - 상주 끔 (3) 원격 슬롯 cwd는 `repo`의 git worktree `~/.config/dira/shared/<conn id>/wt/remote<n>`이고, 작업마다 `origin/<base_branch>`에서 `shared/<워커 이름>/<해시>`를 만든다. 그 worktree의 `.dira`는 사본 큐 심링크다 (4) 사본 큐의 `push.sh ship`은 커밋한 뒤 `origin shared/<워커 이름>/<해시>`로 push한다(master로 안 간다) (5) `done`을 올리기 직전에 한 번 더 push한다 (6) 잡기 응답의 `env`를 작업 토큰 파일에 같이 두고 그 세션 환경에만 넣는다. 파일을 지우는 시점은 P495 그대로다 |
+| B - `done` 상태 | `POST jobs/<id>/status`의 `done`에 선택 필드 셋을 싣는다: `body`(사본 티켓에서 서버가 준 본문 뒤에 더해진 Markdown - `## 진행 계획` - `## 결과` 등), `branch`, `handoffs: [{fm, body}]`(세션이 사본 큐에 새로 만든 티켓). 사본 큐의 `remote_job:` 없는 티켓은 B에서 디스패치되지 않는다 |
+| A - 런타임 서버 | 앱 라우트 `app/api/runtime/v1/**`. 모든 요청은 `Authorization: Bearer drt_...`를 `workers.json` 해시와 대조한다. 구현하는 경로: `POST runtimes` - `POST runtimes/<id>/heartbeat` - `DELETE runtimes/<id>` - `POST jobs/claim` - `POST jobs/<id>/status` - `POST jobs/<id>/events` - `POST jobs/<id>/questions` - `GET answers` - `GET personas/bundle` - `GET protocols/bundle`(새, 모양은 personas 묶음과 같고 `<root>/protocols/` 전부) - `GET schema/bundle`(`404`). `GET reads` - `GET writes`는 바로 `{reads: []}` - `{writes: []}`. `device/*` - `PUT objects`는 `404` |
+| A - `jobs/claim` | `max`개까지 `tickets.py select`의 순서로 열린 `kind: work` 티켓을 골라 `tickets.py claim`으로 잡는다(owner `<페르소나> / <원격 워커 이름>-<job id 앞 8자>`). 원격 워커 이름은 `r-<워커 이름 슬러그>`. 응답 `jobs[]`는 P478 모양 + `env: {이름: 값}`(그 프로젝트 환경변수 전부, `dira_env.py`로 읽는다). `job_id`는 A 티켓 해시다 |
+| A - reap 보호 | 원격 워커가 쥔 티켓이 있는 동안 A의 앱은 `$LOCAL/run/<원격 워커 이름>-<sha1("<root>/workers/<원격 워커 이름>") 8자>.lock/pid`에 앱 서버 pid를 둔다. 마지막 신호 뒤 300초가 지나면 락을 지우고 그 티켓을 `unassign`한다 - 이후 B의 상태 보고는 `410`이다. 앱이 꺼지면 pid가 죽어 기존 reap이 회수한다 |
+| A - 상태 반영 | `running` - `awaiting`은 화면 표시만 한다. `questions`는 A 티켓에 `## 질문 n` 절을 그대로 더하고 fm `awaiting:` - `deps:`를 P478 R5 규칙대로 건다. `GET answers`는 그 stem의 `.done.md`가 A 큐에 생긴 것을 돌려준다. `done`은 `body`를 A 티켓 끝에 더하고 `## 결과 (공유 워커)` 아래에 `branch` 한 줄을 붙인 뒤 `.done`으로 바꾸고, `handoffs`는 A 큐에 새 해시로 쓴다(fm 유지, `owner` - `pid` - `session_id`는 뺀다) |
+| A - 진행 기록 | `events`는 `~/.config/dira/hosting/<프로젝트 id>/events/<해시>.jsonl`에 쌓고 원격 워커 행에 마지막 단계와 명령을 보인다 |
+| A - 원격 워커 행 | 워커 화면 목록에 로컬 워커와 같이 보인다: 이름 - `원격` 배지 - 상태(`연결 대기` - `idle` - `running` - `끊김`) - 쥔 티켓 - 마지막 단계. `해제`는 `workers.json`에서 지우고(다음 요청부터 `401`) 쥔 티켓을 `unassign`한다 |
+| A - 병합 | 워커 화면 `병합 대기` 목록: `done`이 올라왔고 아직 병합 안 된 브랜치. `병합`은 A 프로젝트 체크아웃에서 `git fetch origin <branch>` 뒤 `git merge --no-ff`를 P470 A/S 경로로 한다. 충돌이면 `git merge --abort` 후 `충돌` 표시와 `병합 티켓 내기`(developer `kind: work`, 본문에 브랜치) |
+| ko-en | 화면 - 알림 - 로그인 화면 글자 전부를 두 언어로 단다 |
+
+#### 안 하는 것
+
+- 손님 쪽 dira 앱에 원격 프로젝트를 거는 화면, 손님용 MCP 접근(P584 MCP grant는 그대로 주인 전용이다).
+- 격리 실행(컨테이너 - 샌드박스 - 명령 허용 목록). 위험은 승인 화면에 적는다.
+- git 원격의 권한 부여 - 계정 초대. 사람이 원격 서비스에서 한다.
+- 공유 워커가 `request` - `feedback` - `tc` 티켓을 받는 것.
+- 실시간 푸시. 손님 화면도 폴링이다.
+- `tickets.py` - `tick.sh` - `dispatch.py` 수정, 큐 상태 규칙 변경.
+- Upstash 유료 요금제. 한도를 넘으면 P584대로 중계가 `503`이다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P585-1 | 엔진 - `tunnel.py` 대상 `app` - 게이트 통과 두 경로 - `x-dira-*` 헤더 - 손님 로그인(이름) - 손님 grant와 30일 쿠키 + `test_tunnel.py` | developer | - | 발행 |
+| P585-2 | 앱 - `lib/guest-scope.ts` 허용 목록 표(전 진입점) - `proxy.ts` 판정 - `403` 화면 - 표 누락 테스트 | developer | - | 발행 |
+| P585-3 | 앱 - 설정 `호스팅` 절 - 손님 승인 카드(범위 - 이름 - 경고) - 손님 화면(사이드바 - 띠 - 15초 갱신 - 오프라인 장) - 티켓 fm `guest:` + ko-en + 테스트 | developer | - | 발행 |
+| P585-4 | 앱 - 호스트 런타임 서버 `app/api/runtime/v1/**`(claim - 상태 반영 - 질문 - 답 - 묶음 - reap 보호 락 - 300초 회수) + 테스트 | developer | - | 발행 |
+| P585-5 | 앱 - A 워커 화면 `원격 워커 등록`(connect 호출 - 승인 조회) - 원격 워커 행 - 해제 - `병합 대기`와 `병합` + ko-en + 테스트 | developer | - | 발행 |
+| P585-6 | 엔진 - `remote.py share-accept`와 `kind: share` 여섯 가지 - `done` 선택 필드 + `test_remote.py`(가짜 호스트) | developer | - | 발행 |
+| P585-7 | 앱 - B 워커 화면 `워커 공유하기`(키 - 터널 수명) - `app/api/share/v1/connect` 두 경로 - 연결 승인 카드와 알림 - 공유 연결 목록과 끊기 + ko-en + 테스트 | developer | - | 발행 |
+| P585-8 | 매뉴얼과 랜딩 - 새 장 `collaborate.md`, `what-is-dira` 안 하는 것 줄, 방침 중계 조항에 손님 화면 - 공유 작업, 포지셔닝 2번 문구 | writer | - | 발행 |
+| P585-11 | 랜딩 - Free 열 `동료들과 P2P 협업`의 `준비중` 뱃지를 떼고 영어판도 같이 | writer | P585-10 | 발행 |
+| P585-9 | 영어판 - P585-8의 같은 장 - 줄 - 조항 - 문구 | translator | P585-8 | 발행 |
+| P585-10 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다. 컴퓨터 두 대 대신 `TICKET_LOCAL` - `HOME`을 나눈 두 환경으로 판정해도 된다 | qa | P585-1, P585-2, P585-3, P585-4, P585-5, P585-6, P585-7 | 발행 |
+
+개발 일곱 장은 서로 기다리지 않는다 - 파일 경계(`tunnel.py` - `remote.py` - 앱의 서로 다른 라우트와 화면)와 주고받는 값이 위
+표에 정해져 있다. P585-8은 위 표를 글감으로 바로 쓴다. 뱃지는 기능이 검증된 뒤에 떼야 하므로 P585-11이 QA를 기다린다. designer 0장 - 기존 설정 절 - 카드 - 워커 행 모양을 쓴다.
+에픽 `P585`를 연다.
+
+#### 수용조건
+
+- [ ] `python3 test_tunnel.py`와 `python3 test_remote.py`가 통과하고, `git log master --format=%h -E --grep='Ticket: (<P585 개발 해시들>)' -- tickets.py tick.sh dispatch.py`의 출력이 비어 있다.
+- [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다. `guest-scope.ts` 표에 없는 `app/api/**` 진입점을 하나 더하면 테스트가 실패한다.
+- [ ] 호스팅을 켜고 손님 링크를 다른 브라우저 프로필로 열면 이름 입력 - 확인 문자 화면이 뜨고, 호스트 앱에 같은 확인 문자의 카드가 뜬다. `보기`로 승인하면 그 프로젝트의 보드 - 스쿼드 - 프로토콜 - 온톨로지 - 환경변수 이름이 보이고 값은 안 보인다.
+- [ ] `보기` 손님이 티켓 만들기 API를 부르면 `403 guest_forbidden`이다. `참여` 손님은 티켓을 만들 수 있고 그 티켓 fm에 `guest: <이름>`이 있다.
+- [ ] 손님이 다른 프로젝트의 `/p/<id>` - 설정 - 환경변수 쓰기를 열거나 부르면 `403`이다. 손님 요청에 `x-dira-guest-scope: edit`를 직접 달아도 `보기` 손님은 `보기`다.
+- [ ] 호스팅 절에서 `내보내기`를 누르면 그 손님의 다음 요청이 로그인으로 간다. 호스트 앱을 끄면 손님 화면이 `호스트가 오프라인입니다`를 보인다.
+- [ ] B에서 `워커 공유하기`로 받은 링크와 키를 A 워커 화면에 넣으면 B에 경고가 적힌 승인 카드가 뜨고, 승인하면 A 워커 화면에 `원격` 배지의 원격 워커가 `idle`로 보인다. 같은 키를 다시 쓰면 `401`이다.
+- [ ] A에 `kind: work` 티켓을 하나 만들면 원격 워커가 그것을 잡아(A 티켓 fm `owner:`에 `r-`) B에서 세션이 돌고, 끝나면 A 티켓이 `.done`이며 `## 결과 (공유 워커)`에 브랜치가 있고, A의 원격에 `shared/<워커 이름>/<해시>` 브랜치가 있다. `kind: request` 티켓은 원격 워커가 안 잡는다.
+- [ ] A 프로젝트에 환경변수 `X`가 있으면 B 세션 환경에 `X`가 있고, 세션이 끝난 뒤 B의 `~/.config/dira/run/remote-jobs/`와 사본 큐 `tickets/` - 세션 로그에서 `grep -r <X 값>`이 아무것도 못 찾는다.
+- [ ] B 세션이 `## 질문 1`을 쓰면 A 티켓에 같은 절과 `awaiting:`이 생기고, A에서 답하면 B 세션이 다시 돈다.
+- [ ] B의 `remote.py` 프로세스를 멈추고 300초 뒤 A 티켓이 열린 상태로 돌아온다. 그 뒤 B가 상태를 올리면 `410`이다.
+- [ ] `병합 대기`의 `병합`이 브랜치를 A 체크아웃에 병합하고, 충돌이면 체크아웃이 병합 전과 같고 `충돌`이 보인다.
+- [ ] 호스팅 - 공유를 하나도 안 켠 머신에서 `workers/w1.sh dryrun` 출력과 `cron.log`가 이 변경 전과 같다.
+- [ ] 매뉴얼 `collaborate.md`와 영어판이 있고, 랜딩 포지셔닝 2번가 "각자의 PC" 쪽 문구이며, QA 통과 뒤 Free 열 `동료들과 P2P 협업`에 `준비중` 뱃지가 없다.
 
 ### P584. 로컬 MCP를 dira.proofer.tech 중계로 외부에 열고, 클라이언트는 URL 하나와 dira 앱의 승인 한 번으로 OAuth 인증을 끝낸다 (요구 `2105151b`, 왕복 0회)
 
