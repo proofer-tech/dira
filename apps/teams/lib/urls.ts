@@ -1233,6 +1233,7 @@ export function dedupeQueued<T extends { role: string; text: string; queued?: tr
   for (const t of turns) {
     if (t.role === "question") {
       if (t.queued) {
+        if (pending.has(t.text)) continue; // P583: 본문 있는 `enqueue` 뒤의 `queued_command`도 같은 글이다
         pending.add(t.text);
       } else if (pending.delete(t.text)) {
         continue;

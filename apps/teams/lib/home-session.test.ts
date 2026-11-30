@@ -1,3 +1,4 @@
+import { recordToEvents } from "./transcript.ts";
 import { test } from "node:test";
 import assert from "node:assert";
 import { randomUUID } from "node:crypto";
@@ -2857,6 +2858,31 @@ test("toTurns - 다음 턴으로 들어간 참견은 enqueue와 user 레코드�
   assert.deepStrictEqual(merged.map((t) => [t.role, t.text]), [["question", "긴 작업"], ["question", "참견합니다"], ["answer", "답"], ["answer", "참견 답"]]);
   // 한 배치 안에서도 같다
   assert.strictEqual(toTurns([queuedEv("c", "interject", "x"), queuedEv("e", "prompt", "x")]).length, 1);
+});
+
+// P583 - claude 2.1.321 실측 순서: enqueue(본문 없음) -> remove(본문) -> attachment queued_command(prompt 배열)
+const qrec = (op: string, ts: string, content?: string) => ({ type: "queue-operation", operation: op, timestamp: ts, ...(content ? { content } : {}) });
+const qcmd = (prompt: unknown, ts: string) => ({ type: "attachment", uuid: `u${ts}`, timestamp: ts, attachment: { type: "queued_command", prompt } });
+const questionsOf = (recs: unknown[]) =>
+  toTurns(recs.flatMap((r) => recordToEvents(r))).filter((t) => t.role === "question").map((t) => t.text);
+
+test("toTurns - 본문 없는 enqueue 뒤 queued_command 배열이 질문 하나로 선다 (P583)", () => {
+  const recs = [
+    qrec("enqueue", "2026-11-19T04:11:09.582Z"),
+    qrec("remove", "2026-11-19T04:11:11.154Z", "핸들 글"),
+    qcmd([{ type: "text", text: "핸들 글" }], "2026-11-19T04:11:09.580Z"),
+  ];
+  assert.deepStrictEqual(questionsOf(recs), ["핸들 글"]);
+});
+
+test("toTurns - 본문 있는 enqueue 뒤 queued_command는 같은 글이라 하나, task-notification은 0개 (P583)", () => {
+  const body = "참견 글";
+  assert.deepStrictEqual(
+    questionsOf([qrec("enqueue", "2026-11-19T04:11:09.000Z", body), qcmd(body, "2026-11-19T04:11:09.100Z")]),
+    [body],
+  );
+  const envelope = "<task-notification>\n<x>1</x>\n</task-notification>";
+  assert.deepStrictEqual(questionsOf([qcmd(envelope, "2026-11-19T04:11:09.200Z"), qcmd([{ type: "text", text: envelope }], "2026-11-19T04:11:09.300Z")]), []);
 });
 
 test("eatLine - result 줄은 background 활동을 두고 text_delta가 answering으로 덮는다 (§P569 결정 3)", () => {
