@@ -1917,8 +1917,10 @@ class Share(Base, unittest.TestCase):
 
     SESSION = """#!/bin/bash
 # 세션 대역: 환경과 cwd를 적고, 작업 브랜치에 커밋-push하고, handoff 티켓과 결과를 쓰고 .done으로 닫는다
+R=$(cd "$(dirname "$0")/.." && pwd)
+H8=$(python3 -c 'import hashlib,sys;print(hashlib.sha1(sys.argv[1].encode()).hexdigest()[:8])' "$R")
+cd "$TICKET_LOCAL/run/remote-cwd/$H8/$TICKET_NAME" || exit 1  # tick.sh가 하는 cd
 echo "$SECRET_X|$(pwd -P)|$TICKET_NAME" > "$OUT/session.env"
-cd "$(pwd -P)" || exit 1
 echo work > result.txt
 bash .dira/push.sh ship "$2" "공유 작업" >> "$OUT/ship.log" 2>&1
 T=$(dirname "$0")/../tickets
@@ -1927,12 +1929,15 @@ printf '\\n## 결과\\n\\n끝\\n' >> "$T/$2.md"
 mv "$T/$2.md" "$T/$2.done.md"
 """
 
+    def setUp(self):
+        super().setUp()
+        self.bare = os.path.join(self.tmp.name, "origin.git")
+
     def git(self, *a, cwd=None):
         subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True,
                        env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
 
     def setup_origin(self):
-        self.bare = os.path.join(self.tmp.name, "origin.git")
         seed = os.path.join(self.tmp.name, "seed")
         self.git("init", "-q", "--bare", "-b", "master", self.bare)
         self.git("init", "-q", "-b", "master", seed)
