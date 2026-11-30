@@ -9,8 +9,8 @@
 set -u
 
 _common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || {
-  echo "build-lock.sh: git 레포가 아니다" >&2
-  exit 1
+  # ponytail: `vercel deploy`(CLI 업로드)는 .git을 올리지 않는다. 직렬화할 로컬 코어 경합이 없으니 락 없이 통과.
+  exec "$@"
 }
 case "$_common_dir" in
   /*) ;;
