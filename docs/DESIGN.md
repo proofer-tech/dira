@@ -9078,14 +9078,14 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P584-1 | 중계 서버 - `app/api/tunnel/v1/**` - `app/t/[id]/**` - `.well-known` 통과 두 갈래 - `proxy.ts` 통과 - Upstash 저장 - 상한 + 테스트 | developer | - | 발행 예정 |
-| P584-2 | 인프라 - Vercel 프로젝트 `dira`에 Upstash Redis(무료)를 붙이고 프로덕션 env 두 개 확인, P584-1 배포 뒤 공개 경로 `tunnel offline` 확인 | developer | - | 발행 예정 |
-| P584-3 | 엔진 - `tunnel.py` 에이전트(만들기 - 폴 - 전달 - 응답 - 상주 표시 - 명령 넷) + 런처 `dira tunnel` + `test_tunnel.py` | developer | - | 발행 예정 |
-| P584-4 | 엔진 - `tunnel.py` OAuth(메타데이터 - 등록 3종 - 인가 화면 - 승인 파일 - 토큰 - 회전 - 폐기 - 게이트 - 필요할 때 로그인 - 쿠키) + 테스트 | developer | P584-3 | 발행 예정 |
-| P584-5 | 앱 - 설정 `외부 접속` 스위치 - 연결 방법 복사 - 승인 카드와 시스템 알림 - 연결된 앱 - 정적 토큰 - 사전 등록 클라이언트 + `keepalive.sh` 터널 상주 + ko-en + 테스트 | developer | - | 발행 예정 |
-| P584-6 | 매뉴얼 - `docs/mcp.md` `외부에서 쓰기` 절, `privacy.md` 중계 조항 | writer | - | 발행 예정 |
-| P584-7 | 매뉴얼 영어판 - `en/docs/mcp.md`와 영어 방침의 같은 절 | translator | P584-6 | 발행 예정 |
-| P584-8 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P584-1, P584-2, P584-4, P584-5 | 발행 예정 |
+| P584-1 | 중계 서버 - `app/api/tunnel/v1/**` - `app/t/[id]/**` - `.well-known` 통과 두 갈래 - `proxy.ts` 통과 - Upstash 저장 - 상한 + 테스트 | developer | - | 발행 `71e4016b` |
+| P584-2 | 인프라 - Vercel 프로젝트 `dira`에 Upstash Redis(무료)를 붙이고 프로덕션 env 두 개 확인, P584-1 배포 뒤 공개 경로 `tunnel offline` 확인 | developer | - | 발행 `914a20b4` |
+| P584-3 | 엔진 - `tunnel.py` 에이전트(만들기 - 폴 - 전달 - 응답 - 상주 표시 - 명령 넷) + 런처 `dira tunnel` + `test_tunnel.py` | developer | - | 발행 `ae545c80` |
+| P584-4 | 엔진 - `tunnel.py` OAuth(메타데이터 - 등록 3종 - 인가 화면 - 승인 파일 - 토큰 - 회전 - 폐기 - 게이트 - 필요할 때 로그인 - 쿠키) + 테스트 | developer | P584-3 | 발행 `23634900` |
+| P584-5 | 앱 - 설정 `외부 접속` 스위치 - 연결 방법 복사 - 승인 카드와 시스템 알림 - 연결된 앱 - 정적 토큰 - 사전 등록 클라이언트 + `keepalive.sh` 터널 상주 + ko-en + 테스트 | developer | - | 발행 `eff5cd93` |
+| P584-6 | 매뉴얼 - `docs/mcp.md` `외부에서 쓰기` 절, `privacy.md` 중계 조항 | writer | - | 발행 `e59d30c2` |
+| P584-7 | 매뉴얼 영어판 - `en/docs/mcp.md`와 영어 방침의 같은 절 | translator | P584-6 | 발행 `24e6224b` |
+| P584-8 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P584-1, P584-2, P584-4, P584-5 | 발행 `ae780f7e` |
 
 P584-4는 P584-3의 폴 - 전달 골격 위에 게이트를 끼우므로 같은 파일의 하드 선후다. P584-5는 파일 모양이 위 표에 정해져
 있어 기다리지 않는다. writer도 글감이 위 표에 있다. designer 0장 - 기존 설정 절 - 스위치 - 카드 - 알림 모양을 쓴다.
@@ -9093,7 +9093,7 @@ P584-4는 P584-3의 폴 - 전달 골격 위에 게이트를 끼우므로 같은 
 
 #### 수용조건
 
-- [ ] `python3 test_tunnel.py`가 통과하고, `git log master --format=%h -E --grep='Ticket: (<P584 발행 해시들>)' -- tickets.py tick.sh dispatch.py mcp_server.py mcp_tools.py`의 출력에 런처 - 굽기 두 곳 말고는 없다.
+- [ ] `python3 test_tunnel.py`가 통과하고, `git log master --format=%h -E --grep='Ticket: (71e4016b|914a20b4|ae545c80|23634900|eff5cd93|e59d30c2|24e6224b)' -- tickets.py tick.sh dispatch.py mcp_server.py mcp_tools.py`의 출력에 런처 - 굽기 두 곳 말고는 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다. 랜딩-only에서 `/api/tunnel/v1/tunnels` POST는 `200`, `/api/foo`는 그대로 `404`다.
 - [ ] `dira tunnel 8000`(로컬 `python3 -m http.server 8000`)을 띄우면 공개 URL이 찍히고, 그 URL에 토큰 없이 `curl -i`하면 `401`과 `WWW-Authenticate: Bearer resource_metadata=...`가 온다. 에이전트를 끄고 60초 뒤 같은 요청은 `502 tunnel offline`이다.
 - [ ] 같은 터널을 끄고 다시 띄우면 공개 URL이 같다.
