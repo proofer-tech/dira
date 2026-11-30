@@ -20,7 +20,9 @@ export interface Store {
   /** 증가시킨 값. 처음(1)일 때 ttl을 건다. */
   incr(key: string, ttlSec: number): Promise<number>;
   decr(key: string): Promise<void>;
-  push(key: string, value: string, ttlSec: number): Promise<void>;
+  /** 뒤에 넣고 넣은 뒤 길이를 돌려준다. */
+  push(key: string, value: string): Promise<number>;
+  expire(key: string, ttlSec: number): Promise<void>;
   /** 맨 앞 하나. `timeoutSec`이 0이면 기다리지 않는다. 없으면 null. */
   pop(key: string, timeoutSec: number): Promise<string | null>;
 }
@@ -54,10 +56,8 @@ export function upstashStore(env: Record<string, string | undefined> = process.e
       return n;
     },
     decr: async (k) => void (await cmd("DECR", k)),
-    push: async (k, v, ttl) => {
-      await cmd("RPUSH", k, v);
-      await cmd("EXPIRE", k, ttl);
-    },
+    push: async (k, v) => (await cmd("RPUSH", k, v)) as number,
+    expire: async (k, ttl) => void (await cmd("EXPIRE", k, ttl)),
     pop: async (k, timeoutSec) => {
       if (timeoutSec <= 0) return ((await cmd("LPOP", k)) as string | null) ?? null;
       if (!blpopBroken) {
@@ -77,6 +77,11 @@ export function upstashStore(env: Record<string, string | undefined> = process.e
       }
     },
   };
+}
+
+/** 첫 요소(길이 1)일 때만 TTL을 건다 - 이어지는 요청이 앞선 요청의 만료를 늘리지 않는다. */
+async function pushFirstTtl(s: Store, key: string, value: string, ttlSec: number) {
+  if ((await s.push(key, value)) === 1) await s.expire(key, ttlSec);
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -140,7 +145,7 @@ export const deleteTunnel = (req: Request, id: string, store: Store | null) =>
     // 아직 에이전트가 안 집어 간 요청은 502로 풀어 준다. 집어 간 것은 응답이 오거나 60초 뒤 504다.
     for (let v = await s.pop(`q:${id}`, 0); v !== null; v = await s.pop(`q:${id}`, 0)) {
       const { req_id } = JSON.parse(v) as { req_id: string };
-      await s.push(`resp:${req_id}`, JSON.stringify({ status: 502, headers: {}, body_b64: "" }), REQ_TTL);
+      await pushFirstTtl(s, `resp:${req_id}`, JSON.stringify({ status: 502, headers: {}, body_b64: "" }), REQ_TTL);
     }
     return new Response(null, { status: 204 });
   });
@@ -150,6 +155,7 @@ export const pollTunnel = (req: Request, id: string, wait: number, store: Store 
     if (!(await owns(s, id, req))) return fail(401, "unauthorized");
     const w = Math.min(25, Math.max(0, Number.isFinite(wait) ? Math.floor(wait) : 25));
     await s.set(`alive:${id}`, "1", ALIVE_TTL);
+    await s.expire(`tunnel:${id}`, TUNNEL_TTL); // 방침: 마지막 폴 뒤 30일
     const requests: unknown[] = [];
     const first = await s.pop(`q:${id}`, w);
     if (first !== null) {
@@ -180,7 +186,7 @@ export const respondTunnel = (req: Request, id: string, reqId: string, store: St
     if (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 599) return fail(400, "bad_status");
     const b64 = typeof body.body_b64 === "string" ? body.body_b64 : "";
     if (Buffer.byteLength(b64, "base64") > MAX_BODY) return fail(413, "too_large");
-    await s.push(`resp:${reqId}`, JSON.stringify({ status, headers: body.headers ?? {}, body_b64: b64 }), REQ_TTL);
+    await pushFirstTtl(s, `resp:${reqId}`, JSON.stringify({ status, headers: body.headers ?? {}, body_b64: b64 }), REQ_TTL);
     return new Response(null, { status: 204 });
   });
 
@@ -213,7 +219,8 @@ export const publicRequest = (req: Request, id: string, path: string, store: Sto
       const reqId = randomBytes(16).toString("hex");
       await s.set(`req:${reqId}`, id, REQ_TTL);
       const u = new URL(req.url);
-      await s.push(
+      await pushFirstTtl(
+        s,
         `q:${id}`,
         JSON.stringify({ req_id: reqId, method: req.method, path, query: u.search.replace(/^\?/, ""), headers, body_b64: body.toString("base64") }),
         REQ_TTL,

@@ -3,17 +3,18 @@ import assert from "node:assert";
 import { createTunnel, deleteTunnel, pollTunnel, publicRequest, respondTunnel, upstashStore, type Store } from "./tunnel-relay.ts";
 
 /** 가짜 저장소 - TTL은 무시하고 pop은 짧게 폴링한다. */
-function fakeStore(): Store {
+function fakeStore(ttls: Map<string, number> = new Map()): Store {
   const kv = new Map<string, string>();
   const lists = new Map<string, string[]>();
   const n = new Map<string, number>();
   return {
     get: async (k) => kv.get(k) ?? null,
-    set: async (k, v) => void kv.set(k, v),
+    set: async (k, v, t) => void (kv.set(k, v), ttls.set(k, t)),
+    expire: async (k, t) => void ttls.set(k, t),
     del: async (k) => void kv.delete(k),
     incr: async (k) => n.set(k, (n.get(k) ?? 0) + 1).get(k)!,
     decr: async (k) => void n.set(k, (n.get(k) ?? 0) - 1),
-    push: async (k, v) => void lists.set(k, [...(lists.get(k) ?? []), v]),
+    push: async (k, v) => lists.set(k, [...(lists.get(k) ?? []), v]).get(k)!.length,
     pop: async (k, t) => {
       const end = Date.now() + t * 1000;
       for (;;) {
@@ -135,4 +136,22 @@ test("터널 지우기 - 204 뒤 대기 중인 요청은 502, 터널은 사라�
   assert.strictEqual(del.status, 204);
   assert.strictEqual((await pub).status, 502);
   assert.strictEqual((await publicRequest(new Request("https://x.test/t/a"), id, "/", s)).status, 502);
+});
+
+test("TTL - 폴이 tunnel TTL을 30일로 갱신하고 두 번째 요청은 q TTL을 늘리지 않는다", async () => {
+  const ttls = new Map<string, number>();
+  const s = fakeStore(ttls);
+  const { tunnel_id: id, agent_token: tok } = await mk(s);
+  ttls.set(`tunnel:${id}`, 1); // 줄어든 상태를 만든다
+  await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, s);
+  assert.strictEqual(ttls.get(`tunnel:${id}`), 30 * 24 * 3600);
+
+  const pub = () => publicRequest(new Request("https://x.test/t/a/mcp", { method: "POST", body: "x" }), id, "/mcp", s);
+  void pub();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(ttls.get(`q:${id}`), 120);
+  ttls.set(`q:${id}`, 77); // 첫 요청의 남은 시간
+  void pub();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(ttls.get(`q:${id}`), 77);
 });
