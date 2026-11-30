@@ -22,6 +22,7 @@ export const PAGES: Record<string, Class> = {
   "/p/[project]/workers": "view",
   "/p/[project]/protocols": "view",
   "/p/[project]/ontology": "view",
+  "/p/[project]/env": "view",
   "/": "deny",
   "/market": "deny",
   "/docs/[[...slug]]": "deny",

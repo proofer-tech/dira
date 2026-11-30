@@ -59,6 +59,9 @@ test("보기: 읽기만 열리고 다른 프로젝트 - 설정 - 홈 - 쓰기는
   assert.strictEqual(d("GET", "/p/dira/board"), "allow");
   assert.strictEqual(d("GET", "/p/dira/tickets/abcd1234"), "allow");
   assert.strictEqual(d("GET", "/p/dira/workers"), "allow");
+  assert.strictEqual(d("GET", "/p/dira/env"), "allow");
+  assert.strictEqual(d("GET", "/p/other/env"), "deny");
+  assert.strictEqual(d("POST", "/p/dira/env", { actionId: "x" }), "deny");
   assert.strictEqual(d("GET", "/p/other/board"), "deny");
   assert.strictEqual(d("GET", "/p/dira/home"), "deny");
   assert.strictEqual(d("GET", "/"), "deny");
