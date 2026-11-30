@@ -10,6 +10,7 @@ import { CloudOff, Hourglass, TriangleAlert } from "lucide-react";
 import { boardRevision } from "@/lib/board-revision";
 import { EarlyRefreshPolling } from "@/components/early-refresh";
 import { EmptyState } from "@/components/empty-state";
+import { ShareCards, ShareWorkerButton } from "@/components/share-ui";
 import { StatusBadge } from "@/components/status-badge";
 import { CopyCommand } from "@/components/copy-command";
 import { Badge } from "@/components/ui/badge";
@@ -169,6 +170,8 @@ export default async function Workers({ params }: { params: Promise<{ project: s
           중 - 유휴 - 멈춤 - 유실)는 안 붙는다 - 다시 그려지는 계기는 물고 있는 티켓이 갈릴 때다. */}
       <EarlyRefreshPolling project={id} rev={boardRevision(project.root)} />
 
+      <ShareCards />
+
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h1 className="text-lg font-semibold">{t(locale, "shell.nav.workers")}</h1>
@@ -192,6 +195,7 @@ export default async function Workers({ params }: { params: Promise<{ project: s
             워커 0개용/1개 이상용을 따로 두면 첫 워커 생성이 성공한 순간 이 조건부 렌더링 갈래가
             바뀌어 React가 다이얼로그의 result 상태를 그대로 폐기한다. */}
         <div className="flex items-center gap-2 shrink-0">
+          <ShareWorkerButton />
           {rows.length > 0 && (
             <WorkerSettingsDialog
               projectId={id}

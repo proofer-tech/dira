@@ -12,6 +12,7 @@ import {
 } from "@/lib/tunnel";
 import { headers } from "next/headers";
 import { guestFromHeaders } from "@/lib/guest";
+import { adoptTunnel } from "@/lib/share";
 import { MCP_STDIO_CONFIG, readMcpStatus, type McpStatus } from "@/lib/mcp-status";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -741,7 +742,10 @@ export async function readHostingAction() {
 }
 export async function setHostingAction(on: boolean): Promise<boolean> {
   await ownerOnly();
-  if (on) return startTunnel("app");
+  if (on) {
+    adoptTunnel(); // 공유하기가 먼저 띄운 터널이어도 이제 호스팅 것이다
+    return startTunnel("app");
+  }
   stopTunnel(undefined, "app");
   return true;
 }

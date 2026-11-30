@@ -591,6 +591,39 @@ async function pollMcpPending() {
   }
 }
 
+/** P585-7 워커 공유 연결 요청 알림(경고문 포함). `seenMcp`와 같은 씨 뿌리기 규칙이다. 클릭은 그 프로젝트의 워커 화면을 연다(카드가 맨 위에 있다). */
+let seenShare: Set<string> | null = null;
+
+function notifyShare(item: { id: string; project: string; title: string; body: string }) {
+  const n = new Notification({ title: item.title, body: item.body });
+  n.on("click", () => {
+    if (!win || win.isDestroyed()) win = openWindow(readyOrigin!);
+    if (item.project) win.loadURL(`${readyOrigin}/p/${encodeURIComponent(item.project)}/workers`);
+    win.show();
+    win.focus();
+  });
+  n.show();
+}
+
+async function pollSharePending() {
+  try {
+    const res = await fetch(`${readyOrigin}/api/share-pending`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const items: unknown = await res.json();
+    if (!Array.isArray(items)) throw new Error("배열이 아닌 응답");
+    const now = new Map<string, { id: string; project: string; title: string; body: string }>();
+    for (const i of items) {
+      if (i && typeof i.id === "string" && typeof i.title === "string") {
+        now.set(i.id, { id: i.id, project: typeof i.project === "string" ? i.project : "", title: i.title, body: typeof i.body === "string" ? i.body : "" });
+      }
+    }
+    if (seenShare !== null) for (const [k, item] of now) if (!seenShare.has(k)) notifyShare(item);
+    seenShare = new Set(now.keys());
+  } catch (e) {
+    console.error(`[dira] 워커 공유 요청 폴링 실패: ${(e as Error).message}`);
+  }
+}
+
 /** `pollAwaiting`과 같은 신뢰 경계·차집합·씨뿌리기 규칙이다. */
 async function pollGate() {
   try {
@@ -1370,6 +1403,7 @@ async function boot() {
     pollAwaiting();
     pollGate();
     pollMcpPending();
+    pollSharePending();
     pollFollows();
     pollWork();
   }, POLL_MS);

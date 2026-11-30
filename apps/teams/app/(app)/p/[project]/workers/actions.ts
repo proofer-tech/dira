@@ -33,6 +33,11 @@ import {
   type WorkerActionResult,
 } from "@/lib/ops/worker";
 import { getProject, resolveConfig } from "@/lib/projects";
+import {
+  approveConn, createShareKey, ensureShareTunnel, denyConn, disconnectConn, readShare, reconcileTunnel, shareLink, type ShareView,
+} from "@/lib/share";
+import { tunnelDir } from "@/lib/tunnel";
+import { existsSync } from "node:fs";
 import { setOntology } from "@/lib/ops/settings";
 import {
   applyCommonSource,
@@ -356,4 +361,52 @@ export async function mergeTicketAction(projectId: string, branch: string): Prom
     return { ok: true, hash: h };
   }
   return { ok: false };
+}
+
+/** P585-7 워커 공유하기. 화면이 여는 순간 읽는다(터널 수명도 이때 다시 맞춘다 - 키 만료로 내려갈 때가 여기다). */
+export async function readShareAction(): Promise<ShareView> {
+  reconcileTunnel();
+  return readShare();
+}
+
+export type ShareKeyResult = { ok: true; link: string; key: string; expiresAt: string } | { ok: false; error: "invalid" | "tunnel" };
+
+/** 터널(`dira tunnel app`)이 떠서 공개 주소가 생긴 뒤에 키를 만든다 - 주소 없이 키만 쓰이고 버려지지 않게. 최대 15초 기다린다. */
+export async function createShareKeyAction(name: string, tool: string, slots: number): Promise<ShareKeyResult> {
+  if (!createShareKeyProbe(name, tool, slots)) return { ok: false, error: "invalid" };
+  if (!existsSync(path.join(tunnelDir(), "app.json"))) ensureShareTunnel(); // 키가 아직 없어 상주 판정이 거짓이라 직접 띄운다. 키를 만든 뒤에는 reconcileTunnel이 맡는다
+  let link = shareLink();
+  for (let i = 0; !link && i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    link = shareLink();
+  }
+  if (!link) return { ok: false, error: "tunnel" };
+  const made = createShareKey({ name, tool, slots });
+  if (!made) return { ok: false, error: "invalid" };
+  return { ok: true, link, key: made.key, expiresAt: made.rec.expires_at };
+}
+
+/** 검증만 먼저 - 입력이 틀렸는데 터널부터 띄우지 않는다. */
+function createShareKeyProbe(name: string, tool: string, slots: number): boolean {
+  return !!name.trim() && readShare().engines.includes(tool) && Number.isInteger(slots) && slots >= 1 && slots <= 4;
+}
+
+export async function approveShareAction(connId: string): Promise<{ ok: boolean; message?: string }> {
+  const r = await approveConn(connId);
+  reconcileTunnel();
+  revalidatePath("/", "layout");
+  return r;
+}
+
+export async function denyShareAction(connId: string): Promise<boolean> {
+  const ok = denyConn(connId);
+  reconcileTunnel();
+  revalidatePath("/", "layout");
+  return ok;
+}
+
+export async function disconnectShareAction(connId: string): Promise<boolean> {
+  const ok = disconnectConn(connId);
+  revalidatePath("/", "layout");
+  return ok;
 }

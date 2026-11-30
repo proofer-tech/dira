@@ -209,8 +209,8 @@ export function createPrereg(name: string, dir = tunnelDir()): { clientId: strin
   return { clientId, secret };
 }
 
-export function removeTunnelFiles(dir = tunnelDir()) {
-  rmSync(path.join(dir, "mcp.json"), { force: true });
+export function removeTunnelFiles(dir = tunnelDir(), name: "mcp" | "app" = "mcp") {
+  rmSync(path.join(dir, `${name}.json`), { force: true });
 }
 
 /** `tunnel.py` 위치 - `kick.ts`의 `dispatchPy`와 같은 순서(설치본 엔진 -> `bin/engines/`). 없으면 null. */
