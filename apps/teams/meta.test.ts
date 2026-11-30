@@ -3,7 +3,7 @@
  *  값의 정본은 앞 산출물이라 여기 적은 문자열은 그 산출물에서 그대로 읽은 것이다. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   ORIGIN,
   descriptionOf,
@@ -18,9 +18,9 @@ import {
 
 test("사이트맵이 앞 산출물과 같은 URL 집합이다", () => {
   const urls = pageUrls;
-  // 랜딩 1 + `privacy`·`terms` 2 + 매뉴얼 30 = 33. `404`는 안 든다.
-  assert.equal(urls.length, 33);
-  assert.equal(new Set(urls).size, 33, "중복 URL이 있다");
+  // 랜딩 1 + `privacy`·`terms` 2 + 매뉴얼 31 = 34. `404`는 안 든다.
+  assert.equal(urls.length, 34);
+  assert.equal(new Set(urls).size, 34, "중복 URL이 있다");
   for (const u of urls) {
     assert.ok(u.startsWith(`${ORIGIN}/`), `절대 URL이 아니다: ${u}`);
     // `cleanUrls: true`가 내던 모양이다 — `.html`도 `index` 조각도 안 붙는다.
@@ -60,9 +60,9 @@ test("description은 `||`다 — 빈 문자열이면 사이트 기본값이 나�
   assert.equal(og.description, fallback);
 });
 
-test("제목은 첫 h1이다 — 32장 전부 1행이 그 헤딩이다", () => {
+test("제목은 첫 h1이다 — 33장 전부 1행이 그 헤딩이다", () => {
   const files = [...docNames.map((n) => `docs/${n}.md`), ...rootNames.map((n) => `${n}.md`)];
-  assert.equal(files.length, 32);
+  assert.equal(files.length, 33);
   for (const f of files) {
     const src = readFileSync(f, "utf8");
     const first = src.split("\n")[0];
@@ -96,11 +96,13 @@ test("descriptionOf - 첫 문단 평문, 기호 제거, 160자 이하", () => {
   assert.ok(long.endsWith("…"));
 });
 
-test("매뉴얼 30장 x 두 언어 - description이 160자 이하이고 마크다운 기호가 없고, 장마다 다르다", () => {
+test("매뉴얼 31장 x 두 언어 - description이 160자 이하이고 마크다운 기호가 없고, 장마다 다르다", () => {
   for (const base of ["docs", "en/docs"]) {
     const seen = new Set<string>();
     for (const n of docNames) {
-      const d = descriptionOf(readFileSync(`${base}/${n}.md`, "utf8"));
+      // 영어판이 아직 없는 장은 사이트가 한국어 원고를 내므로(`pickManuscript`) 그것을 잰다.
+      const file = existsSync(`${base}/${n}.md`) ? `${base}/${n}.md` : `docs/${n}.md`;
+      const d = descriptionOf(readFileSync(file, "utf8"));
       assert.ok(d.length > 0 && d.length <= 160, `${base}/${n}: ${d.length}자`);
       assert.doesNotMatch(d, /\*\*|\[|\]|`|<|\]\(/, `${base}/${n}: 기호가 남았다: ${d}`);
       seen.add(d);

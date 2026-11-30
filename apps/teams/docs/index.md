@@ -39,6 +39,7 @@
 - [인증](/docs/auth)
 - [엔진 MCP](/docs/mcp)
 - [원격 큐](/docs/remote)
+- [동료와 협업하기](/docs/collaborate)
 
 ## 운영
 
