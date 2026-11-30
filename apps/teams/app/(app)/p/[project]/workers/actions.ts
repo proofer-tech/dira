@@ -7,8 +7,21 @@
  *
  *  검증과 문구는 `lib/`에 있다. 이 파일이 하는 일은 **프로젝트 id → 등록된 root** 해석과
  *  Error를 직렬화 가능한 결과로 바꾸는 것뿐이다(클라이언트로 Error는 못 넘어간다). */
+import { randomUUID } from "node:crypto";
+import { open, readdir } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { revalidatePath } from "next/cache";
-import { runWorker } from "@/lib/engine";
+import { runWorker, unassign } from "@/lib/engine";
+import {
+  mergeBranch,
+  pollRemoteWorker,
+  registerRemoteWorker,
+  releaseRemoteWorker,
+  type MergeResult,
+  type RegisterResult,
+} from "@/lib/remote-workers";
+import { listTickets, stemOf } from "@/lib/queue";
 import { DEFAULT_LOCALE, t, type Locale } from "@/lib/i18n";
 import {
   cronRegisterOp,
@@ -19,7 +32,7 @@ import {
   workerStopOp,
   type WorkerActionResult,
 } from "@/lib/ops/worker";
-import { getProject } from "@/lib/projects";
+import { getProject, resolveConfig } from "@/lib/projects";
 import { setOntology } from "@/lib/ops/settings";
 import {
   applyCommonSource,
@@ -277,4 +290,70 @@ export async function reapWorkerAction(
   } catch (e) {
     return fail(e);
   }
+}
+
+// ---- P585-5 원격 워커(호스트 쪽). 판정은 `lib/remote-workers.ts`가 하고 여기는 프로젝트 id -> 경로 해석과 직렬화만 한다.
+
+/** 이 프로젝트의 git 체크아웃 = 큐 루트의 부모(`listCheckouts`의 repo와 같은 규약). */
+const repoOf = (root: string) => path.dirname(root);
+
+export async function registerRemoteWorkerAction(projectId: string, link: string, key: string): Promise<RegisterResult> {
+  const project = await getProject(projectId);
+  if (!project) return { ok: false, error: "bad_project" };
+  const r = await registerRemoteWorker(projectId, repoOf(project.root), project.name, os.hostname(), link, key);
+  if (r.ok) revalidatePath(`/p/${projectId}/workers`);
+  return r;
+}
+
+/** 5초 폴. 키는 화면이 쥐고 있다가 매번 넘긴다(서버는 해시도 키로 안 둔다). */
+export async function pollRemoteWorkerAction(projectId: string, id: string, key: string) {
+  const r = await pollRemoteWorker(projectId, id, key);
+  if (r === "approved" || r === "denied") revalidatePath(`/p/${projectId}/workers`);
+  return r;
+}
+
+export async function releaseRemoteWorkerAction(projectId: string, id: string): Promise<boolean> {
+  const project = await getProject(projectId);
+  if (!project) return false;
+  const tickets = await listTickets(project.root, await resolveConfig(project));
+  const wip = tickets.filter((t) => t.state === "wip").map((t) => ({ stem: t.stem, hash: t.hash, owner: t.fm.owner ?? "" }));
+  const ok = await releaseRemoteWorker(projectId, id, wip, (stem) => unassign(project.root, stem));
+  revalidatePath(`/p/${projectId}/workers`);
+  return ok;
+}
+
+export async function mergeBranchAction(projectId: string, branch: string): Promise<MergeResult> {
+  const project = await getProject(projectId);
+  if (!project) return { ok: false, error: "git", detail: "project" };
+  const r = await mergeBranch(projectId, repoOf(project.root), branch);
+  revalidatePath(`/p/${projectId}/workers`);
+  return r;
+}
+
+/** `병합 티켓 내기`: developer `kind: work`, 본문에 브랜치. 산출물이라 한국어 고정. 브랜치는 `mergeBranch`와 같이 서버가 거른다. */
+export async function mergeTicketAction(projectId: string, branch: string): Promise<{ ok: boolean; hash?: string }> {
+  const project = await getProject(projectId);
+  if (!project || !/^shared\/(?!\.+\/)[A-Za-z0-9._-]+\/(?!\.+$)[A-Za-z0-9._-]+$/.test(branch)) return { ok: false };
+  const config = await resolveConfig(project);
+  const dir = path.join(project.root, "tickets");
+  const stems = new Set((await readdir(dir)).filter((n) => n.endsWith(".md")).map((n) => stemOf(n, config)));
+  for (let i = 0; i < 10; i++) {
+    const h = randomUUID().slice(0, 8);
+    if (stems.has(h)) continue;
+    const fh = await open(path.join(dir, `${h}.md`), "wx").catch((e) => {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") return null;
+      throw e;
+    });
+    if (!fh) continue;
+    try {
+      await fh.writeFile(
+        `---\nticket: ${h}\ntitle: 공유 워커 브랜치 병합 ${branch}\nkind: work\npersona: developer\n---\n\n## Goal\n\n공유 워커 브랜치 \`${branch}\`를 이 체크아웃의 기본 브랜치에 병합한다. 병합 버튼이 충돌로 멈췄다.\n\n- 브랜치: ${branch}\n- 방법: \`git fetch origin ${branch}\` 뒤 \`git merge --no-ff FETCH_HEAD\`, 충돌을 풀고 커밋한다.\n\n## Done when\n\n- [ ] 브랜치가 기본 브랜치에 병합되었다\n`,
+      );
+    } finally {
+      await fh.close();
+    }
+    revalidatePath(`/p/${projectId}`, "layout");
+    return { ok: true, hash: h };
+  }
+  return { ok: false };
 }

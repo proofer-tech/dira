@@ -94,6 +94,9 @@ const NO_SECRET = "자격 증명 - 비밀값은 사람이 화면에서 넣는다
 const NO_CONSENT = "사용 통계 동의는 사람이 정한다(P559 판단).";
 const NO_SCREEN = "화면 상호작용 - MCP로 열어도 에이전트가 할 수 있는 일이 늘지 않는다(P559 판단).";
 const EXCLUDED: Record<string, string> = {
+  // P585-5 원격 워커(호스트): 남의 PC에 내 큐를 여는 일과 코드 병합은 사람이 화면에서 정한다
+  registerRemoteWorkerAction: NO_SECRET, pollRemoteWorkerAction: NO_SCREEN,
+  releaseRemoteWorkerAction: NO_SAFETY, mergeBranchAction: NO_SAFETY, mergeTicketAction: NO_SAFETY,
   enableEmergencyStopAction: NO_SAFETY,
   disableEmergencyStopAction: NO_SAFETY,
   saveTokenAction: NO_SECRET, readTokenRowsAction: NO_SECRET, setTokenEnabledAction: NO_SECRET,

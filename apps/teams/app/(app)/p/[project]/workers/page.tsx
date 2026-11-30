@@ -25,6 +25,8 @@ import {
   WorkerSettingsDialog,
   type WorkerRow,
 } from "@/components/workers-ui";
+import { AddRemoteWorkerButton, MergeQueue, RemoteWorkerTable } from "@/components/remote-workers-ui";
+import { pendingMerges, remoteRows } from "@/lib/remote-workers";
 import { t } from "@/lib/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -128,6 +130,16 @@ export default async function Workers({ params }: { params: Promise<{ project: s
     workers.map((w) => [w.name, usage.byWorker[w.effName.normalize("NFC")] ?? 0]),
   );
 
+  // P585-5 원격 워커 행과 병합 대기 - 쥔 티켓은 `.wip`의 owner, 병합 대기는 `.done` 본문의 `## 결과 (공유 워커)` 절에서 읽는다.
+  const remote = remoteRows(
+    id,
+    tickets.filter((x) => x.state === "wip").map((x) => ({ stem: x.stem, hash: x.hash, owner: x.fm.owner ?? "" })),
+  );
+  const merges = pendingMerges(
+    id,
+    tickets.filter((x) => x.state === "done").map((x) => ({ hash: x.hash, body: x.body })),
+  );
+
   const rows: WorkerRow[] = workers.map((w) => ({
     ...w,
     // 세션 스트림·참견이 이 값 하나로 갈린다(§4-3). 클라이언트가 `engineName`을 못 부르므로
@@ -196,6 +208,7 @@ export default async function Workers({ params }: { params: Promise<{ project: s
               firstWorkerName={rows[0].name}
             />
           )}
+          <AddRemoteWorkerButton projectId={id} />
           <CreateWorkerButton
             projectId={id}
             firstCmd={firstWorkerCmd(project.root, undefined, locale)}
@@ -414,6 +427,8 @@ export default async function Workers({ params }: { params: Promise<{ project: s
           </TableBody>
         </Table>
       )}
+      <RemoteWorkerTable projectId={id} rows={remote} />
+      {(remote.length > 0 || merges.length > 0) && <MergeQueue projectId={id} items={merges} />}
     </div>
   );
 }
