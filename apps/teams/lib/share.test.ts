@@ -126,3 +126,14 @@ test("ko-en: 공유하기 - 카드 - 알림 글자가 두 언어에 다 있고 �
   assert.strictEqual(ko["share.trigger"], "워커 공유하기");
   assert.strictEqual(en["share.trigger"], "Share a worker");
 });
+
+test("터널을 지난 connect 두 경로는 손님 없이도 앱 판정을 통과하고 다른 메서드는 deny다", async () => {
+  const { decideGuest } = await import("./guest-scope.ts");
+  const p = (method: string, pathname: string) => decideGuest({ method, pathname, actionId: null, queryProject: null, guest: null });
+  assert.strictEqual(p("POST", "/api/share/v1/connect"), "allow");
+  assert.strictEqual(p("GET", "/api/share/v1/connect/abc_1"), "allow");
+  assert.strictEqual(p("GET", "/api/share/v1/connect"), "deny");
+  assert.strictEqual(p("POST", "/api/share/v1/connect/abc"), "deny");
+  assert.strictEqual(p("GET", "/api/share/v1/connect/../x"), "deny");
+  assert.strictEqual(p("GET", "/api/share-pending"), "deny");
+});
