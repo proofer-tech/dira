@@ -80,7 +80,7 @@ type Op =
   | { op: "delete"; name: string; expectedRevision: string };
 
 /** 프로젝트 키 - `apps/desktop/env-store.ts`의 `resolveProject`와 같은 계산이다(패리티 시험이 고정한다). */
-async function projectKey(root: string): Promise<string> {
+export async function projectKey(root: string): Promise<string> {
   const { realpath } = await import("node:fs/promises");
   const { createHash } = await import("node:crypto");
   const real = (await realpath(root)).normalize("NFC");
@@ -243,4 +243,35 @@ export function vercelLineKey(view: VercelView | null, busy: boolean): "unlinked
 export function rowMarkKey(r: EnvItem | VercelOnlyItem): "synced" | "pending" | "conflict" | "reenter" | "vercelOnly" | "skipped" | null {
   if ("kind" in r) return r.kind === "skipped" ? "skipped" : "vercelOnly";
   return r.sync ? r.sync.kind : null;
+}
+
+/** P585-4 공유 워커의 `jobs/claim`이 싣는 값 - 그 프로젝트 환경변수 전부(브리지 `resolve`). 브리지가 없거나 실패하면 `{}`다.
+ *  값은 응답 본문에만 가고 로그에 안 남긴다. */
+export async function resolveAllEnv(
+  root: string,
+  fetchImpl: typeof fetch = fetch,
+  env: Record<string, string | undefined> = process.env,
+): Promise<Record<string, string>> {
+  const l = await callEnvBridge(root, { op: "list" }, fetchImpl, env);
+  const base = env.DIRA_ENV_BRIDGE_URL;
+  const secret = env.DIRA_ENV_BRIDGE_SECRET;
+  if (!l.ok || !base || !secret) return {};
+  const names = (l.data as EnvItem[]).map((i) => i.name);
+  if (!names.length) return {};
+  try {
+    const { createHmac } = await import("node:crypto");
+    const token = createHmac("sha256", secret).update(await projectKey(root)).digest("hex");
+    const res = await fetchImpl(`${base}/env/v1/resolve`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ project: root, names }),
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+    if (!res.ok) return {};
+    const v = ((await res.json()) as { values?: Record<string, unknown> }).values ?? {};
+    return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "string")) as Record<string, string>;
+  } catch {
+    return {};
+  }
 }
