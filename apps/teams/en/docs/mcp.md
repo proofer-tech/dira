@@ -564,6 +564,7 @@ environment part of the client's config.
 The copy in settings already has `<url>` and `<token>` filled in. The server listens on `127.0.0.1`
 only and rejects requests with a missing or wrong token with `401`. Browser requests from other
 sites get `403`.
+To use it from another device or from claude.ai, see [Using it from outside](#using-it-from-outside).
 
 **Paste it once and keep using it.** The token is created once, stored in
 `~/.config/dira/mcp/token`, and reused every time the server starts again. The server tries port
@@ -642,5 +643,127 @@ so copy the HTTP config into your client again.
 stdio doesn't depend on cron: the client starts it only when it needs it. If you'd rather not keep a
 port open, connect with stdio. The `env_*` tools are the exception: like `dira env` in
 [CLI](/docs/ref-cli), they need the app running to read or write values.
+
+## Using it from outside
+
+Turn on `External access` in the `MCP` section of settings and this Mac's MCP server gets one public
+URL. Paste that URL into a claude.ai connector or into Claude Code on another device, press
+`Approve` once in the dira app, and the connection is done. If the `MCP` section has no `External
+access` switch, you are on a version that doesn't have this feature yet.
+
+Requests reach this Mac through `dira.proofer.tech`. A program running on this Mac keeps pulling the
+requests that pile up on the relay server, hands them to the local MCP server, and sends the answers
+back to the relay server. This Mac decides who gets in. The relay server doesn't check tokens; it only
+carries requests and responses. What the relay server sees and for how long is in section 2 of the
+[Privacy Policy](/privacy).
+
+### Turning it on
+
+Turn on the `External access` switch in the `MCP` section. The app creates a tunnel, and the public
+MCP URL and a copy button appear in that spot.
+
+```
+https://dira.proofer.tech/t/<tunnel ID>/mcp
+```
+
+While it is on, cron keeps the tunnel up every minute even with the app closed, the same way it
+does for the HTTP server. If the tunnel dies and comes back, the URL doesn't change, so there is
+no client setting to fix. While the Mac is asleep or off, nothing outside can connect. A client gets
+a `502` response with `tunnel offline` then.
+
+### Putting it in a client
+
+Below the switch there are two ways to connect, and both have a copy button.
+
+- **Claude connector** - on Claude's add-custom-connector screen, enter only the public MCP URL.
+  Don't enter a header or a token.
+- **Claude Code** - run the command below once in a terminal.
+
+  ```bash
+  claude mcp add --transport http dira https://dira.proofer.tech/t/<tunnel ID>/mcp
+  ```
+
+After you add it, the client opens an authorization page in your browser. A client can fetch the tool
+list even before it is connected, but it can call a tool for real only after you approve.
+
+### Checking the code before you approve
+
+The authorization page shows the name of the requesting client and a 4-character confirmation code,
+and the page waits for your approval. At the same time the dira app raises the request in two places.
+
+- A system notification `MCP connection request - <client name> (<confirmation code>)`. Clicking it
+  opens the `MCP` section of settings.
+- A card at the very top of the `MCP` section. It has the client name, the host of the address it
+  will return to, the confirmation code, and `Approve` and `Reject` buttons.
+
+**First check that the confirmation code on the card matches the one on the browser's authorization
+page.** If they match, press `Approve`. The authorization page returns to the client and the
+connection is done. If the codes differ, or you didn't start a connection, press `Reject`. It may be a
+request sent by someone else who knows the public URL. If you press nothing within 5 minutes, the
+request expires and the authorization page shows an expiry notice. Then start the connection again
+from the client.
+
+The client renews the token it got from your approval by itself. Unless you disconnect it, you won't
+need to approve again. But if it goes unused for more than 30 days, the refresh token expires and you
+have to approve again.
+
+### Connecting with a header token
+
+For a client or script that can't open the authorization page, write a static token into the header
+directly. Under the switch, expand `Connect with a header token` and create a static token.
+
+```json
+{"type":"http","url":"https://dira.proofer.tech/t/<tunnel ID>/mcp","headers":{"Authorization":"Bearer <static token>"}}
+```
+
+The token value is shown only once, at the place where you create it. Copy it right away and put it
+into the client's settings. If you lost it or it leaked, create it again in the same place. Once you do,
+the earlier token is rejected from that moment.
+
+For a client that authenticates with a `client_id` and a secret, press `Create a pre-registered
+client` below the connected apps list and enter a name. The `client_id` and secret appear once.
+
+### Disconnecting a connected app
+
+The connected apps list in the `MCP` section shows each client you approved, with its name, the time
+it connected, and the time it was last used. If you no longer use a client or see one you don't
+recognize, press `Disconnect` on its row. That client's next request is rejected with `401`, and to use
+it again you have to get approval from the start.
+
+### Opening another local server - `dira tunnel`
+
+An HTTP server you started on this Mac that isn't MCP can be opened the same way. Pass the port in a
+terminal.
+
+```bash
+dira tunnel 3000
+```
+
+The public URL `https://dira.proofer.tech/t/<tunnel ID>/` is printed, and it stays open until you press
+`Ctrl-C`. Run it again with the same port and the same URL comes out.
+
+There is no way to open it without authentication. Open the URL in a browser and an approval page
+comes first. Match the confirmation code in the dira app and press `Approve`, and the local page
+shows. This approval stays in that browser for 12 hours. A client that isn't a browser attaches
+`Authorization: Bearer <static token>`.
+
+| Command | What it does |
+|---|---|
+| `dira tunnel <port>` | Opens that port as a public URL |
+| `dira tunnel mcp` | Opens the MCP server. This is the command the `External access` switch uses |
+| `dira tunnel status` | Shows the running tunnels as one line of JSON |
+| `dira tunnel down <port or mcp>` | Deletes the tunnel from the relay server. If you open it again, a new URL comes out |
+
+### What doesn't work
+
+The relay does one thing only: take one request and return one response.
+
+- **No streaming.** SSE, WebSocket, and TCP connections can't pass through. A response is collected to
+  the end and sent in one piece.
+- **Bodies are up to 4 MB.** Over that, request or response, it is `413`.
+- **A response has to arrive within 60 seconds.** The relay server waits up to 60 seconds and returns
+  `504` after that. If this Mac's local server doesn't answer for 30 seconds, that is also `504`. For a
+  tool that takes long, only start the job and ask for the result separately later.
+- **Requests piling onto one tunnel have a ceiling.** Over 32 at once or 600 per minute is `429`.
 
 Next is [Remote queue](/docs/remote).

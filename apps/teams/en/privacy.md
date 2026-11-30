@@ -18,6 +18,9 @@ it.
 The website carries one support chat widget. Questions that arrive through it get an answer,
 and when the same person asks again, the earlier conversation is there to read.
 
+For anyone who turns on the app's `External access` or `dira tunnel`, the website relays the tunnel. Its
+purpose is to pass requests that arrive from outside to that person's Mac and send the responses back.
+
 ## 2. What is processed
 
 The app has no login and no account. It does not identify a person - it counts one install,
@@ -79,6 +82,28 @@ itself, any name or email address you leave so a reply can reach you, and the ad
 page you asked from. The question is free text, so the Company does not decide in advance what
 goes into it. Leave out whatever you would rather not write, and ask anyway.
 
+The tunnel relay carries the requests and responses of the person who turned it on. If you haven't
+turned on the app's `External access` or `dira tunnel`, this paragraph doesn't apply.
+
+| Item | What | How long |
+|---|---|---|
+| Requests and responses | The method, path, query, headers, and body of a request that came in at the public address (`dira.proofer.tech/t/<tunnel ID>/...`), and the status code, headers, and body of the response the Mac returned | Until delivery finishes. A response for at most 120 seconds |
+| Connecting IP address | The IP address of whoever sent a request to the public address. It travels to the Mac in the request header `x-dira-forwarded-for` | Same as the request |
+| Tunnel-creating IP address | A value that counts how many tunnels one IP address creates in an hour. It is used only to reject requests beyond 5 per hour | 1 hour |
+| Tunnel information | The tunnel ID, the SHA-256 of the Mac's agent token (the original is not kept), and the creation time | 30 days after the Mac last connected |
+
+Requests and responses stay in memory and in storage (Upstash Redis) and are deleted once delivery
+finishes. At the latest, storage deletes them by itself after 120 seconds. The Company doesn't read this
+body or keep it separately. But because the encrypted connection (TLS) ends at Vercel, the relay server
+handles the body as plain text for that short time. The body can carry MCP tool calls and their results,
+that is, ticket bodies, project names, file paths, and agent output as they are. With the general-purpose
+tunnel (`dira tunnel <port>`), whatever that local server sends and receives is carried.
+
+The relay server doesn't check tokens. All it checks is whether the caller is the tunnel's owner, and the
+limits on size, time, and frequency. Who gets in is decided by the Mac of the person who turned it on.
+Connection approvals, issued tokens, and static tokens live only inside `~/.config/dira/tunnel/` on that
+Mac and never leave for the Company's servers.
+
 ## 3. What is never processed
 
 None of the following goes into any parameter of any event.
@@ -94,7 +119,9 @@ is not in the table fails to compile. The code has no way to slip a new value ou
 Everything up to here is about the events the app sends. Error reports carry raw logs as they
 are, so this list does not apply to them. What can be in them is in section 2. The website's support widget leaves
 the visitor's browser directly without passing through the app, so it stays outside this
-table. What rides on the widget is in section 2.
+table. What rides on the widget is in section 2. The tunnel relay also carries requests and responses
+as they are, so this list does not apply to it either. What passes through is in the tunnel relay table in
+section 2.
 
 ## 4. Cookies
 
@@ -127,6 +154,10 @@ How long GA4 keeps something depends on what it is (checked in the GA4 console o
 The Company stores error reports privately on Vercel, keeps each for 90 days from the day it
 arrives, and then destroys it.
 
+Requests and responses the tunnel relay carries are deleted once delivery finishes, and storage deletes
+them by itself after 120 seconds at the latest. Tunnel information is deleted 30 days after the Mac
+last connected. When you delete a tunnel with `dira tunnel down`, it is deleted at once.
+
 The file left behind locally, `~/.config/dira/analytics.json`, is on your own Mac and not on
 the Company's side. Delete the file and it is gone that moment; the next run issues a new
 install identifier. Error reports already sent are not removed by deleting the file; they stay
@@ -137,7 +168,8 @@ until their 90 days are up and are then destroyed.
 | Processor | Work | Country |
 |---|---|---|
 | Google LLC | Collecting and analyzing GA4 events | United States |
-| Vercel Inc. | Website hosting and visit totals; receiving and storing error reports; running the support widget | United States |
+| Vercel Inc. | Website hosting and visit totals; receiving and storing error reports; running the support widget; running the tunnel relay | United States |
+| Upstash, Inc. | Temporary storage of tunnel relay requests and responses (up to 120 seconds) and storage of tunnel information | United States |
 | Supabase, Inc. | Storing support widget conversations and contact details | United States |
 | Plus Five Five, Inc. (Resend) | Sending support widget verification codes and reply notification emails | United States |
 
@@ -147,7 +179,7 @@ conversations are stored in Supabase's Seoul region. Both companies are operated
 entities, so the table lists the United States regardless of where the data is stored. Resend
 sends email from the United States.
 
-Beyond these four, the Company gives personal information to no third party.
+Beyond these five, the Company gives personal information to no third party.
 
 ## 7. Your rights
 
@@ -179,7 +211,10 @@ Beyond these four, the Company gives personal information to no third party.
 
 ## 10. Effective date
 
-This policy takes effect on 2026-11-29. This revision replaces the website's support widget
-with quiry, which the Company runs itself. Changed are the support widget entry in section 2,
-cookies and storage in section 4, and the processor table in section 6. The version before it
-took effect on 2026-10-21 and added error reports from the app.
+This policy takes effect on 2026-12-01. This revision adds the tunnel relay. Changed are the purposes
+in section 1, the tunnel relay table in section 2, section 3, the retention in section 5, and the
+processor table in section 6.
+
+The version before it took effect on 2026-11-29 and replaced the website's support widget with quiry,
+which the Company runs itself. The one before that took effect on 2026-10-21 and added error reports
+from the app.
