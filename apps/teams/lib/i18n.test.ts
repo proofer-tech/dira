@@ -408,7 +408,7 @@ test("공개 사이트 조합 문구 — 영어도 한 문장이 된다", () => 
   // 큐 한 디렉터리 — 자리표시자가 코드 조각 안으로 들어간다.
   assert.strictEqual(
     `${t("en", "landing.noAccount.item2Prefix")} <${t("en", "landing.noAccount.projectPlaceholder")}>/.dira ${t("en", "landing.noAccount.item2Suffix")}`,
-    "The queue is the single directory <project>/.dira and what it holds is markdown files. There is nowhere to set permissions, so being able to open that folder is the permission",
+    "The queue is the single directory <project>/.dira and what it holds is markdown files. There are no accounts or workspaces, so being able to open that folder is the permission, and when you bring a colleague in as a guest, your computer approves them one person at a time",
   );
 
   // 배너는 `wrap`이 아니라 `.replace()`다(앞뒤에 공백이 붙으면 안 되는 자리).

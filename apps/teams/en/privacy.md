@@ -18,8 +18,11 @@ it.
 The website carries one support chat widget. Questions that arrive through it get an answer,
 and when the same person asks again, the earlier conversation is there to read.
 
-For anyone who turns on the app's `External access` or `dira tunnel`, the website relays the tunnel. Its
-purpose is to pass requests that arrive from outside to that person's Mac and send the responses back.
+For anyone who turns on the app's `External access`, `Hosting`, `Share a worker`, or `dira tunnel`, the
+website relays the tunnel. Its purpose is to pass requests that arrive from outside to that person's Mac
+and send the responses back. With hosting, the browser of a guest that person approved, and with worker
+sharing, the app of the colleague who added that worker and the shared worker, reach each other through
+this relay.
 
 ## 2. What is processed
 
@@ -83,7 +86,8 @@ page you asked from. The question is free text, so the Company does not decide i
 goes into it. Leave out whatever you would rather not write, and ask anyway.
 
 The tunnel relay carries the requests and responses of the person who turned it on. If you haven't
-turned on the app's `External access` or `dira tunnel`, this paragraph doesn't apply.
+turned on the app's `External access`, `Hosting`, `Share a worker`, or `dira tunnel`, and haven't added
+anyone else's shared worker, this paragraph doesn't apply.
 
 | Item | What | How long |
 |---|---|---|
@@ -99,10 +103,25 @@ handles the body as plain text for that short time. The body can carry MCP tool 
 that is, ticket bodies, project names, file paths, and agent output as they are. With the general-purpose
 tunnel (`dira tunnel <port>`), whatever that local server sends and receives is carried.
 
+When you work with colleagues, the following is carried the same way. How long it stays is the same as
+the requests and responses in the table above.
+
+| Case | What is carried |
+|---|---|
+| Guest screen (hosting) | The name the guest typed on the login screen, and the screen content of the one project the host approved. That is the board, ticket titles and bodies, epics, personas, worker status, protocols, ontology, and environment variable names. For a `Participate` guest, the ticket bodies, answers, and barge-ins the guest wrote are carried too. Environment variable values are not carried to the guest screen |
+| Shared work (shared worker) | At connection time, the host name, the project name, the git remote address, and the token the shared worker will use. After that, the ticket bodies, personas, protocols, all of that project's environment variable values, progress records, questions and answers, and the bodies of work results that the shared worker picks up |
+
+Code a shared worker makes does not pass through this relay. It goes straight to and from the host's git
+remote (GitHub or similar), and that remote is a service the host and the shared worker's owner each
+chose.
+
 The relay server doesn't check tokens. All it checks is whether the caller is the tunnel's owner, and the
 limits on size, time, and frequency. Who gets in is decided by the Mac of the person who turned it on.
-Connection approvals, issued tokens, and static tokens live only inside `~/.config/dira/tunnel/` on that
-Mac and never leave for the Company's servers.
+Connection approvals, issued tokens, static tokens, and guest
+approval records live only inside `~/.config/dira/tunnel/` on that Mac and never leave for the Company's
+servers. The worker-sharing key and the token for the shared worker are also kept on each person's own Mac
+(`~/.config/dira/share/`, `~/.config/dira/hosting/`) only as hashes, and are not kept on the Company's
+servers.
 
 ## 3. What is never processed
 
@@ -128,6 +147,12 @@ section 2.
 The app plants no cookies. It does not use `gtag.js`; the server sends events straight to
 Google Analytics 4 over the Measurement Protocol. Vercel Analytics, which the website uses,
 is cookieless as well.
+
+On the tunnel's public address (`dira.proofer.tech/t/<tunnel ID>/...`), the Mac of the person who turned
+on the tunnel plants a cookie, `dira_tunnel`. It is a value that checks the browser is one that Mac
+approved, and the Company does not use it. For a hosting guest it lasts 30 days and is extended to a new
+30 days each time they come in; for any other connection it lasts 12 hours. When the host removes a guest,
+this cookie can no longer get in.
 
 The support widget plants no cookies either. It keeps values in browser storage
 (localStorage) instead.
@@ -211,9 +236,10 @@ Beyond these five, the Company gives personal information to no third party.
 
 ## 10. Effective date
 
-This policy takes effect on 2026-12-01. This revision adds the tunnel relay. Changed are the purposes
-in section 1, the tunnel relay table in section 2, section 3, the retention in section 5, and the
-processor table in section 6.
+This policy takes effect on 2026-12-01. This revision adds the tunnel relay, and the guest screen and
+shared work that pass through that relay. Changed are the purposes in section 1, the tunnel relay table and
+the colleague collaboration table in section 2, section 3, the tunnel cookie in section 4, the retention in
+section 5, and the processor table in section 6.
 
 The version before it took effect on 2026-11-29 and replaced the website's support widget with quiry,
 which the Company runs itself. The one before that took effect on 2026-10-21 and added error reports

@@ -39,6 +39,7 @@ New here? Read the four below in order. By the time you finish them, dira is alr
 - [Authentication](/docs/auth)
 - [Engine MCP](/docs/mcp)
 - [Remote queue](/docs/remote)
+- [Working with colleagues](/docs/collaborate)
 
 ## Operating
 
