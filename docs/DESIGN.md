@@ -9035,7 +9035,7 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P588-1 | 앱 - `SettingsDialog` 첫 선택을 `project` 우선으로(결정 1-3) + 테스트 | developer | - | 발행 |
+| P588-1 | 앱 - `SettingsDialog` 첫 선택을 `project` 우선으로(결정 1-3) + 테스트 | developer | - | 발행 `f1863259` |
 
 **한 장이다.** designer 0장, writer 0장. 에픽을 안 연다.
 
