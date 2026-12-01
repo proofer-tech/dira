@@ -585,17 +585,12 @@ function ProjectHostingField({ projectId, open }: { projectId: string; open: boo
         <>
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-medium">{t("settings.hosting.openProject")}</p>
-            <Button
-              type="button"
-              role="switch"
-              aria-checked={view.open}
-              size="sm"
-              variant={view.open ? "default" : "outline"}
+            <ToggleSwitch
+              checked={view.open}
+              label={t("settings.hosting.openProject")}
               data-setting="project.hosting.switch"
               onClick={() => void toggle()}
-            >
-              {view.open ? t("settings.mcp.on") : t("settings.mcp.off")}
-            </Button>
+            />
           </div>
           {failed && <p className="text-xs text-destructive">{t("settings.hosting.failed")}</p>}
           {view.open && !view.link && <p className="text-xs">{t("settings.hosting.starting")}</p>}
@@ -700,17 +695,12 @@ function McpSection({ className }: { className?: string }) {
         <div className="space-y-2 border-t pt-3" data-setting="mcp.remote">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-medium">{t("settings.mcp.remote.label")}</p>
-            <Button
-              type="button"
-              role="switch"
-              aria-checked={remote.on}
-              size="sm"
-              variant={remote.on ? "default" : "outline"}
+            <ToggleSwitch
+              checked={remote.on}
+              label={t("settings.mcp.remote.label")}
               data-setting="mcp.remote.switch"
               onClick={() => void toggle()}
-            >
-              {remote.on ? t("settings.mcp.on") : t("settings.mcp.off")}
-            </Button>
+            />
           </div>
           <p className="text-xs text-muted-foreground">{t("settings.mcp.remote.hint")}</p>
           {failed && <p className="text-xs text-destructive">{t("settings.mcp.remote.failed")}</p>}
@@ -2194,6 +2184,44 @@ function IntegrationBranchField({ projectId, open }: { projectId: string; open: 
   );
 }
 
+/** 트랙-손잡이 스위치. `components/ui`에 Switch가 없어 role="switch" 버튼이다. */
+function ToggleSwitch({
+  checked,
+  label,
+  disabled,
+  onClick,
+  ...rest
+}: {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+  "data-setting"?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      {...rest}
+      className={cn(
+        "relative h-5 w-9 shrink-0 rounded-full border transition-colors disabled:opacity-50",
+        checked ? "bg-primary border-primary" : "bg-muted",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute top-0.5 left-0.5 size-3.5 rounded-full bg-background transition-transform",
+          checked && "translate-x-4",
+        )}
+      />
+    </button>
+  );
+}
+
 /** 슬림 체크아웃 스위치와 상태 줄(§P519 결정 9). `components/ui`에 Switch가 없어 role="switch" 버튼이다. */
 function SlimCheckoutField({ projectId, open }: { projectId: string; open: boolean }) {
   const t = useT();
@@ -2215,24 +2243,12 @@ function SlimCheckoutField({ projectId, open }: { projectId: string; open: boole
   return (
     <div data-setting="project.slimCheckout" className="space-y-1 border-t pt-4">
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={v.enabled}
+        <ToggleSwitch
+          checked={v.enabled}
+          label={t("project.slim.label")}
           disabled={pending || !v.eligible}
           onClick={toggle}
-          className={cn(
-            "relative h-5 w-9 shrink-0 rounded-full border transition-colors disabled:opacity-50",
-            v.enabled ? "bg-primary border-primary" : "bg-muted",
-          )}
-        >
-          <span
-            className={cn(
-              "absolute top-0.5 left-0.5 size-3.5 rounded-full bg-background transition-transform",
-              v.enabled && "translate-x-4",
-            )}
-          />
-        </button>
+        />
         <span className="text-sm">{t("project.slim.label")}</span>
       </div>
       <p className="text-xs text-muted-foreground">{t("project.slim.desc")}</p>
