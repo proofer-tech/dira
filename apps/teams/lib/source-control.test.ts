@@ -566,7 +566,7 @@ test("동기화 — upstream 부재와 push 대상 불일치는 사유를 내고
   G(a, "checkout", "-q", "-b", "solo");
   commitFile(a, "s");
   const r1 = await pushCheckout({ ...rootOf(a), branch: "solo" });
-  assert.match(r1.error ?? "", /NO_UPSTREAM/);
+  assert.match(r1.error ?? "", /연결된 원격 브랜치가 없어/);
   G(a, "checkout", "-q", "main");
   commitFile(a, "m");
   G(a, "config", "remote.origin.push", "refs/heads/main:refs/heads/other");

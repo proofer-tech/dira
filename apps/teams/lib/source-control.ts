@@ -348,7 +348,7 @@ async function target(cwd: string): Promise<Target> {
   const branch = head as string;
   const remote = await tryOut(cwd, ["config", `branch.${branch}.remote`]);
   const ref = await tryOut(cwd, ["config", `branch.${branch}.merge`]);
-  if (!remote || !ref) fail("NO_UPSTREAM");
+  if (!remote || !ref) fail("이 브랜치에는 연결된 원격 브랜치가 없어 가져오거나 보낼 수 없습니다. 원격을 추가하고 upstream을 설정하세요.");
   return { branch, remote: remote as string, ref: ref as string, upstream: `${remote}/${(ref as string).replace(/^refs\/heads\//, "")}` };
 }
 
@@ -356,7 +356,7 @@ async function target(cwd: string): Promise<Target> {
 async function integrate(cwd: string, t: Target): Promise<void> {
   if (t.remote !== ".") await git(cwd, ["fetch", t.remote]);
   const tip = await tryOut(cwd, ["rev-parse", "--verify", "-q", t.remote === "." ? t.ref : `refs/remotes/${t.upstream}`]);
-  if (!tip) fail("NO_UPSTREAM: " + t.upstream);
+  if (!tip) fail(`원격 브랜치 ${t.upstream}을(를) 찾을 수 없어 가져오거나 보낼 수 없습니다.`);
   const [ahead, behind] = (await out(cwd, ["rev-list", "--left-right", "--count", `HEAD...${tip}`])).split(/\s+/).map(Number);
   if (behind === 0) return; // 같음, 로컬만 앞섬
   if ((await out(cwd, ["status", "--porcelain", "--untracked-files=all"])) !== "") fail("DIRTY_CHECKOUT");
