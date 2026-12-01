@@ -59,6 +59,15 @@ open, it shows `No project is open`.
 Use this list when you want to check what is open to the outside. You do not open or close projects
 here; you do that on each project node.
 
+Even without opening Settings, you can tell whether a project is open from the status bar at the bottom
+of the project screen. If `Open this project` is on for that project, a globe icon and `Sharing` appear
+at the left end of the status bar. If the connection is not ready yet, it shows `Sharing - connecting`,
+and during that time a guest who opens the link cannot get in. Hover over the indicator and the first
+line of the tooltip shows `n approved guests` and the second line shows the guest link. While
+connecting, the second line reads `Opening the connection. The address will appear shortly` instead of
+the link. You cannot click this indicator, so to close the project, go to its node in Settings. The
+guest's own status bar does not show this indicator.
+
 ### Approving a guest
 
 The first time a guest opens the link, a login screen appears. When the guest types a name of 1 to 40
