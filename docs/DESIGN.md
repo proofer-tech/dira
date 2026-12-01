@@ -9000,6 +9000,79 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P590. 프로젝트가 손님에게 열려 있으면 프로젝트 화면의 status bar에 `공유중`이 보인다 (요구 `e09f10f3`, 왕복 0회)
+
+사람 요구(2026-12-01): *"프로젝트 공유중이면 statusbar에 공유중이라는 사실을 알 수 있게 표시해주세요"*
+
+#### 현재 - 2026-12-01 코드 실측
+
+- 프로젝트가 바깥에 열려 있는지는 설정에서만 보인다. 프로젝트 노드 `호스팅` 절의 `이 프로젝트 열기` 스위치와 공통 노드
+  `호스팅`의 열린 프로젝트 목록이다(P586). 열림의 정본은 `~/.config/dira/hosting/<id>/open.json`이고,
+  `lib/hosting.ts`의 `isProjectOpen(id)`가 읽는다.
+- 터널이 실제로 떠 있는지는 `lib/tunnel.ts`의 `readHosting()` -> `{on, publicUrl}`이 알려 준다. 승인된 손님은
+  `listGrants()`에서 `guest.project === id`인 grant다. 손님이 지금 화면을 보고 있는지는 앱이 모른다(접속 세션을
+  세는 곳이 없고, grant의 `last_used_at`만 있다).
+- status bar는 `app/(app)/p/[project]/layout.tsx`의 `<footer>`다. 왼쪽부터 엔진 칸(`EngineCells`)이 서고, `ml-auto`
+  idle 풀이 오른쪽 끝이다. 워커가 0개면 `<footer>` 자체가 없다. 툴팁은 모두 네이티브 `title`이다(§26).
+- 손님도 같은 layout을 지나간다(`guestFromHeaders`). 손님 화면에는 이미 `GuestWatch`가 있다.
+
+#### 결정
+
+1. **`공유중`은 `isProjectOpen(id)`가 참인 상태다.** 호스트가 이 프로젝트의 `이 프로젝트 열기`를 켜 둔 동안이다.
+   터널이 떠 있는지와 손님이 접속해 있는지는 정의에 넣지 않고, 아래 2-3처럼 같은 표시 안에서 보조 정보로 보인다.
+2. **터널이 아직 안 떴으면 문구가 다르다.** `readHosting().on`이 거짓이면 `공유중 - 연결 중`(en `Sharing - connecting`)이다.
+   참이면 `공유중`(en `Sharing`)이다. 손님은 터널이 떠야 들어올 수 있으므로, 이 둘을 같은 문구로 보이면 사실과 다르다.
+3. **툴팁은 두 줄이다.** 1줄 `승인된 손님 n명`(en `n approved guests`, n은 이 프로젝트 grant 수), 2줄은 터널이 떠 있으면
+   손님 링크 `<publicUrl>/p/<id>`, 안 떴으면 기존 `settings.hosting.starting` 문구다.
+4. **자리는 footer의 첫 자식이다.** 엔진 칸보다 왼쪽에 `shrink-0`으로 둔다. 바가 좁아질 때 잘리는 순서(§38 - idle 풀이
+   먼저, 그다음 넘친 칸)에서 가장 늦게 잘린다. 모양은 lucide `Globe` 아이콘(`size-3`, `aria-hidden`) + 글자,
+   `text-xs`이며 색은 `text-foreground`다(이웃의 `text-muted-foreground`보다 진하게). 새 색 토큰은 없다.
+5. **누를 수 없다.** 이 바는 말하기만 한다(§26). 감싼 `<span>`에 `title`(결정 3)을 달고, 낭독은 보이는 글자로 충분해
+   `aria-label`을 따로 달지 않는다.
+6. **워커가 0개여도 공유중이면 footer가 뜬다.** 조건을 `current.groups.length > 0 || sharing`으로 바꾼다. 워커가 0개면
+   엔진 칸과 idle 풀 없이 `공유중` 하나만 있는 바가 된다.
+7. **손님 화면에는 안 그린다.** 손님(`guest`가 있음)이면 `sharing`을 계산하지 않는다. 손님에게는 링크와 grant 수가
+   새면 안 되고, 손님은 이미 공유된 화면에 있다는 것을 안다.
+8. **갱신은 기존 폴링이다.** 설정에서 열고 닫으면 다음 layout 갱신에서 나타나고 사라진다. 새 폴링 - 이벤트를 만들지 않는다.
+
+주도성 5 판단: 요구는 "공유중"의 뜻을 정하지 않았다. 사람이 끄고 켜는 것은 `이 프로젝트 열기` 스위치 하나이고 이 표시는 그 스위치가 켜져 있다는 경고 역할이므로, 정의를 스위치 상태로 잡았다. 터널 상태로 정의하면 터널이 잠깐 내려간 동안 표시가 사라져 "닫혔다"고 오해하게 된다.
+주도성 5 판단: "손님이 지금 접속해 있다"는 앱이 셀 방법이 없어서 정의에 넣지 않았다. 대신 툴팁에 승인된 손님 수를 적는다. 접속 중 손님 수가 필요하면 다음 요구로 받는다.
+주도성 5 판단: 클릭해서 설정의 `호스팅` 절로 가는 동작은 만들지 않았다. 요구는 "알 수 있게 표시"까지이고, 바에 누를 것을 더하면 §26의 결정이 바뀐다.
+
+#### 값
+
+| 항목 | 값 |
+|---|---|
+| 계산 | layout 서버 렌더에서 손님이 아니고 `isProjectOpen(id)`가 참일 때만 `h = readHosting()`을 읽어 `sharing = {tunnelUp: h.on, link, guests}`를 만든다. `link`는 `h.on`이고 `h.publicUrl`이 있을 때 `<publicUrl>/p/<id>`, 아니면 `null`이다. `guests`는 `listGrants()` 중 `guest.project === id`인 수다. 손님이거나 닫혀 있으면 `sharing = null`이다. 파일 읽기뿐이라 `Suspense` 밖이다 |
+| 새 i18n 키 | `statusbar.sharing` 공유중 / Sharing - `statusbar.sharing.connecting` 공유중 - 연결 중 / Sharing - connecting - `statusbar.sharing.guests` 승인된 손님 {n}명 / {n} approved guests |
+| 재사용 키 | `settings.hosting.starting`(툴팁 2줄, 터널이 안 떴을 때) |
+| 표식 | `data-statusbar="sharing"` |
+
+#### 안 하는 것
+
+- 접속 중 손님 수를 세는 것, 손님 접속 이벤트.
+- 홈 화면과 프로젝트 목록에 공유 표시를 다는 것.
+- 표시를 눌러 설정으로 가는 동작.
+- 엔진(`tunnel.py`) 수정.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P590-1 | 앱 - status bar `공유중` 표시(결정 1-8) + ko-en 키 + 테스트 | developer | - | 발행 |
+| P590-2 | 매뉴얼 `collaborate.md` "열린 프로젝트 한눈에 보기"에 status bar 표시 한 단락 | writer | - | 발행 |
+| P590-3 | 영어판 - P590-2의 같은 단락 | translator | P590-2 | 발행 |
+
+designer 0장 - 이웃 칸과 같은 아이콘 + 글자 모양이다. 매뉴얼은 위 결정을 글감으로 바로 쓴다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] 워커가 있는 프로젝트 A를 설정에서 열면(`~/.config/dira/hosting/<A id>/open.json` 생김) 다음 갱신 뒤 A 화면 status bar의 맨 왼쪽에 지구 아이콘과 `공유중`이 보이고, 닫으면 사라진다. 열지 않은 프로젝트 B의 status bar에는 없다.
+- [ ] 터널이 떠 있으면(`~/.config/dira/tunnel/app.json`에 공개 주소) 글자가 `공유중`이고, 툴팁 1줄이 `승인된 손님 n명`(n = `oauth.json`에서 `guest.project`가 A인 grant 수), 2줄이 `https://dira.proofer.tech/t/<터널 ID>/p/<A id>`다. 터널이 없으면 글자가 `공유중 - 연결 중`이고 툴팁 2줄이 `연결을 여는 중입니다. 잠시 뒤 주소가 나타납니다`다.
+- [ ] 워커가 0개인 프로젝트를 열면 `공유중` 하나만 있는 status bar가 뜨고, 닫으면 status bar가 없어진다.
+- [ ] A의 손님 헤더(`x-dira-guest-*`)로 `/p/<A id>/board`를 부르면 응답 HTML에 `data-statusbar="sharing"`이 없다.
+- [ ] 영어 로케일에서 글자가 `Sharing`(터널 없으면 `Sharing - connecting`)이다.
+- [ ] 매뉴얼 `collaborate.md`와 영어판의 "열린 프로젝트 한눈에 보기" 절이 status bar의 `공유중` 표시를 적는다.
+- [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다.
+
 ### P589. 손님 승인 카드의 범위 고르기를 라디오로 그려 `승인` - `거절` 버튼과 구분한다 (요구 `0a25c578`, 왕복 0회)
 
 사람 요구(2026-12-01): *"권한 선택과 버튼이 같은 스타일이라 헷갈려요"* (첨부: 손님 접속 요청 카드 스크린샷)
