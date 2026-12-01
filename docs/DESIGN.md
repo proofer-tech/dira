@@ -9000,6 +9000,51 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P587. 켜고 끄는 설정 두 곳을 글자 버튼 대신 스위치로 그린다 (요구 `1ea36d97`, 왕복 0회)
+
+사람 요구(2026-12-01): *"호스팅, 워커공유 둘다 켜짐꺼짐 토글 버튼을 쓰는데 경험이 어색해요. 대신 스위치로 표현해주세요"*
+
+#### 현재 - 2026-12-01 코드 실측
+
+- `켜짐`/`꺼짐` 글자가 바뀌는 `Button role="switch"`는 설정에 둘뿐이다. 프로젝트 노드 `호스팅` 절의 `이 프로젝트 열기`
+  (`data-setting="project.hosting.switch"`, P586)와 `MCP` 절의 `외부 접속`(`data-setting="mcp.remote.switch"`, P584)이다.
+- 같은 다이얼로그의 다른 스위치 셋(`autonomy.autopilot` - `workers.emergency` - `project.slimCheckout`)은 이미 트랙과
+  손잡이를 그리는 `button role="switch"`다(`h-5 w-9 rounded-full` 트랙, `size-3.5` 손잡이, 켜지면 `translate-x-4`).
+- 워커 공유(P585 `워커 공유하기`)는 다이얼로그를 여는 버튼이라 켜고 끄는 상태가 없다.
+
+#### 결정
+
+1. **두 곳을 `project.slimCheckout`과 같은 트랙-손잡이 스위치로 바꾼다.** 켜짐 색은 `bg-primary`다. 버튼 안의
+   `켜짐`/`꺼짐` 글자는 없앤다 - 상태는 스위치 위치와 색, `aria-checked`가 나른다.
+2. **라벨은 스위치 왼쪽 그대로다.** `이 프로젝트 열기` - `외부 접속` 줄의 배치(`justify-between`)와 `data-setting` 값,
+   누르면 부르는 액션, 실패 문구는 안 바꾼다. 스위치의 `aria-label`은 그 줄의 라벨 문구다.
+3. **스위치 그리기는 한 곳으로 모은다.** `settings-dialog.tsx` 안에 작은 스위치 컴포넌트 하나를 두고 이번 두 곳과
+   `project.slimCheckout`이 같이 쓴다. `autonomy.autopilot` - `workers.emergency`(켜짐 색이 `bg-destructive`)는 이번에
+   안 옮긴다. `components/ui`에 새 의존성(예: Radix Switch)을 설치하지 않는다.
+
+주도성 5 판단: 요구의 "워커공유"에는 켜고 끄는 토글이 없다(P585 `워커 공유하기`는 다이얼로그 버튼). `켜짐`/`꺼짐` 글자 버튼은 `호스팅`과 `외부 접속` 둘뿐이고, `외부 접속`도 같은 중계로 이 PC를 밖에 여는 설정이라 사람이 말한 두 곳을 이 둘로 읽었다.
+주도성 5 판단: `settings.mcp.on` - `settings.mcp.off` 문구는 MCP 상태 줄과 설정 검색 색인이 계속 쓰므로 지우지 않는다.
+
+#### 안 하는 것
+
+- `autonomy.autopilot` - `workers.emergency`의 그리기 통합(색이 다르다).
+- 분석 수집 `끄기`/`켜기`(§0-11)처럼 동사 라벨 버튼을 스위치로 바꾸는 것.
+- 매뉴얼 수정 - 두 장(`collaborate.md` - `mcp.md`)이 이미 `스위치`로 적는다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P587-1 | 앱 - 설정 스위치 컴포넌트 하나로 `project.hosting.switch` - `mcp.remote.switch` - `project.slimCheckout`을 그린다 + 테스트 | developer | - | 발행 `07194165` |
+
+**한 장이다.** designer 0장 - 이미 있는 트랙-손잡이 모양을 쓴다. writer 0장 - 위 §안 하는 것. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] `grep -n '"settings.mcp.on"\|"settings.mcp.off"' apps/teams/components/settings-dialog.tsx`에 `project.hosting.switch` - `mcp.remote.switch` 버튼 안의 줄이 없다.
+- [ ] 설정의 프로젝트 노드 `호스팅` 절과 `MCP` 절 `외부 접속`에 글자 없는 트랙-손잡이 스위치가 보이고, 누르면 손잡이가 오른쪽으로 가며 트랙이 `bg-primary`로 바뀐다. 다시 누르면 돌아온다.
+- [ ] 두 스위치의 `role="switch"` 요소가 `aria-checked`와 라벨 문구의 `aria-label`을 가지고, 켜고 끈 결과(`open.json` 생김 - 없어짐, 외부 접속 터널)가 바꾸기 전과 같다.
+- [ ] `project.slimCheckout` 스위치가 같은 컴포넌트를 쓰고 모양과 동작이 바꾸기 전과 같다.
+- [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다.
+
 ### P586. 호스팅을 프로젝트 단위로 열고 닫고, 손님 권한을 그 프로젝트 설정에서 관리한다 (요구 `aad8404c`, 왕복 0회)
 
 사람 요구(2026-12-01): *"호스팅은 프로젝트 단위로 열고닫고, 권한관리하길 원합니다. 지금은 열면 다열리네요"*
