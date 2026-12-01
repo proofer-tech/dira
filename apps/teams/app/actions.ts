@@ -740,7 +740,7 @@ export async function revokeGrantAction(grantId: string): Promise<boolean> {
 export async function readHostingAction() {
   await ownerOnly();
   const h = readHosting();
-  const projects = (await readProjects()).map((p) => ({ id: p.id, name: p.name, link: h.publicUrl ? `${h.publicUrl}/p/${p.id}` : null }));
+  const projects = (await readProjects()).map((p) => ({ id: p.id, name: p.name, open: isProjectOpen(p.id), link: h.publicUrl && isProjectOpen(p.id) ? `${h.publicUrl}/p/${p.id}` : null }));
   return { ...h, projects, guests: listGrants().filter((g) => g.guest), pending: listPending().filter((c) => c.kind === "guest") };
 }
 /** P586-1 프로젝트 `호스팅` 절: 열림 - 손님 링크 - 그 프로젝트 손님과 승인 카드. 링크는 `app.json`의 공개 주소에서 서버가 만든다. */

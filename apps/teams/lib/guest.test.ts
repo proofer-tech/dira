@@ -146,3 +146,29 @@ test("ko-en: 호스팅 - 손님 글자 전부가 영어판에 있고 영어로 �
     assert.notStrictEqual(en[k], ko[k], `${k} 가 한국어 그대로`);
   }
 });
+
+test("P586-2 화면: 공통 노드는 열린 프로젝트만, 손님 수와 함께 보인다", () => {
+  const rows = G.openProjectRows({
+    projects: [
+      { id: "a", name: "A", link: "https://x/p/a", open: true },
+      { id: "b", name: "B", link: null, open: false },
+    ],
+    guests: [{ guest: { project: "a" } }, { guest: { project: "b" } }, { guest: { project: "a" } }, { guest: null }],
+  });
+  assert.deepStrictEqual(rows, [{ id: "a", name: "A", link: "https://x/p/a", guests: 2 }]);
+});
+
+test("P586-2 화면: 프로젝트 절 - 링크는 열림일 때만, 손님과 카드는 그 프로젝트 것만, 스위치와 검색 색인", () => {
+  const act = readFileSync("app/actions.ts", "utf8");
+  const read = act.slice(act.indexOf("export async function readProjectHostingAction"), act.indexOf("export async function setProjectHostingAction"));
+  assert.match(read, /link: open && h\.publicUrl/); // 닫힌 프로젝트는 링크 null
+  assert.match(read, /g\.guest\?\.project === projectId/);
+  assert.match(read, /c\.project === projectId/);
+  const src = readFileSync("components/settings-dialog.tsx", "utf8");
+  assert.match(src, /data-setting="project\.hosting"/);
+  assert.match(src, /anchor: "project\.hosting"/);
+  assert.match(src, /<ProjectHostingField/);
+  const common = src.slice(src.indexOf("function HostingSection"), src.indexOf("function ProjectHostingField"));
+  assert.doesNotMatch(common, /role="switch"/);
+  assert.match(common, /openProjectRows/);
+});

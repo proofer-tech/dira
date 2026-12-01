@@ -14,6 +14,7 @@
  *  URL 파라미터도 만들지 않는다 — 동시에 열릴 수 없고, 상태는 어느 쪽이든 서버가 준 같은
  *  props에서 온다(§0-4). 트리거를 JSX로 받지 않고 두 값 중 하나로 받는 이유는 부르는 쪽이
  *  **서버 컴포넌트**라서다: 넘길 수 있는 것은 값이고, 모양은 두 가지뿐이다. */
+import { openProjectRows } from "@/lib/guest";
 import { CopyCommand } from "@/components/copy-command";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
@@ -46,6 +47,8 @@ import {
   readMcpAction,
   readRemoteAction,
   readHostingAction,
+  readProjectHostingAction,
+  setProjectHostingAction,
   setGuestScopeAction,
   revokeGrantAction,
   setRemoteAction,
@@ -518,8 +521,8 @@ function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host:
   );
 }
 
-/** P585-3 `호스팅` 절 - 스위치, 프로젝트별 손님 링크, 손님 목록(범위 바꾸기 - 내보내기). 손님 승인 카드는 이 절 맨 위에도 뜬다. 3초마다 다시 읽는다. */
-function HostingSection({ className }: { className?: string }) {
+/** P586 공통 `호스팅` 노드 - 열린 프로젝트 목록(이름 - 손님 수 - 링크 복사 - `관리`). 스위치는 프로젝트 설정에 있다. 3초마다 다시 읽는다. */
+function HostingSection({ className, currentProject, onManage }: { className?: string; currentProject?: string; onManage: () => void }) {
   const [view, setView] = useState<Awaited<ReturnType<typeof readHostingAction>> | null>(null);
   const t = useT();
   const refresh = () => void readHostingAction().then(setView).catch(() => {});
@@ -528,36 +531,84 @@ function HostingSection({ className }: { className?: string }) {
     const id = setInterval(refresh, 3000);
     return () => clearInterval(id);
   }, []);
+  const rows = view ? openProjectRows(view) : [];
   return (
     <section className={cn("space-y-2 border-t pt-4 md:border-t-0 md:pt-0", className)}>
       <h3 data-setting="hosting" className="text-sm font-medium">
         {t("settings.tree.hosting")}
       </h3>
-      {view?.pending.map((c) => <ApproveCard key={c.id} c={c} onDone={refresh} />)}
-      <p className="text-xs text-muted-foreground">{t("settings.hosting.hint")}</p>
+      <p className="text-xs text-muted-foreground">{t("settings.hosting.openEach")}</p>
+      {view && rows.length === 0 && <p className="text-xs text-muted-foreground" data-setting="hosting.empty">{t("settings.hosting.noneOpen")}</p>}
+      {rows.map((r) => (
+        <div key={r.id} data-setting="hosting.open" className="space-y-1 rounded-md border px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm">
+              {r.name} <span className="text-xs text-muted-foreground">{t("settings.hosting.guests")} {r.guests}</span>
+            </p>
+            {/* ponytail: 설정 다이얼로그는 지금 보는 프로젝트 노드 하나만 가진다. 다른 프로젝트 `관리`는 그 프로젝트를 열어야 한다 */}
+            {r.id === currentProject && (
+              <Button type="button" size="sm" variant="outline" onClick={onManage}>
+                {t("settings.hosting.manage")}
+              </Button>
+            )}
+          </div>
+          {r.link && <CopyCommand cmd={r.link} />}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** P586 프로젝트 노드 `호스팅` 절 - 스위치 - 링크 - 이 프로젝트 승인 카드 - 이 프로젝트 손님 목록. 프로젝트별 필터는 서버(`readProjectHostingAction`)가 한다. */
+function ProjectHostingField({ projectId, open }: { projectId: string; open: boolean }) {
+  const [view, setView] = useState<Awaited<ReturnType<typeof readProjectHostingAction>> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const t = useT();
+  const refresh = useCallback(() => void readProjectHostingAction(projectId).then(setView).catch(() => {}), [projectId]);
+  useEffect(() => {
+    if (!open) return;
+    refresh();
+    const id = setInterval(refresh, 3000);
+    return () => clearInterval(id);
+  }, [open, refresh]);
+  const toggle = async () => {
+    if (!view) return;
+    setFailed(false);
+    const ok = await setProjectHostingAction(projectId, !view.open);
+    setFailed(!ok);
+    refresh();
+  };
+  return (
+    <div data-setting="project.hosting" className="space-y-2 border-t pt-4">
+      <h3 className="text-sm font-medium">{t("settings.tree.hosting")}</h3>
       {view && (
-        <div className="space-y-2">
-          {view.on && view.publicUrl && (
-            <div className="space-y-2" data-setting="hosting.links">
-              <p className="text-xs text-muted-foreground">{t("settings.hosting.links")}</p>
-              {view.projects.map((p) => (
-                <div key={p.id} className="space-y-1">
-                  <p className="text-sm">{p.name}</p>
-                  {p.link && <CopyCommand cmd={p.link} />}
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="space-y-2" data-setting="hosting.guests">
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-medium">{t("settings.hosting.openProject")}</p>
+            <Button
+              type="button"
+              role="switch"
+              aria-checked={view.open}
+              size="sm"
+              variant={view.open ? "default" : "outline"}
+              data-setting="project.hosting.switch"
+              onClick={() => void toggle()}
+            >
+              {view.open ? t("settings.mcp.on") : t("settings.mcp.off")}
+            </Button>
+          </div>
+          {failed && <p className="text-xs text-destructive">{t("settings.hosting.failed")}</p>}
+          {view.open && !view.link && <p className="text-xs">{t("settings.hosting.starting")}</p>}
+          {view.link && <CopyCommand cmd={view.link} />}
+          {view.pending.map((c) => <ApproveCard key={c.id} c={c} onDone={refresh} />)}
+          <div className="space-y-2" data-setting="project.hosting.guests">
             <p className="text-sm font-medium">{t("settings.hosting.guests")}</p>
-            {view.guests.length === 0 && <p className="text-xs text-muted-foreground">{t("settings.hosting.guestsEmpty")}</p>}
+            {view.guests.length === 0 && <p className="text-xs text-muted-foreground">{t("settings.hosting.noGuestsYet")}</p>}
             {view.guests.map((g) => (
               <div key={g.grantId} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
                 <div className="text-xs">
                   <p className="text-sm">{g.guest?.name}</p>
-                  <p className="text-muted-foreground">
-                    {view.projects.find((p) => p.id === g.guest?.project)?.name ?? g.guest?.project} / {t("settings.hosting.lastUsed")} {g.lastUsedAt}
-                  </p>
+                  <p className="text-muted-foreground">{t("settings.hosting.lastUsed")} {g.lastUsedAt}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <select
@@ -576,9 +627,10 @@ function HostingSection({ className }: { className?: string }) {
               </div>
             ))}
           </div>
-        </div>
+          {!view.open && view.guests.length > 0 && <p className="text-xs text-muted-foreground">{t("settings.hosting.closedNote")}</p>}
+        </>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -2583,6 +2635,7 @@ function ProjectSection({
         </p>
       </div>
 
+      <ProjectHostingField projectId={id} open={open} />
       <IntegrationBranchField projectId={id} open={open} />
       <SlimCheckoutField projectId={id} open={open} />
       <ProjectEnvField projectId={id} open={open} />
@@ -2740,6 +2793,12 @@ export function SettingsDialog({
             crumbs: `${projectGroupCrumb} › ${project.name}`,
             name: t("project.settings.renameLabel"),
             anchor: "project.rename",
+          },
+          {
+            node: "project",
+            crumbs: `${projectGroupCrumb} › ${project.name}`,
+            name: t("settings.tree.hosting"),
+            anchor: "project.hosting",
           },
           {
             node: "project",
@@ -3503,7 +3562,11 @@ export function SettingsDialog({
             <KeymapSection className={cn(activeNode !== "keymap" && "md:hidden")} />
             <AnalyticsSection className={cn(activeNode !== "stats" && "md:hidden")} />
             <McpSection className={cn(activeNode !== "mcp" && "md:hidden")} />
-            <HostingSection className={cn(activeNode !== "hosting" && "md:hidden")} />
+            <HostingSection
+              className={cn(activeNode !== "hosting" && "md:hidden")}
+              currentProject={project?.id}
+              onManage={() => selectNode("project")}
+            />
             <LanguageSection className={cn(activeNode !== "language" && "md:hidden")} />
             <AutonomySection className={cn(activeNode !== "autonomy" && "md:hidden")} />
             <WebhookSection className={cn(activeNode !== "webhook" && "md:hidden")} />

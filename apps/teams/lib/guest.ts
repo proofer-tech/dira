@@ -31,3 +31,13 @@ export function shellFor<T extends { id: string }>(projects: T[], guest: Guest |
   if (!guest) return { projects, settings: true, home: true, switcher: true, pollMs: 5000 };
   return { projects: projects.filter((p) => p.id === guest.project), settings: false, home: false, switcher: false, pollMs: 15000 };
 }
+
+/** P586 공통 `호스팅` 노드 행 - 열린 프로젝트만, 손님 수와 함께. 화면과 테스트가 같은 판정을 쓴다. */
+export function openProjectRows(v: {
+  projects: { id: string; name: string; link: string | null; open: boolean }[];
+  guests: { guest: { project: string } | null }[];
+}) {
+  return v.projects
+    .filter((p) => p.open)
+    .map((p) => ({ id: p.id, name: p.name, link: p.link, guests: v.guests.filter((g) => g.guest?.project === p.id).length }));
+}
