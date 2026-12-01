@@ -12,7 +12,8 @@ import {
 } from "@/lib/tunnel";
 import { headers } from "next/headers";
 import { guestFromHeaders } from "@/lib/guest";
-import { adoptTunnel } from "@/lib/share";
+import { adoptTunnel, reconcileTunnel } from "@/lib/share";
+import { isProjectOpen, setProjectOpen } from "@/lib/hosting";
 import { MCP_STDIO_CONFIG, readMcpStatus, type McpStatus } from "@/lib/mcp-status";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -412,6 +413,8 @@ export async function moveProjectAction(id: string, dir: -1 | 1): Promise<Action
 export async function unregisterProjectAction(id: string): Promise<ActionResult> {
   try {
     await removeProject(id);
+    setProjectOpen(id, false);
+    reconcileTunnel();
     revalidatePath("/", "layout");
     return { ok: true };
   } catch (e) {
@@ -733,20 +736,35 @@ export async function revokeGrantAction(grantId: string): Promise<boolean> {
   await ownerOnly();
   return revokeGrant(grantId);
 }
-/** P585-3 설정 `호스팅` 절: 스위치 - 프로젝트별 손님 링크 - 손님 목록. 링크는 `app.json`의 공개 주소에서 서버가 만든다. */
+/** 설정 공통 `호스팅` 노드: 프로젝트별 손님 링크 - 손님 목록. 스위치는 P586에서 없어졌다(열림은 프로젝트마다). */
 export async function readHostingAction() {
   await ownerOnly();
   const h = readHosting();
   const projects = (await readProjects()).map((p) => ({ id: p.id, name: p.name, link: h.publicUrl ? `${h.publicUrl}/p/${p.id}` : null }));
   return { ...h, projects, guests: listGrants().filter((g) => g.guest), pending: listPending().filter((c) => c.kind === "guest") };
 }
-export async function setHostingAction(on: boolean): Promise<boolean> {
+/** P586-1 프로젝트 `호스팅` 절: 열림 - 손님 링크 - 그 프로젝트 손님과 승인 카드. 링크는 `app.json`의 공개 주소에서 서버가 만든다. */
+export async function readProjectHostingAction(projectId: string) {
   await ownerOnly();
+  const h = readHosting();
+  const open = isProjectOpen(projectId);
+  return {
+    open,
+    link: open && h.publicUrl ? `${h.publicUrl}/p/${projectId}` : null,
+    tunnelUp: h.on,
+    guests: listGrants().filter((g) => g.guest?.project === projectId),
+    pending: listPending().filter((c) => c.kind === "guest" && c.project === projectId),
+  };
+}
+/** 열기: 표시 파일 + 터널(P585 `adoptTunnel`로 인수). 닫기: 표시 파일 삭제 + `reconcileTunnel`(다른 이유가 없으면 내려간다). 손님 grant는 건드리지 않는다. */
+export async function setProjectHostingAction(projectId: string, on: boolean): Promise<boolean> {
+  await ownerOnly();
+  if (!setProjectOpen(projectId, on)) return false;
   if (on) {
-    adoptTunnel(); // 공유하기가 먼저 띄운 터널이어도 이제 호스팅 것이다
-    return startTunnel("app");
+    adoptTunnel();
+    return readHosting().on || startTunnel("app");
   }
-  stopTunnel(undefined, "app");
+  reconcileTunnel();
   return true;
 }
 export async function setGuestScopeAction(grantId: string, scope: "view" | "edit"): Promise<boolean> {

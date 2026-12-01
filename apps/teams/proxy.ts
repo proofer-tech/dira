@@ -13,6 +13,7 @@
 import { NextResponse, type NextRequest } from "next/server.js";
 import { isLandingOnly } from "./lib/flags.ts";
 import { LOCALE_COOKIE, localePath, stripEn } from "./lib/i18n.ts";
+import { isProjectOpen } from "./lib/hosting.ts";
 import { decideGuest, guestFromHeaders } from "./lib/guest-scope.ts";
 import { acceptLanguageLocale } from "./lib/site-locale.ts";
 
@@ -68,12 +69,14 @@ const FORBIDDEN_PAGE = {
 /** P585 결정 3 - 터널 요청은 허용 목록에 있을 때만 통과한다. 거절은 API 403 JSON, 페이지 403 한 장. */
 function guestGate(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
+  const guest = guestFromHeaders(request.headers);
   const verdict = decideGuest({
     method: request.method,
     pathname,
     actionId: request.headers.get("next-action"),
     queryProject: request.nextUrl.searchParams.get("project"),
-    guest: guestFromHeaders(request.headers),
+    guest,
+    projectOpen: !!guest && isProjectOpen(guest.project),
   });
   if (verdict === "allow") return null;
   if (pathname.startsWith("/api/") || request.method !== "GET") {

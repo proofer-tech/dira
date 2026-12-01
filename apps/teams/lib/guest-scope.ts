@@ -121,6 +121,8 @@ export interface Probe {
   /** 쿼리 `project` - `SCOPED_QUERY` API가 본다. */
   queryProject?: string | null;
   guest: Guest | null;
+  /** P586: 손님 프로젝트를 호스트가 열어 두었는가. 손님이 있는데 false면 정적 자산까지 전부 deny다. */
+  projectOpen: boolean;
 }
 
 /** P585-7 호스트(A)가 B 앱에 보내는 `connect` 두 경로. 손님 판정이 아니라 Bearer 키를 라우트가 판정하므로 손님 없이 통과한다
@@ -135,7 +137,7 @@ export function decideGuest(p: Probe): "allow" | "deny" {
   if (TOKEN_OPEN.test(pth) && (pth.endsWith("/connect") ? m0 === "POST" : m0 === "GET")) return "allow";
   if (RUNTIME_OPEN.test(pth) && !pth.split("/").includes("..")) return "allow";
   const g = p.guest;
-  if (!g) return "deny";
+  if (!g || !p.projectOpen) return "deny";
   const path = p.pathname.length > 1 ? p.pathname.replace(/\/+$/, "") : p.pathname;
   if (path.split("/").includes("..")) return "deny";
   const method = p.method.toUpperCase();

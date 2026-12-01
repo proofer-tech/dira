@@ -13,6 +13,7 @@ import path from "node:path";
 import { registryPath } from "./projects.ts";
 import { ENGINES, engineRepo } from "./workers.ts";
 import { startTunnel, stopTunnel, tunnelDir } from "./tunnel.ts";
+import { listOpenProjects } from "./hosting.ts";
 
 export const KEY_TTL_MS = 24 * 60 * 60 * 1000;
 export const PENDING_TTL_MS = 24 * 60 * 60 * 1000; // 키와 같이 하루 - 사람이 자리에 없다가 돌아와도 카드가 남는다
@@ -204,12 +205,12 @@ export function disconnectConn(connId: string, dir = shareDir(), shared = shared
   return true;
 }
 
-/** 터널 수명: 쓰이지 않은(만료 전) 키가 있거나 호스팅이 켜져 있을 때만 상주한다. 둘 다 없으면 내린다.
+/** 터널 수명: 쓰이지 않은(만료 전) 키가 있거나 열린 프로젝트가 있을 때만 상주한다. 둘 다 없으면 내린다.
  *  스펙 표에 없는 셋째 이유 하나: 승인을 기다리는 연결이 있는 동안. A의 `GET connect/<id>` 조회가 이 터널로 오므로
  *  키가 쓰이자마자 내리면 승인 결과를 A가 못 받는다(결정이 나면 이 이유가 사라져 곧 내려간다). */
-export function tunnelWanted(dir = shareDir(), now = Date.now(), tdir = tunnelDir()): boolean {
+export function tunnelWanted(dir = shareDir(), now = Date.now(), tdir = tunnelDir(), hroot?: string): boolean {
   const unused = readKeys(dir).some((k) => !k.used_at && Date.parse(k.expires_at) > now);
-  const hosting = existsSync(path.join(tdir, "app.json")) && !existsSync(path.join(dir, OWNED)); // B가 띄운 것이 아닌 터널 = 호스팅
+  const hosting = listOpenProjects(hroot).length > 0; // P586: 열린 프로젝트가 하나라도 있으면 호스팅
   return unused || listPendingCards(dir, now).length > 0 || hosting;
 }
 
@@ -226,9 +227,9 @@ export function adoptTunnel(dir = shareDir()) {
 }
 
 /** 켜져 있어야 하면 두고 내려야 하면 내린다. 터널은 `app.json`의 존재가 켬 표시다. */
-export function reconcileTunnel(dir = shareDir(), tdir = tunnelDir()) {
+export function reconcileTunnel(dir = shareDir(), tdir = tunnelDir(), hroot?: string) {
   const on = existsSync(path.join(tdir, "app.json"));
-  if (tunnelWanted(dir, Date.now(), tdir)) {
+  if (tunnelWanted(dir, Date.now(), tdir, hroot)) {
     if (!on) ensureShareTunnel(dir, tdir);
   } else if (on) {
     stopTunnel(tdir, "app");

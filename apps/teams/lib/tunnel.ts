@@ -12,6 +12,7 @@ import path from "node:path";
 import { registryPath } from "./projects.ts";
 import { engineRepo } from "./workers.ts";
 import { cleanGuestName } from "./guest.ts";
+import { isProjectOpen } from "./hosting.ts";
 
 export type RemoteView = { on: boolean; mcpUrl: string | null; staticToken: boolean };
 export type PendingCard = {
@@ -70,7 +71,7 @@ export function hostOf(uri: unknown): string {
 
 /** 확인 문자: 파일에 `confirm`(4자)이 있으면 그것이다(tunnel.py가 인가 화면에 보인 값). 없으면 `request_id` 앞 4자(대문자).
  *  ponytail: 스펙 값 표의 pending 모양에 확인 문자 칸이 없어 둘 다 받는다. tunnel.py가 `confirm`을 쓰면 첫째 갈래만 탄다. */
-export function listPending(dir = tunnelDir(), now = Date.now()): PendingCard[] {
+export function listPending(dir = tunnelDir(), now = Date.now(), hroot?: string): PendingCard[] {
   const pdir = path.join(dir, "pending");
   let names: string[] = [];
   try {
@@ -87,6 +88,11 @@ export function listPending(dir = tunnelDir(), now = Date.now()): PendingCard[] 
     const created = typeof rec.created_at === "string" ? Date.parse(rec.created_at) : NaN;
     if (Number.isFinite(created) && now - created > PENDING_TTL_MS) continue;
     const guest = rec.kind === "guest";
+    // P586: 닫힌 프로젝트로 온 손님 요청은 앱이 읽는 즉시 거절하고 목록에서 뺀다(엔진은 안 고친다)
+    if (guest && !isProjectOpen(String(rec.project ?? ""), hroot)) {
+      decidePending(id, "deny", dir, undefined, hroot);
+      continue;
+    }
     const confirm = typeof rec.confirm === "string" && rec.confirm ? rec.confirm : id.slice(0, 4).toUpperCase();
     out.push({
       id,
@@ -111,6 +117,7 @@ export function decidePending(
   decision: "approve" | "deny",
   dir = tunnelDir(),
   guest?: { name: string; scope: "view" | "edit" },
+  hroot?: string,
 ): boolean {
   if (!SAFE_ID.test(id) || (decision !== "approve" && decision !== "deny")) return false;
   const file = path.join(dir, "pending", `${id}.json`);
@@ -119,7 +126,7 @@ export function decidePending(
   if (rec.kind === "guest" && decision === "approve") {
     const name = cleanGuestName(guest?.name ?? String(rec.guest_name ?? ""));
     const project = String(rec.project ?? "");
-    if (!name || !SAFE_ID.test(project) || (guest?.scope !== "view" && guest?.scope !== "edit")) return false;
+    if (!name || !SAFE_ID.test(project) || !isProjectOpen(project, hroot) || (guest?.scope !== "view" && guest?.scope !== "edit")) return false;
     atomicWrite(file, JSON.stringify({ ...rec, decision, guest: { name, project, scope: guest.scope } }));
     return true;
   }

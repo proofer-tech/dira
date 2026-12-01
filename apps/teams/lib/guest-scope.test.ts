@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { NextRequest } from "next/server.js";
+const LOCAL = mkdtempSync(join(tmpdir(), "fst-gs-"));
+process.env.TICKET_LOCAL = LOCAL; // proxy가 읽는 open.json 자리
+process.on("exit", () => rmSync(LOCAL, { recursive: true, force: true }));
+const { setProjectOpen } = await import("./hosting.ts");
 import { ACTIONS, APIS, PAGES, decideGuest, type Guest } from "./guest-scope.ts";
 import { proxy } from "../proxy.ts";
 
@@ -50,12 +55,12 @@ test("표 누락 - page.tsx 전부가 PAGES에 있다", () => {
 
 test("손님 헤더가 없으면 어느 경로든 deny", () => {
   for (const p of ["/", "/p/dira", "/p/dira/board", "/api/revision", "/_next/static/a.js", "/anything"]) {
-    assert.strictEqual(decideGuest({ method: "GET", pathname: p, guest: null }), "deny", p);
+    assert.strictEqual(decideGuest({ method: "GET", pathname: p, guest: null, projectOpen: true }), "deny", p);
   }
 });
 
 test("보기: 읽기만 열리고 다른 프로젝트 - 설정 - 홈 - 쓰기는 deny", () => {
-  const d = (method: string, pathname: string, extra = {}) => decideGuest({ method, pathname, guest: view, ...extra });
+  const d = (method: string, pathname: string, extra = {}) => decideGuest({ method, pathname, guest: view, projectOpen: true, ...extra });
   assert.strictEqual(d("GET", "/p/dira/board"), "allow");
   assert.strictEqual(d("GET", "/p/dira/tickets/abcd1234"), "allow");
   assert.strictEqual(d("GET", "/p/dira/workers"), "allow");
@@ -75,7 +80,7 @@ test("보기: 읽기만 열리고 다른 프로젝트 - 설정 - 홈 - 쓰기는
 
 test("참여: 티켓 만들기 통과, 다른 프로젝트 - 설정 - 환경변수 쓰기는 deny", () => {
   const d = (pathname: string, actionId: string | null = "x") =>
-    decideGuest({ method: "POST", pathname, actionId, guest: edit });
+    decideGuest({ method: "POST", pathname, actionId, guest: edit, projectOpen: true });
   assert.strictEqual(d("/p/dira/board"), "allow");
   assert.strictEqual(d("/p/dira/tickets/abcd1234"), "allow");
   assert.strictEqual(d("/p/other/board"), "deny");
@@ -104,12 +109,17 @@ test("proxy - 보기 손님의 티켓 만들기는 403 guest_forbidden, 참여�
     "x-dira-via-tunnel": "1", "x-dira-guest-id": "g1", "x-dira-guest-project": "dira",
     "x-dira-guest-scope": scope, "x-dira-guest-name": encodeURIComponent("민"), "next-action": "abc",
   });
+  setProjectOpen("dira", true);
   const denied = proxy(req("/p/dira/board", h("view"), "POST"));
   assert.strictEqual(denied.status, 403);
   assert.deepStrictEqual(await denied.json(), { error: "guest_forbidden" });
   assert.ok(next(proxy(req("/p/dira/board", h("edit"), "POST"))));
   assert.strictEqual(proxy(req("/p/other/board", h("edit"), "POST")).status, 403);
   assert.strictEqual(proxy(req("/", h("edit"), "POST")).status, 403);
+  setProjectOpen("dira", false); // P586: 닫히면 같은 손님도 403, 다시 열면 통과
+  assert.strictEqual(proxy(req("/p/dira/board", h("edit"), "POST")).status, 403);
+  setProjectOpen("dira", true);
+  assert.ok(next(proxy(req("/p/dira/board", h("edit"), "POST"))));
 });
 
 test("proxy - 페이지 403은 한 장이고 언어를 따른다", async () => {
@@ -125,4 +135,12 @@ test("proxy - x-dira-via-tunnel이 없는 로컬 요청은 그대로 통과(손�
   assert.ok(next(proxy(req("/api/awaiting"))));
   assert.ok(next(proxy(req("/", {}, "POST"))));
   assert.ok(next(proxy(req("/p/other", { "x-dira-guest-scope": "view" }))));
+});
+
+test("P586: 손님이 있고 프로젝트가 닫혀 있으면 보드와 정적 자산 모두 deny, 열려 있으면 그대로", () => {
+  for (const [m, p] of [["GET", "/p/dira/board"], ["GET", "/_next/static/a.js"]]) {
+    assert.strictEqual(decideGuest({ method: m, pathname: p, guest: view, projectOpen: false }), "deny", p);
+    assert.strictEqual(decideGuest({ method: m, pathname: p, guest: view, projectOpen: true }), "allow", p);
+  }
+  assert.strictEqual(decideGuest({ method: "GET", pathname: "/api/runtime/v1/x", guest: null, projectOpen: false }), "allow");
 });

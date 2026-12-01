@@ -91,7 +91,7 @@ test("승인 실패는 pending으로 남고 거절은 denied다 - 끊기는 appr
   assert.strictEqual(S.denyConn("../x", dir), false);
 });
 
-test("터널 수명: 쓰이지 않은 키 또는 호스팅 또는 승인 대기 연결이 있을 때만", () => {
+test("터널 수명: 쓰이지 않은 키 또는 열린 프로젝트 또는 승인 대기 연결이 있을 때만", async () => {
   const d2 = path.join(LOCAL, "share2"), td = path.join(LOCAL, "tun2");
   mkdirSync(td, { recursive: true });
   assert.strictEqual(S.tunnelWanted(d2, Date.now(), td), false);
@@ -102,11 +102,12 @@ test("터널 수명: 쓰이지 않은 키 또는 호스팅 또는 승인 대기 
   assert.strictEqual(S.tunnelWanted(d2, Date.now(), td), true); // 승인 대기
   S.denyConn(a.connId, d2);
   assert.strictEqual(S.tunnelWanted(d2, Date.now(), td), false);
-  writeFileSync(path.join(td, "app.json"), "{}"); // 호스팅이 띄운 터널(B 표시 없음)
+  const H = await import("./hosting.ts");
+  H.setProjectOpen("pa", true); // 열린 프로젝트 1이면 키가 없어도 true
   assert.strictEqual(S.tunnelWanted(d2, Date.now(), td), true);
-  writeFileSync(path.join(d2, "tunnel-owned"), ""); // B가 띄운 터널은 호스팅이 아니다
+  H.setProjectOpen("pa", false);
   assert.strictEqual(S.tunnelWanted(d2, Date.now(), td), false);
-  S.adoptTunnel(d2); // 호스팅이 인수하면 다시 호스팅이다
+  S.createShareKey({ name: "m", tool: "claude", slots: 1 }, d2); // 열린 0 - 쓰이지 않은 키 1
   assert.strictEqual(S.tunnelWanted(d2, Date.now(), td), true);
 });
 
@@ -129,7 +130,7 @@ test("ko-en: 공유하기 - 카드 - 알림 글자가 두 언어에 다 있고 �
 
 test("터널을 지난 connect 두 경로는 손님 없이도 앱 판정을 통과하고 다른 메서드는 deny다", async () => {
   const { decideGuest } = await import("./guest-scope.ts");
-  const p = (method: string, pathname: string) => decideGuest({ method, pathname, actionId: null, queryProject: null, guest: null });
+  const p = (method: string, pathname: string) => decideGuest({ method, pathname, actionId: null, queryProject: null, guest: null, projectOpen: true });
   assert.strictEqual(p("POST", "/api/share/v1/connect"), "allow");
   assert.strictEqual(p("GET", "/api/share/v1/connect/abc_1"), "allow");
   assert.strictEqual(p("GET", "/api/share/v1/connect"), "deny");

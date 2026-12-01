@@ -46,7 +46,6 @@ import {
   readMcpAction,
   readRemoteAction,
   readHostingAction,
-  setHostingAction,
   setGuestScopeAction,
   revokeGrantAction,
   setRemoteAction,
@@ -522,8 +521,6 @@ function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host:
 /** P585-3 `호스팅` 절 - 스위치, 프로젝트별 손님 링크, 손님 목록(범위 바꾸기 - 내보내기). 손님 승인 카드는 이 절 맨 위에도 뜬다. 3초마다 다시 읽는다. */
 function HostingSection({ className }: { className?: string }) {
   const [view, setView] = useState<Awaited<ReturnType<typeof readHostingAction>> | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [starting, setStarting] = useState(false);
   const t = useT();
   const refresh = () => void readHostingAction().then(setView).catch(() => {});
   useEffect(() => {
@@ -531,16 +528,6 @@ function HostingSection({ className }: { className?: string }) {
     const id = setInterval(refresh, 3000);
     return () => clearInterval(id);
   }, []);
-  const toggle = async () => {
-    if (!view) return;
-    setFailed(false);
-    const ok = await setHostingAction(!view.on);
-    if (!view.on) {
-      setStarting(ok);
-      setFailed(!ok);
-    }
-    refresh();
-  };
   return (
     <section className={cn("space-y-2 border-t pt-4 md:border-t-0 md:pt-0", className)}>
       <h3 data-setting="hosting" className="text-sm font-medium">
@@ -550,23 +537,6 @@ function HostingSection({ className }: { className?: string }) {
       <p className="text-xs text-muted-foreground">{t("settings.hosting.hint")}</p>
       {view && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-medium">{t("settings.hosting.label")}</p>
-            <Button
-              type="button"
-              role="switch"
-              aria-checked={view.on}
-              size="sm"
-              variant={view.on ? "default" : "outline"}
-              data-setting="hosting.switch"
-              onClick={() => void toggle()}
-            >
-              {view.on ? t("settings.mcp.on") : t("settings.mcp.off")}
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">{t("settings.hosting.offKeep")}</p>
-          {failed && <p className="text-xs text-destructive">{t("settings.hosting.failed")}</p>}
-          {view.on && !view.publicUrl && starting && <p className="text-xs">{t("settings.hosting.starting")}</p>}
           {view.on && view.publicUrl && (
             <div className="space-y-2" data-setting="hosting.links">
               <p className="text-xs text-muted-foreground">{t("settings.hosting.links")}</p>

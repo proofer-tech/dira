@@ -127,7 +127,7 @@ const EXCLUDED: Record<string, string> = {
   readSelfishPanelAction: NO_SCREEN, previewSelfishAction: NO_SCREEN, saveSelfishSettingsAction: NO_SCREEN,
   reportRendererErrorAction: NO_SCREEN, feedbackMetaAction: NO_SCREEN, readMcpAction: NO_SCREEN,
   readRemoteAction: NO_SCREEN, setRemoteAction: NO_SCREEN, decideMcpAction: NO_SCREEN, revokeGrantAction: NO_SCREEN,
-  readHostingAction: NO_SCREEN, setHostingAction: NO_SCREEN, setGuestScopeAction: NO_SCREEN,
+  readHostingAction: NO_SCREEN, setProjectHostingAction: NO_SCREEN, readProjectHostingAction: NO_SCREEN, setGuestScopeAction: NO_SCREEN,
   createStaticTokenAction: NO_SCREEN, createPreregAction: NO_SCREEN,
   readShareAction: NO_SCREEN, createShareKeyAction: NO_SCREEN, approveShareAction: NO_SCREEN, denyShareAction: NO_SCREEN,
   disconnectShareAction: NO_SCREEN,

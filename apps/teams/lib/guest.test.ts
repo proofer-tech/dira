@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -10,6 +10,8 @@ process.env.TICKET_LOCAL = LOCAL;
 process.on("exit", () => rmSync(LOCAL, { recursive: true, force: true }));
 const T = await import("./tunnel.ts");
 const G = await import("./guest.ts");
+const H = await import("./hosting.ts");
+H.setProjectOpen("dira", true);
 const { ticketText } = await import("./ticket-text.ts");
 
 const dir = path.join(LOCAL, "tunnel");
@@ -107,9 +109,32 @@ test("호스팅 켬 표시는 app.json의 존재고 공개 주소 끝 슬래시�
 
 test("끄기는 터널만 내린다 - 액션 소스가 grant를 건드리지 않는다", () => {
   const src = readFileSync("app/actions.ts", "utf8");
-  const body = src.slice(src.indexOf("export async function setHostingAction"), src.indexOf("export async function setGuestScopeAction"));
-  assert.match(body, /stopTunnel\(undefined, "app"\)/);
+  const body = src.slice(src.indexOf("export async function setProjectHostingAction"), src.indexOf("export async function setGuestScopeAction"));
+  assert.match(body, /reconcileTunnel\(\)/);
   assert.doesNotMatch(body, /revokeGrant/);
+});
+
+test("P586: open.json 읽기-쓰기 - 0600, 열린 목록, 위험한 id 거부", () => {
+  const root = path.join(LOCAL, "hosting-t");
+  assert.deepStrictEqual(H.listOpenProjects(root), []);
+  assert.strictEqual(H.setProjectOpen("a1", true, root), true);
+  assert.strictEqual(H.isProjectOpen("a1", root), true);
+  assert.strictEqual(H.isProjectOpen("b1", root), false);
+  assert.strictEqual(statSync(path.join(root, "a1", "open.json")).mode & 0o777, 0o600);
+  assert.deepStrictEqual(H.listOpenProjects(root), ["a1"]);
+  assert.strictEqual(H.setProjectOpen("../x", true, root), false);
+  H.setProjectOpen("a1", false, root);
+  assert.deepStrictEqual(H.listOpenProjects(root), []);
+});
+
+test("P586: 닫힌 프로젝트 손님 승인 파일은 listPending이 deny로 결정하고 뺀다, approve는 false", () => {
+  const now = Date.now();
+  const mk = (id: string, project: string) => put(`pending/${id}.json`, { kind: "guest", guest_name: "손", project, confirm: "ZZ99", created_at: new Date(now).toISOString() });
+  mk("c1", "closed"); mk("o1", "dira");
+  assert.strictEqual(T.decidePending("c1", "approve", dir, { name: "손", scope: "view" }), false);
+  assert.deepStrictEqual(T.listPending(dir, now).map((c) => c.id), ["o1"]);
+  assert.strictEqual(read("pending/c1.json").decision, "deny");
+  assert.strictEqual(read("pending/o1.json").decision, undefined);
 });
 
 test("ko-en: 호스팅 - 손님 글자 전부가 영어판에 있고 영어로 나온다", async () => {
