@@ -480,20 +480,20 @@ function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host:
             aria-label={t("settings.guest.approve.name")}
             className="h-8 w-full rounded-md border bg-background px-2 text-sm"
           />
-          <div role="radiogroup" aria-label={t("settings.hosting.scopeLabel")} className="flex gap-2">
+          <div role="radiogroup" aria-labelledby={`scope-${c.id}`} className="flex items-center gap-4 text-sm">
+            <span id={`scope-${c.id}`} className="text-muted-foreground">{t("settings.hosting.scopeLabel")}</span>
             {(["view", "edit"] as const).map((v) => (
-              <Button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={scope === v}
-                size="sm"
-                variant={scope === v ? "default" : "outline"}
-                data-scope={v}
-                onClick={() => setScope(v)}
-              >
+              <label key={v} className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="radio"
+                  name={`scope-${c.id}`}
+                  data-scope={v}
+                  checked={scope === v}
+                  onChange={() => setScope(v)}
+                  className="size-4 accent-primary"
+                />
                 {t(`settings.hosting.scope.${v}`)}
-              </Button>
+              </label>
             ))}
           </div>
           {scope === "edit" && <p data-setting="guest.approve.warn" className="text-xs text-destructive">{t("settings.guest.approve.editWarn")}</p>}
@@ -509,7 +509,7 @@ function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host:
           </p>
         </>
       )}
-      <div className="flex gap-2">
+      <div className="flex gap-2 border-t pt-3">
         <Button size="sm" disabled={guest && !name.trim()} onClick={() => void decideMcpAction(c.id, "approve", guest ? { name, scope } : undefined).then(onDone)}>
           {t("settings.mcp.approve.accept")}
         </Button>
