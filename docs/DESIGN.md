@@ -9000,6 +9000,69 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P592. 손님이 거치는 인증 화면과 403 화면을 dira 모양으로 그린다 (요구 `efa140e8`, 왕복 0회)
+
+사람 요구(2026-12-01): *"지금 공유받은 프로젝트 접근 인증하는 페이지들 스타일이 하나도 안입혀져있어요. dira 스럽게 입혀주세요"*
+
+#### 현재 - 2026-12-01 코드 실측
+
+- 손님이 호스트 링크 `<공개 주소>/p/<id>`를 쿠키 없이 열면 `tunnel.py`가 `/login`으로 보내고, 아래 화면을 모두
+  `page()` 한 함수가 그린다. 스타일은 `<body style='font:16px system-ui;max-width:28rem;margin:4rem auto'>` 한 줄이
+  전부라 브라우저 기본 `h1`, 기본 입력칸, 기본 버튼이 그대로 보인다.
+  - 이름 입력(`guest_login`의 폼, `g_name` 자리 표시 문구와 `g_go` 버튼)
+  - 승인 대기(`start_request` - `g_who` 문장, `확인 문자` 네 글자, `do` 안내, 2초 폴링으로 바뀌는 `id=s` 줄)
+  - 폴링 결과 문구 `ok` - `denied` - `expired`(같은 화면의 `id=s` 줄이 바뀐다)
+  - 프로젝트 링크가 아닌 `/login`(`g_noproj`)
+- MCP 클라이언트 승인 대기(`authorize` -> `start_request`, 손님이 아닌 `title`)와 `invalid client` 400도 같은 `page()`를 쓴다.
+- 손님이 허용 목록 밖 화면을 열면 `apps/teams/proxy.ts`의 `guestGate`가 `<body style="font-family:system-ui;padding:3rem"><h1>403</h1>`
+  한 장을 낸다(`FORBIDDEN_PAGE` 문구).
+- 이 화면들은 손님이 쿠키를 받기 전이라 앱의 CSS - 웹폰트(`/fonts/*`)를 받을 수 없다(`/login` - `/oauth/*` 말고는 게이트 뒤다).
+
+#### 결정
+
+1. **인라인 CSS 한 벌.** `tunnel.py`에 `<style>` 문자열 상수 하나를 두고 `page()`가 모든 화면에 넣는다. 외부 파일 - 웹폰트 -
+   CDN을 부르지 않는다(위 마지막 줄, 엔진 의존성 0). `proxy.ts`의 403 화면은 같은 값으로 자기 `<style>`을 갖는다
+   (엔진과 앱은 코드를 나누지 않으니 두 벌이다. 값은 아래 3번 표 하나를 따른다).
+2. **모양은 가운데 카드 하나.** 화면 가운데 폭 `24rem` 안팎의 카드(둥근 모서리 `0.625rem`, 경계선 1px, 넉넉한 안쪽 여백).
+   카드 맨 위에 dira 로고(`apps/teams/public/icon.svg`의 경로를 인라인 `<svg>`로, 24px 안팎)와 글자 `dira`, 그 아래
+   제목(`title` 또는 `g_title`)과 본문이다. 입력칸은 꽉 찬 폭에 경계선과 둥근 모서리, 버튼은 꽉 찬 폭의 채움 버튼
+   (앱 `Button variant="default"`처럼 `primary` 바탕에 `primary-foreground` 글자)이다. 확인 문자는 고정폭 글꼴로 크게
+   (지금처럼 `2rem`, 자간 유지) 옅은 바탕 상자 안에 둔다. `id=s` 줄은 대기 중에는 `muted-foreground` 색이고 `denied` -
+   `expired`가 되면 `destructive` 색이다.
+3. **색과 글꼴은 앱 `globals.css` 값을 옮겨 적는다.** 밝은 화면 `background` - `foreground` - `primary` - `muted` -
+   `muted-foreground` - `border` - `destructive`와 같은 값, `prefers-color-scheme: dark`면 앱의 `.dark` 값이다. 글꼴은
+   `"Wanted Sans Variable", "Wanted Sans", Pretendard, system-ui, sans-serif`, 고정폭은 `ui-monospace, SFMono-Regular, Menlo, monospace`.
+   로고의 파랑 `#3E89F7`은 로고에만 쓴다.
+4. **403도 같은 카드다.** 큰 `403` 제목 대신 로고와 `FORBIDDEN_PAGE` 문구를 제목으로 두고, 아래 작은 글자로 `403`을 보인다.
+5. **안 바꾸는 것.** 문구(`PAGE` 사전 - `FORBIDDEN_PAGE`)와 i18n, 폼의 `method` - `action` - 필드 이름 - `maxlength`, 폴링 스크립트의
+   동작과 주기, 보안 헤더(`X-Frame-Options` - `Referrer-Policy` - `frame-ancestors`), 상태 코드, 403 JSON 응답.
+
+주도성 5 판단: "공유받은 프로젝트 접근 인증하는 페이지들"은 손님이 링크를 연 뒤 승인까지 거치는 `tunnel.py` 화면 전부와, 들어온 뒤 막힌 화면을 만나는 `proxy.ts` 403으로 읽었다. 같은 `page()`를 쓰는 MCP 승인 대기 화면도 함수가 같아 함께 바뀐다.
+주도성 5 판단: 웹폰트를 받으려면 `/fonts/*`를 게이트 앞으로 빼야 하는데 그것은 게이트 규칙 변경이라 이번 범위에 넣지 않는다. 원티드 산스가 없는 손님 PC에서는 시스템 글꼴로 보인다.
+주도성 5 판단: designer 티켓을 따로 내지 않는다. 앱에 이미 정해진 색 - 모서리 - 버튼 모양을 옮겨 오는 일이라 새 시안이 필요 없다.
+
+#### 안 하는 것
+
+- 게이트 규칙 변경(`/fonts/*` 열기 등), 문구 수정, 새 화면 추가.
+- 호스트 앱 안의 손님 승인 카드(P589가 맡는다)와 손님 화면 머리 띠.
+- 매뉴얼 스크린샷 교체.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P592-1 | `tunnel.py` `page()` 인라인 스타일 한 벌 + `proxy.ts` 403 화면을 같은 카드로 + 테스트 | developer | - | 발행 `9c8adeff` |
+
+**한 장이다.** 엔진 한 함수와 앱 한 응답이라 한 세션에 들어간다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] `python3 -c "import tunnel"`이 되고 `python3 test_tunnel.py`가 통과한다. `grep -n "system-ui;max-width:28rem" tunnel.py`가 아무것도 내지 않는다.
+- [ ] `grep -nE "https?://[^'\" ]+\.(css|woff2?)|fonts\.googleapis|cdn" tunnel.py`가 아무것도 내지 않는다(외부 자산 없음).
+- [ ] 쿠키 없는 브라우저로 손님 링크를 열면(`.dira/browse.sh`, 또는 `tunnel.py` 핸들러에 `/login?next=/p/x` 요청을 직접 넣어 HTML 저장 후 열기) 가운데 카드에 파란 dira 로고 - `dira` - `손님 접속 요청` 제목 - 꽉 찬 폭 입력칸 - 꽉 찬 폭 검정 `접속 요청` 버튼이 보이고, 브라우저 기본 회색 버튼이 아니다.
+- [ ] 이름을 넣고 넘어간 대기 화면에서 확인 문자 네 글자가 고정폭 글꼴로 옅은 바탕 상자 안에 보이고, 승인을 거절하면 그 아래 줄이 빨간색 `거절되었습니다.`로 바뀐다.
+- [ ] 시스템 다크 모드에서 같은 화면을 열면 바탕이 어둡고 글자가 밝다.
+- [ ] `x-dira-via-tunnel: 1`과 `보기` 손님 헤더로 설정 화면 같은 허용 밖 GET을 부르면 상태 `403`이고, 본문 HTML에 같은 카드 모양과 `이 화면은 호스트만 볼 수 있습니다`, 작은 `403`이 있다. 같은 요청의 API 경로는 여전히 `403 {"error":"guest_forbidden"}`이다.
+- [ ] `cd apps/teams && pnpm exec tsc --noEmit`과 `pnpm test lib/guest-scope`가 통과한다.
+
 ### P591. 공유 링크가 앱의 실제 포트로 가고, 손님 화면의 링크 - 이동 - 자산이 그 터널 안에 머문다 (요구 `6f7810c9`, 왕복 0회)
 
 사람 요구(2026-12-01): *"공유한 프로젝트에 접근했는데 이렇게 뜹니다. 왜죠?"* (첨부: `https://dira.proofer.tech/t/<id>/p/dira`에
