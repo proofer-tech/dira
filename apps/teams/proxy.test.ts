@@ -174,6 +174,7 @@ test("P592 - 손님이 허용 밖 화면을 열면 403 카드, API는 JSON 403",
     assert.strictEqual(api.status, 403);
     assert.deepStrictEqual(await api.json(), { error: "guest_forbidden" });
   });
+});
 
 test("P591 - 터널 서브도메인 Host는 모든 경로를 /t/<id>/...로 rewrite하고, 다른 Host는 그대로다", () => {
   const id = "abcdefghijklmnop";
