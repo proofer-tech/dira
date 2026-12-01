@@ -9000,6 +9000,88 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P591. 공유 링크가 앱의 실제 포트로 가고, 손님 화면의 링크 - 이동 - 자산이 그 터널 안에 머문다 (요구 `6f7810c9`, 왕복 0회)
+
+사람 요구(2026-12-01): *"공유한 프로젝트에 접근했는데 이렇게 뜹니다. 왜죠?"* (첨부: `https://dira.proofer.tech/t/<id>/p/dira`에
+`<urlopen error [Errno 61] Connection refused>`). 홈 대화가 임시 조치한 뒤 이어진 요구: *"지금 공유받은 프로젝트에서 뭐
+누르면 다 본래링크로 가서 실패합니다. 원래 /t/<id>/p/dira/board 로 가는걸 기대하고 보드 클릭 => /p/dira/board 로 감"*.
+
+#### 현재 - 2026-12-01 코드 실측
+
+- `tunnel.py` `app_port()`는 `DIRA_APP_PORT`가 없으면 `7331`이다. 데스크톱 앱은 P549 결정 1에 따라 지난 실행의 포트나 OS가
+  준 빈 포트를 쓰고(`apps/desktop/server-port.ts`, 실측 53956), 그 값을 Electron `userData/server-port`에만 적는다.
+- 호스팅을 켜는 `startTunnel("app")`(`apps/teams/lib/tunnel.ts`)과 keepalive의 `tunnel_keep`(`apps/desktop/mcp-keepalive.sh`)은
+  둘 다 `DIRA_APP_PORT`를 넘기지 않는다. 그래서 손님 요청이 7331로 가고 `Connection refused`가 됐다.
+- `tunnel.py`는 뜰 때 `run/tunnel-<이름>.json`을 자기 pid로 덮어쓸 뿐, 이미 같은 이름으로 떠 있는 에이전트를 확인하지
+  않는다. 실측에서 예전 앱이 띄운 `tunnel.py app`(ppid 1)이 새 에이전트와 같은 터널을 함께 폴링했다.
+- 중계는 `/t/<id>`를 뗀 경로를 앱에 넘기고, 앱은 링크 - `redirect` - `fetch("/api/...")` - `/_next/static/**`을 루트 기준
+  절대 경로로 만든다. 브라우저는 그 주소를 `dira.proofer.tech/<경로>`로 열고, 그 경로는 터널이 아니라 랜딩 배포로 간다.
+  Next의 `basePath` - `assetPrefix`는 빌드 시각 값이라 설치마다 다른 터널 ID를 담을 수 없다.
+- 모든 터널이 출처(origin) 하나 `https://dira.proofer.tech`를 나눠 쓴다. 호스트 A의 화면에서 도는 스크립트가 같은 브라우저에
+  쿠키가 있는 `/t/<B id>/**`를 부를 수 있다(쿠키의 `Path`는 출처 경계가 아니다).
+- `proofer.tech`의 네임서버는 `ns1.vercel-dns.com` - `ns2.vercel-dns.com`이다(`dig NS`). 와일드카드 도메인을 Vercel에서 붙일 수 있다.
+
+#### 결정
+
+1. **앱 서버가 자기 포트를 알린다.** `apps/teams` 서버가 뜨면 `~/.config/dira/run/app.json`에 `{pid, port, started_at}`을
+   쓴다. `tunnel.py`는 요청마다 이 파일을 읽어 포트를 정한다(앱이 다른 포트로 다시 떠도 에이전트를 다시 띄울 필요가 없다).
+2. **한 터널에 에이전트는 하나다. 새로 뜬 쪽이 이긴다.** `tunnel.py <이름>`은 뜰 때 `run/tunnel-<이름>.json`의 pid가
+   살아 있는 `tunnel.py`면 SIGTERM을 보내고 최대 5초 기다린 뒤 자기 pid를 쓴다. 폴링 루프는 매 회 그 파일의 pid가 자기가
+   아니면 끝난다(지금 떠 있는 예전 엔진처럼 신호를 못 받은 쪽도 다음 새 엔진이 밀어낸다).
+3. **앱 대상 터널의 공개 주소는 서브도메인이다.** `https://<id>.dira.proofer.tech`. 앱이 만드는 루트 기준 경로가 그대로
+   터널 안에 머물고, 호스트마다 출처가 갈린다. MCP 대상(`/t/<id>/mcp`)과 포트 대상(`dira tunnel <port>`)의 주소는 안 바꾼다 -
+   OAuth 메타데이터와 이미 등록된 클라이언트가 그 주소를 들고 있다.
+4. **옛 주소 `/t/<id>/...`는 앱 대상에서 계속 받는다.** 화면 이동(`GET` + `Accept: text/html`)은 같은 경로의 서브도메인
+   주소로 `308`, 그 밖(API - 런타임 계약 - 공유 연결)은 지금처럼 전달한다. 이미 복사된 손님 링크와 연결된 공유 워커가 끊기지 않는다.
+
+주도성 5 판단: 접두사 문제는 서브도메인으로 푼다. 후보였던 (가) 응답 본문의 경로 다시 쓰기는 클라이언트가 실행 중에 만드는 `router.push` - `fetch` 경로를 못 잡고, (나) 링크마다 접두사를 붙이는 래퍼는 앱의 모든 링크 - 이동 - fetch - 자산을 고쳐야 하며 새 코드가 빠뜨리면 같은 고장이 다시 난다. 서브도메인은 앱 코드를 고치지 않고, 결정 3의 출처 분리까지 같이 얻는다. P584 결정 1이 서브도메인을 뺀 이유(와일드카드 DNS)는 네임서버가 Vercel이라 더는 걸림돌이 아니다.
+주도성 5 판단: 엔진 `tunnel.py`를 고친다(결정 1 - 2 - 4와 공개 주소). P585가 같은 파일을 같은 근거로 고쳤고, `tickets.py` - `tick.sh` - `dispatch.py`는 안 고친다.
+주도성 5 판단: 포트 전달을 `DIRA_APP_PORT` 환경변수에만 맡기지 않는다. 환경변수는 띄우는 순간의 값이라 앱이 다른 포트로 다시 뜨면 낡는다. `startTunnel`이 환경변수도 같이 넘기는 것은 `run/app.json`이 아직 없을 때를 위한 보조다.
+
+#### 값
+
+| 항목 | 값 |
+|---|---|
+| `run/app.json` | `~/.config/dira/run/app.json`(0600) `{pid, port, started_at}`. 앱 서버 기동 때(`instrumentation.ts` 등록 단계) 쓴다. `port`는 그 서버가 듣는 포트(`process.env.PORT`, 없으면 3000이 아니라 실제로 듣는 값) |
+| `tunnel.py` 포트 순서 | (1) `run/app.json`의 `pid`가 살아 있으면 그 `port` (2) `DIRA_APP_PORT` (3) `7331`. 요청마다 판정한다 |
+| `startTunnel("app")` | 자식 환경에 `DIRA_APP_PORT=<이 서버의 포트>`를 넣는다 |
+| 에이전트 하나 | 결정 2. 밀려난 에이전트는 `run/tunnel.log`에 `tunnel <이름>: replaced by pid <새 pid>` 한 줄을 남기고 rc 0으로 끝난다. 밀려난 쪽은 `run/tunnel-<이름>.json`을 지우지 않는다 |
+| 앱 공개 주소 | `tunnel/app.json`의 `public_url`은 `https://<tunnel_id>.dira.proofer.tech`다. `tunnel.py app`이 뜰 때 `/t/` 꼴이면 이 꼴로 고쳐 쓴다(`tunnel_id`와 `agent_token`은 그대로). 손님 링크는 `<public_url>/p/<프로젝트>`, 공유 워커 링크는 `<public_url>/api/share/v1` |
+| 앱 대상 쿠키 | `dira_tunnel`의 `Path`는 `/`(서브도메인이 출처를 가른다). `/login` - `/oauth/*` 리다이렉트도 `public_url` 기준이다 |
+| 옛 주소 이동 | 결정 4. `tunnel.py`가 앱 대상에서 중계 헤더 `x-dira-public-url`이 `/t/` 꼴이고 `GET` + `Accept: text/html`이면 앱에 보내지 않고 `308 Location: <public_url><경로>[?<쿼리>]`. `x-dira-*` 지우기 전에 읽는다 |
+| Vercel 도메인 | 프로젝트 `dira`(팀 `proofer`)에 `*.dira.proofer.tech`를 붙인다. 되돌리기는 `vercel domains rm '*.dira.proofer.tech' --scope proofer` |
+| 중계 - 서브도메인 | `apps/teams/proxy.ts`(랜딩-only)가 `Host`가 `^([a-z2-7]{16})\.dira\.proofer\.tech$`면 경로와 메서드 무관하게 `/t/<id><경로>`로 rewrite한다(`/_next/**`도 포함 - 랜딩의 자산이 아니라 그 터널의 자산이다). 랜딩 - `/api/**` 404 규칙은 이 갈래 뒤에 있다. 맞지 않는 Host는 지금 그대로다 |
+| 중계 - 헤더 | `x-dira-public-url`은 요청이 들어온 꼴을 따른다: 서브도메인이면 `https://<id>.dira.proofer.tech`, `/t/` 꼴이면 지금처럼 `https://dira.proofer.tech/t/<id>` |
+
+#### 안 하는 것
+
+- MCP 대상과 포트 대상 터널의 주소 바꾸기(결정 3).
+- 앱 코드의 링크 - 이동 - fetch에 접두사 붙이기.
+- 데스크톱 포트 선택 규칙(P549) 바꾸기. Electron `userData/server-port`는 그대로 둔다.
+- 손님이 연 탭을 새 주소로 옮기는 안내 문구. 결정 4의 `308`이 옮긴다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P591-1 | 엔진 `tunnel.py` - 포트 순서(`run/app.json` 우선) - 에이전트 하나(새 쪽이 이긴다) + 테스트 | developer | - | 발행 예정 |
+| P591-2 | 앱 - 서버 기동 때 `run/app.json` 쓰기 - `startTunnel("app")`에 `DIRA_APP_PORT` + 테스트 | developer | - | 발행 예정 |
+| P591-3 | 중계 - Vercel `*.dira.proofer.tech` 도메인 - `proxy.ts` 서브도메인 rewrite - `x-dira-public-url` 꼴 + 테스트 | developer | - | 발행 예정 |
+| P591-4 | 엔진 `tunnel.py` - 앱 대상 공개 주소 서브도메인 꼴 - 쿠키 `Path=/` - 옛 주소 `308` + 테스트 | developer | P591-1 | 발행 예정 |
+| P591-5 | 매뉴얼 - `collaborate.md` 손님 링크 - 공유 워커 링크 꼴, `privacy.md` 터널 공개 주소 문장 (ko - en) | writer | - | 발행 예정 |
+| P591-6 | QA - 데스크톱 앱에서 호스팅을 켜고 손님 브라우저로 링크 - 이동 - 새로 고침 - 옛 주소를 실측 | qa | P591-2, P591-3, P591-4 | 발행 예정 |
+
+**여섯 장이다.** P591-4가 P591-1을 `deps`로 거는 것은 같은 파일 `tunnel.py`의 같은 기동 경로를 고치기 때문이다. P591-6은 세 장이 다 있어야 실측이 된다. designer 0장 - 화면이 안 바뀐다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] 앱을 7331이 아닌 포트로 띄우면 `cat ~/.config/dira/run/app.json`의 `port`가 그 포트이고, 호스팅을 켠 뒤 `https://<id>.dira.proofer.tech/p/<프로젝트>`를 쿠키 없이 열면 `Connection refused`가 아니라 손님 로그인 화면이다.
+- [ ] 앱을 끄고 다른 포트로 다시 띄우면, `tunnel.py app`을 다시 띄우지 않아도 같은 링크가 새 포트의 앱 화면을 낸다.
+- [ ] `tunnel.py app`을 하나 띄운 채 하나 더 띄우면 5초 안에 `ps ax | grep -c '[t]unnel.py app'`이 1이고, `run/tunnel.log`에 `replaced by pid` 줄이 있다.
+- [ ] 승인된 손님 브라우저에서 보드 - 티켓 상세 - 에픽 - 스쿼드로 차례로 누르고 새로 고침해도 주소창이 `https://<id>.dira.proofer.tech/p/<프로젝트>/...`에 머물고, 개발자 도구 네트워크 탭에 `dira.proofer.tech`(서브도메인 없음)로 간 요청이 없다.
+- [ ] `curl -sI -H 'Accept: text/html' https://dira.proofer.tech/t/<id>/p/<프로젝트>/board`가 `308`이고 `location`이 `https://<id>.dira.proofer.tech/p/<프로젝트>/board`다. 같은 주소의 `Accept: application/json` 요청은 `308`이 아니다.
+- [ ] 설정 호스팅 절과 프로젝트 `호스팅` 절의 손님 링크가 `https://<id>.dira.proofer.tech/p/<프로젝트>` 꼴이다.
+- [ ] `https://dira.proofer.tech/`(랜딩)과 MCP 공개 주소 `https://dira.proofer.tech/t/<id>/mcp`가 바꾸기 전과 같게 응답한다.
+- [ ] `python3 test_tunnel.py`(엔진)와 `cd apps/teams && pnpm test` - `pnpm exec tsc --noEmit`이 통과한다.
+
 ### P590. 프로젝트가 손님에게 열려 있으면 프로젝트 화면의 status bar에 `공유중`이 보인다 (요구 `e09f10f3`, 왕복 0회)
 
 사람 요구(2026-12-01): *"프로젝트 공유중이면 statusbar에 공유중이라는 사실을 알 수 있게 표시해주세요"*
