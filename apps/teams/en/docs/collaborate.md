@@ -1,7 +1,7 @@
 # Working with colleagues
 
-> If Settings has no `Hosting` section, or the head of the workers screen has no `Share a worker`
-> button, your version does not include this feature yet. Update the app, then follow this chapter.
+> If Settings has no `Hosting` section when you pick a project node, or the head of the workers screen
+> has no `Share a worker` button, your version does not include this feature yet. Update the app, then follow this chapter.
 
 To work with colleagues, either open your project to them (hosting) or lend your worker to their
 project (a shared worker). In both cases each person's own computer does the work; there is no
@@ -9,7 +9,7 @@ server. `dira.proofer.tech` only relays requests and responses between the two c
 
 This chapter calls the three people by these names.
 
-- **Host**: the person who has the project and the queue. The host turns on hosting, adds shared workers, and merges the results.
+- **Host**: the person who has the project and the queue. The host picks the projects to open to guests, adds shared workers, and merges the results.
 - **Guest**: a person the host approved. A guest comes in with just a browser and does not need to install dira.
 - **Worker owner**: the person who lends their own worker to the host's project. The host's tickets run on this person's computer.
 
@@ -19,27 +19,49 @@ not isolate that run.
 
 ## Hosting
 
-### Turning it on and sending the link
+### Opening a project and sending the link
 
-In the `Hosting` section of Settings, switch on `Turn on hosting`. Through `dira tunnel app`, the app
-opens one public address to the app that is running now (default port 7331), and registers it so the
-tunnel comes back up when the app restarts.
+Hosting is opened separately for each project. A guest gets into only the projects the host has
+opened, and a project that is not open has no guest link.
 
-Once it is on, each project gets a guest link and a copy button.
+In the project list, press the gear on the row of the project you want to show guests. `Settings`
+opens with that project node already selected. In the `Hosting` section under the `Name` section,
+switch on `Open this project`.
+
+If this computer has no tunnel yet, the app uses `dira tunnel app` to open one public address to the
+app that is running now (default port 7331), and registers it so the tunnel comes back up when the
+app restarts. While the tunnel is coming up, the section shows
+`Opening the connection. The address appears in a moment`. Once the address appears, this project's
+guest link and a copy button show up in that spot.
 
 ```
 https://dira.proofer.tech/t/<tunnel ID>/p/<project>
 ```
 
-Send this link to the colleague you want to bring in. The link differs for each project, and a guest
-can see only the one project named in the link.
+Send this link to the colleague you want to bring in. A guest can see only the one project named in
+the link. To show another project too, open it separately in that project's `Hosting` section and
+send that link separately.
+
+Right after the app is updated, every project is closed. This is true even if you had hosting on in
+an earlier version. A guest you already approved comes in without approval when you reopen that
+project.
+
+### Seeing the open projects at a glance
+
+The common `Hosting` node in the Settings tree has no switch. It lists only the projects that are open
+right now, one line each, and every line has the name, the number of guests, a copy-link button, and
+a `Manage` button. `Manage` takes you to the `Hosting` section of that project node. If no project is
+open, it shows `No project is open`.
+
+Use this list when you want to check what is open to the outside. You do not open or close projects
+here; you do that on each project node.
 
 ### Approving a guest
 
 The first time a guest opens the link, a login screen appears. When the guest types a name of 1 to 40
 characters in the `Name` field, a confirmation code appears on the screen.
 
-At the same moment a card appears in the host's app.
+At the same moment a card appears in the `Hosting` section of that project in the host's app.
 
 ```
 Guest access request - <name> (<confirmation code>)
@@ -50,7 +72,8 @@ is a value the guest types on their own, so dira has no way to confirm it is rea
 what shows that the person you are messaging right now is the right one. If the name is wrong, fix it
 on the card and then approve.
 
-Pick one scope on the card and press `Approve`. If you do not recognize the request, press `Deny`.
+Pick one scope on the card and press `Approve`. If you do not recognize the request, press `Deny`. A request for a project that is closed does not
+get a card; the app denies it right away. The guest screen shows `Denied.`.
 
 | Scope | What the guest can do |
 |---|---|
@@ -82,16 +105,45 @@ and tries to connect again every 60 seconds. Once the host is back on, the guest
 
 ### Managing and removing guests
 
-The guest list in the `Hosting` section shows the name, project, scope, and last-used time. From
-here you can change a scope, or press `Remove` to take a guest out. Removing deletes that guest's
-approval record, and to come in again they must be approved from the start.
+Guests are managed for each project separately. The `Hosting` section of a project node lists only
+that project's guests, and each line has the name, scope, last-used time, and `Remove`. If there are
+no guests, it shows `No guests yet`.
+
+On that line you change the scope between `View` and `Participate`. Pressing `Remove` deletes that
+guest's approval record, and to come in again they must be approved from the start.
 
 A guest's access lasts 30 days and is extended to a new 30 days every time they come in. So a guest
 you approved once keeps coming in until you remove them.
 
-Switching off `Turn on hosting` takes the tunnel down, so nobody can come in. The guest list stays,
-and when you switch it on again the same guests come in without approval. To block a guest for good,
-do not just turn hosting off; press `Remove`.
+### Closing, reopening, and removing
+
+To close a project, switch off `Open this project` in that project's `Hosting` section. Closing,
+reopening, and `Remove` act on guests differently, like this.
+
+| What you do | What happens to guests | Approval record |
+|---|---|---|
+| Close | Every guest of that project cannot get in right away. The guest link disappears too | It stays |
+| Reopen | Guests approved before the close come back in with the same scope, without approval | It is used as it was |
+| `Remove` | That one guest cannot get in. The project stays open | It is deleted |
+
+If guests remain while the project is closed, the section shows this one line.
+
+```
+While closed, these guests cannot get in. Reopen and they are back.
+```
+
+Close the project if you mean to let people back in after a short block, and press `Remove` if you do
+not mean to let that person back in. If you only close, that guest comes back in along with everyone
+else when you reopen the project later.
+
+Other projects are not affected. Closing one project leaves the guests of the other open projects
+coming in as before. When you close the last open project, the tunnel comes down too. But if any one
+of an unused share key, a worker connection waiting for approval, or a registered shared worker
+remains, the tunnel stays up. Shared workers are covered in [Sharing](#sharing) and
+[Registering a shared worker](#registering-a-shared-worker) below.
+
+If you remove a project's registration, that project closes. Even if you register the same folder
+again, it comes back closed, so you have to open it again.
 
 ## Sharing
 
@@ -113,8 +165,8 @@ When you press it, the link and the key appear one time only. The link looks lik
 the window you cannot see the key again, so send it to the host right away. A key works only once,
 and it stops working after 24 hours. If the host could not add it within that time, get a new one.
 
-This computer's tunnel stays up only while an unused key exists or hosting is on. With neither, the
-tunnel comes down by itself.
+This computer's tunnel stays up only while an unused key exists or at least one project is open. With
+neither, the tunnel comes down by itself.
 
 ### Getting push permission on the host's git remote
 
