@@ -4,6 +4,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const PUBLIC_BASE = "https://dira.proofer.tech";
+export const SUBDOMAIN_SUFFIX = "dira.proofer.tech";
 export const MAX_BODY = 4 * 1024 * 1024;
 const MAX_PENDING = 32;
 const MAX_PER_MIN = 600;
@@ -215,7 +216,9 @@ export const publicRequest = (req: Request, id: string, path: string, store: Sto
         if (!DROP_REQ(k)) headers[k] = v;
       });
       headers["x-dira-forwarded-for"] = clientIp(req);
-      headers["x-dira-public-url"] = `${PUBLIC_BASE}/t/${id}`;
+      // P591 결정 3: 서브도메인으로 들어왔으면 그 꼴이 공개 주소다(proxy.ts가 /t/<id>로 rewrite해도 Host는 그대로다)
+      headers["x-dira-public-url"] =
+        req.headers.get("host")?.toLowerCase() === `${id}.${SUBDOMAIN_SUFFIX}` ? `https://${id}.${SUBDOMAIN_SUFFIX}` : `${PUBLIC_BASE}/t/${id}`;
       const reqId = randomBytes(16).toString("hex");
       await s.set(`req:${reqId}`, id, REQ_TTL);
       const u = new URL(req.url);

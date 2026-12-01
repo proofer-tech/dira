@@ -18,7 +18,9 @@ import { decideGuest, guestFromHeaders } from "./lib/guest-scope.ts";
 import { acceptLanguageLocale } from "./lib/site-locale.ts";
 
 export const config = {
-  matcher: ["/", "/p/:path*", "/api/:path*", "/market", "/en", "/en/:path*", "/docs", "/docs/:path*", "/privacy", "/terms",
+  matcher: [
+    // P591: 터널 서브도메인 Host는 `/_next/**`를 포함한 모든 경로를 받는다.
+    { source: "/:path*", has: [{ type: "host", value: "[a-z2-7]{16}\\.dira\\.proofer\\.tech" }] },"/", "/p/:path*", "/api/:path*", "/market", "/en", "/en/:path*", "/docs", "/docs/:path*", "/privacy", "/terms",
     // P585: 터널을 지난 요청은 경로와 무관하게 이 함수를 지난다(손님 판정이 빠지는 경로가 없게).
     // Next가 정적 리터럴로 읽어야 해서 여기에 `has`로 둔다. 로컬 요청에는 맞지 않는다.
     { source: "/((?!_next/static|_next/image).*)", has: [{ type: "header", key: "x-dira-via-tunnel" }] },
@@ -101,7 +103,16 @@ function guestGate(request: NextRequest): NextResponse | null {
   );
 }
 
+/** P591 결정 3 - `<id>.dira.proofer.tech` 요청은 경로·메서드와 무관하게 `/t/<id><경로>`로 rewrite한다. */
+const TUNNEL_HOST = /^([a-z2-7]{16})\.dira\.proofer\.tech$/;
+
 export function proxy(request: NextRequest) {
+  const m = TUNNEL_HOST.exec((request.headers.get("host") ?? "").toLowerCase());
+  if (m) {
+    const url = request.nextUrl.clone();
+    url.pathname = `/t/${m[1]}${url.pathname === "/" ? "" : url.pathname}`;
+    return NextResponse.rewrite(url);
+  }
   if (request.headers.has("x-dira-via-tunnel")) {
     const denied = guestGate(request);
     if (denied) return denied;

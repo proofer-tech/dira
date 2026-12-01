@@ -174,4 +174,22 @@ test("P592 - 손님이 허용 밖 화면을 열면 403 카드, API는 JSON 403",
     assert.strictEqual(api.status, 403);
     assert.deepStrictEqual(await api.json(), { error: "guest_forbidden" });
   });
+
+test("P591 - 터널 서브도메인 Host는 모든 경로를 /t/<id>/...로 rewrite하고, 다른 Host는 그대로다", () => {
+  const id = "abcdefghijklmnop";
+  const sub = { headers: { host: `${id}.dira.proofer.tech` } };
+  for (const [path, want] of [["/p/x", `/t/${id}/p/x`], ["/_next/static/a.js", `/t/${id}/_next/static/a.js`], ["/api/y", `/t/${id}/api/y`], ["/", `/t/${id}`]]) {
+    process.env.DIRA_LANDING_ONLY = "1";
+    try {
+      const res = proxy(req(path, sub));
+      assert.strictEqual(res.status, 200, path);
+      assert.strictEqual(res.headers.get("x-middleware-rewrite"), `http://localhost:7331${want}`, path);
+    } finally {
+      delete process.env.DIRA_LANDING_ONLY;
+    }
+  }
+  const other = proxy(req("/docs", { headers: { host: "dira.proofer.tech" } }));
+  assert.ok(!other.headers.get("x-middleware-rewrite")?.includes("/t/"));
+  const bad = proxy(req("/", { headers: { host: "short.dira.proofer.tech" } }));
+  assert.ok(!bad.headers.get("x-middleware-rewrite")?.includes("/t/"));
 });
