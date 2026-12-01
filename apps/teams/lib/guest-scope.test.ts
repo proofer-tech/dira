@@ -144,3 +144,23 @@ test("P586: 손님이 있고 프로젝트가 닫혀 있으면 보드와 정적 �
   }
   assert.strictEqual(decideGuest({ method: "GET", pathname: "/api/runtime/v1/x", guest: null, projectOpen: false }), "allow");
 });
+
+test("P595 - 손님의 자기 프로젝트 홈은 보드로 307, 남의 것과 닫힌 것은 403, 홈 액션 POST는 403", () => {
+  const h = (scope: string, project = "x") => ({
+    "x-dira-via-tunnel": "1", "x-dira-guest-id": "g1", "x-dira-guest-project": project, "x-dira-guest-scope": scope,
+  });
+  setProjectOpen("x", true);
+  for (const [u, want] of [["/p/x", "/p/x/board"], ["/p/x/", "/p/x/board"], ["/p/x?a=1", "/p/x/board?a=1"]]) {
+    const r = proxy(req(u, h("view")));
+    assert.strictEqual(r.status, 307, u);
+    assert.strictEqual(r.headers.get("location"), want, u);
+    assert.ok(!next(r), u);
+  }
+  assert.strictEqual(proxy(req("/p/y", h("view"))).status, 403);
+  assert.strictEqual(proxy(req("/p/x", { ...h("edit"), "next-action": "abc" }, "POST")).status, 403);
+  assert.ok(next(proxy(req("/p/x/board", { ...h("edit"), "next-action": "abc" }, "POST"))));
+  assert.ok(next(proxy(req("/p/x")))); // 손님 헤더 없는 호스트는 홈 그대로
+  setProjectOpen("x", false);
+  assert.strictEqual(proxy(req("/p/x", h("view"))).status, 403);
+  setProjectOpen("x", true);
+});

@@ -14,7 +14,7 @@ export interface Guest { id: string; project: string; scope: Scope; name: string
 
 /** 페이지 경로 -> 등급. `[project]`는 손님의 프로젝트와 같을 때만 열린다. 표에 없으면 deny. */
 export const PAGES: Record<string, Class> = {
-  "/p/[project]": "view",
+  "/p/[project]": "deny", // P595: 홈은 손님에게 닫힌다. 자기 프로젝트 홈 GET/HEAD는 proxy가 보드로 307 보낸다
   "/p/[project]/board": "view",
   "/p/[project]/tickets/[hash]": "view",
   "/p/[project]/epics/[[...epic]]": "view",
@@ -83,7 +83,7 @@ export const ACTIONS: Record<string, Record<string, Class>> = {
 };
 
 /** 액션 POST를 `참여` 손님에게 여는 페이지(그 파일에 `edit` 액션이 있는 자리). 판정 근거는 위 ponytail. */
-const ACTION_HOSTS = ["/p/[project]", "/p/[project]/board", "/p/[project]/tickets/[hash]"];
+const ACTION_HOSTS = ["/p/[project]/board", "/p/[project]/tickets/[hash]"];
 
 const STATIC = /^\/(_next\/(static|image)\/|fonts\/|icon\.svg$|manifest\.webmanifest$)/;
 

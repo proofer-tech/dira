@@ -83,6 +83,13 @@ const FORBIDDEN_STYLE =
 function guestGate(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
   const guest = guestFromHeaders(request.headers);
+  // P595: 자기 프로젝트 홈 GET/HEAD는 보드로 보낸다(Location은 호스트 없는 경로라 터널 안에 머문다). 남의 프로젝트와 닫힌 프로젝트는 아래 403이다.
+  const home = /^\/p\/([^/]+)\/?$/.exec(pathname);
+  if (guest && home && (request.method === "GET" || request.method === "HEAD") && isProjectOpen(guest.project)) {
+    let own = false;
+    try { own = decodeURIComponent(home[1]) === guest.project; } catch { /* 깨진 인코딩은 own 아님 */ }
+    if (own) return new NextResponse(null, { status: 307, headers: { location: `/p/${home[1]}/board${request.nextUrl.search}` } });
+  }
   const verdict = decideGuest({
     method: request.method,
     pathname,
