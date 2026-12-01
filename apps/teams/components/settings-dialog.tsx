@@ -2703,7 +2703,7 @@ export function SettingsDialog({
   auth,
   trigger = "icon",
   project = null,
-  initialNode = "claude",
+  initialNode: initialNodeProp,
   open: openProp,
   onOpenChange: onOpenChangeProp,
   onUnregistered,
@@ -2754,6 +2754,8 @@ export function SettingsDialog({
   // `initialNode`가 `"project"`다(결정 3) — `controlled` 인스턴스는 대상이 바뀔 때마다 호출부가
   // `key`로 이 컴포넌트를 다시 마운트하므로(`projects-ui.tsx`·`project-switcher.tsx`) 이 초기값이
   // 그때마다 다시 먹는다.
+  // P588 결정 1: 안 주면 프로젝트를 받은 다이얼로그는 `project`, 아니면 `claude`다(`needsAuth`는 여는 자리에서 `claude`가 이긴다).
+  const initialNode: SettingsNode = initialNodeProp ?? (project ? "project" : "claude");
   const [activeNode, setActiveNode] = useState<SettingsNode>(initialNode);
   // 워커 노드 맨 아래 `고급`(P545 결정 2) - 기본으로 접혀 있고 비상정지 배너 링크만 펼쳐서 연다
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -3099,7 +3101,7 @@ export function SettingsDialog({
           setOpen(true);
           // 토큰이 없어 인증이 필요하면 열자마자 그 경로가 보인다 — 클릭을 더 요구하지 않는다.
           setAddOpen(needsAuth);
-          setActiveNode("claude");
+          setActiveNode(needsAuth ? "claude" : initialNode);
           // §0-18 §읽는 쪽 — 이 함수 몸통이 직접 쓰는 세 자리(설명·트리거 문구·힌트)의 상태.
           // `TokensSection`은 자기 몫을 자기가 읽는다(위 그 컴포넌트의 effect).
           void readMultitokenAction().then(setMultiToken);

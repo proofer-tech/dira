@@ -171,3 +171,10 @@ test("Vercel 줄: 연결 직후와 설정을 열 때 동기화하고, 연결 안
   // 결과 반영 전에 live ref로 프로젝트가 같은지 본다
   assert.match(v, /const syncNow = async \(mine: string\) => \{\s*const r = await vercelSyncAction\(mine\);\s*if \(live\.current !== mine\) return;/);
 });
+
+test("P588 첫 선택: initialNode 기본값은 project 유무로 갈리고, 여는 분기는 needsAuth면 claude, 아니면 initialNode다", () => {
+  assert.ok(s.includes('initialNode: initialNodeProp,'), "initialNode의 고정 기본값 claude가 남아 있다");
+  assert.ok(s.includes('initialNodeProp ?? (project ? "project" : "claude")'), "기본값 규칙이 없다");
+  assert.ok(s.includes('setActiveNode(needsAuth ? "claude" : initialNode);'), "여는 분기 규칙이 없다");
+  assert.ok(!s.includes('setActiveNode("claude");'), "여는 분기에 claude 고정이 남아 있다");
+});
