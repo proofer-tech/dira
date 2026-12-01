@@ -653,6 +653,12 @@ def reply(status, body=b"", headers=None):
 
 def forward(name, target, req):
     """요청 하나를 대상에 보내 {status, headers, body_b64}를 돌려준다."""
+    if name == "app" and req.get("method", "GET").upper() == "GET" and "text/html" in hget(req, "accept") \
+            and "/t/" in hget(req, "x-dira-public-url"):
+        pub = (read_json(tunnel_file(name)) or {}).get("public_url")
+        if pub and "/t/" not in pub:  # 옛 /t/ 주소의 화면 이동은 서브도메인으로 옮긴다
+            loc = pub + req["path"] + ("?" + req["query"] if req.get("query") else "")
+            return reply(308, b"", {"Location": loc})
     denied = gate(name, req)
     if denied:
         return reply(denied[0], denied[2], denied[1])
@@ -712,6 +718,8 @@ def ensure_tunnel(name, target):
         d = json.loads(body)
         t = {k: d[k] for k in ("tunnel_id", "agent_token", "public_url")}
     t["target"] = target
+    if name == "app" and "/t/" in t.get("public_url", ""):
+        t["public_url"] = "https://%s.dira.proofer.tech" % t["tunnel_id"]  # P591: 앱은 서브도메인 꼴
     write_json(tunnel_file(name), t)
     return t
 

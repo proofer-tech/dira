@@ -375,6 +375,48 @@ class App(unittest.TestCase):
         self.assertIn(b"<form", self.g("/login", query="next=/p/pj&name=" + "a" * 41, headers=h)[2])
 
 
+class Subdomain(unittest.TestCase):
+    """P591-4: 앱 공개 주소는 서브도메인, 옛 /t/ 화면 이동은 308."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        os.environ["HOME"] = self.home
+        self.local = serve(Local)
+        os.environ["DIRA_APP_PORT"] = str(self.local.server_port)
+        Local.seen.clear()
+
+    def tearDown(self):
+        self.local.shutdown()
+
+    def test_ensure_rewrites_app_only(self):
+        tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://r/t/tA"})
+        t = tunnel.ensure_tunnel("app", "app")
+        self.assertEqual((t["public_url"], t["agent_token"]), ("https://tA.dira.proofer.tech", "a"))
+        self.assertEqual(tunnel.read_json(tunnel.tunnel_file("app"))["public_url"], "https://tA.dira.proofer.tech")
+        tunnel.write_json(tunnel.tunnel_file("mcp"), {"tunnel_id": "tM", "agent_token": "a", "public_url": "https://r/t/tM"})
+        self.assertEqual(tunnel.ensure_tunnel("mcp", "1")["public_url"], "https://r/t/tM")
+
+    def test_cookie_path(self):
+        self.assertIn("Path=/;", tunnel.cookie_str("https://tA.dira.proofer.tech", "x", 5))
+        self.assertIn("Path=/t/tM/;", tunnel.cookie_str("https://r/t/tM", "x", 5))
+
+    def test_308_for_old_html_get(self):
+        tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://tA.dira.proofer.tech", "target": "app"})
+        r = req("/p/x/board", method="GET", headers={"Accept": "text/html", "X-Dira-Public-Url": "https://r/t/tA"})
+        out = tunnel.forward("app", "app", r)
+        self.assertEqual((out["status"], out["headers"]["Location"]), (308, "https://tA.dira.proofer.tech/p/x/board?a=1"))
+        self.assertEqual(Local.seen, [])
+        # JSON 요청과 서브도메인 꼴 요청은 전달(게이트는 쿠키 없음 401)
+        for h in ({"Accept": "application/json", "X-Dira-Public-Url": "https://r/t/tA"},
+                  {"Accept": "text/html", "X-Dira-Public-Url": "https://tA.dira.proofer.tech"}):
+            self.assertNotEqual(tunnel.forward("app", "app", req("/p/x", method="GET", headers=h))["status"], 308)
+
+    def test_mcp_unchanged(self):
+        tunnel.write_json(tunnel.tunnel_file("mcp"), {"tunnel_id": "tM", "agent_token": "a", "public_url": "https://r/t/tM", "target": "1"})
+        h = {"Accept": "text/html", "X-Dira-Public-Url": "https://r/t/tM"}
+        self.assertNotEqual(tunnel.forward("mcp", "1", req("/x", method="GET", headers=h))["status"], 308)
+
+
 class AppPort(unittest.TestCase):
     """app_port 순서(P591 결정 1)와 같은 터널 에이전트 교체(결정 2)."""
 
