@@ -97,3 +97,31 @@ test("ko-en: 외부 접속 글자 전부가 영어판에 있고 영어로 나온
   assert.strictEqual(t("en", "settings.mcp.remote.label"), "Remote access");
   assert.strictEqual(t("ko", "settings.mcp.remote.label"), "외부 접속");
 });
+
+test("P591: writeAppJson이 PORT와 pid를 0600 run/app.json에 쓴다", () => {
+  process.env.PORT = "7444";
+  T.writeAppJson();
+  const f = path.join(LOCAL, "run", "app.json");
+  const j = JSON.parse(readFileSync(f, "utf8"));
+  assert.equal(j.port, 7444);
+  assert.equal(j.pid, process.pid);
+  assert.equal(statSync(f).mode & 0o777, 0o600);
+});
+
+test("P591: startTunnel(app)이 자식 환경에 DIRA_APP_PORT를 넣는다", async () => {
+  process.env.PORT = "7555";
+  const fake = path.join(LOCAL, "eng");
+  mkdirSync(fake, { recursive: true });
+  const out = path.join(LOCAL, "env-out");
+  writeFileSync(path.join(fake, "tunnel.py"), `import os\nopen(${JSON.stringify(out)},"w").write(os.environ.get("DIRA_APP_PORT",""))\n`);
+  const prev = process.env.DIRA_TUNNEL_PY;
+  process.env.DIRA_TUNNEL_PY = path.join(fake, "tunnel.py");
+  try {
+    assert.equal(T.startTunnel("app"), true);
+    for (let i = 0; i < 50 && !readdirSync(LOCAL).includes("env-out"); i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(readFileSync(out, "utf8"), "7555");
+  } finally {
+    if (prev === undefined) delete process.env.DIRA_TUNNEL_PY; else process.env.DIRA_TUNNEL_PY = prev;
+  }
+});

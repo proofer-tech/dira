@@ -231,11 +231,19 @@ export function tunnelPy(): string | null {
   return cands.find((c) => existsSync(c)) ?? null;
 }
 
+/** P591: 이 서버가 듣는 포트. 데스크톱은 `PORT`로 넘기고, 없으면 dev/start 스크립트 기본값 7331이다. */
+export const appPort = (): number => Number(process.env.PORT) || 7331;
+
+/** P591: `run/app.json`에 `{pid, port, started_at}`을 쓴다(0600). tunnel.py가 요청마다 읽어 포트를 정한다. */
+export function writeAppJson(): void {
+  atomicWrite(path.join(path.dirname(registryPath()), "run", "app.json"), JSON.stringify({ pid: process.pid, port: appPort(), started_at: new Date().toISOString() }));
+}
+
 /** 스위치를 켠다: `tunnel.py <대상>`을 떼어 띄운다(처음 뜰 때 터널과 `<대상>.json`을 만든다). 그 뒤 상주는 keepalive가 맡는다. */
 export function startTunnel(target: "mcp" | "app" = "mcp"): boolean {
   const py = tunnelPy();
   if (!py) return false;
-  const child = spawn("python3", [py, target], { detached: true, stdio: "ignore" });
+  const child = spawn("python3", [py, target], { detached: true, stdio: "ignore", env: { ...process.env, DIRA_APP_PORT: String(appPort()) } });
   child.on("error", () => {});
   child.unref();
   return true;
