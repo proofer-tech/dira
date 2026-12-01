@@ -9062,12 +9062,12 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P591-1 | 엔진 `tunnel.py` - 포트 순서(`run/app.json` 우선) - 에이전트 하나(새 쪽이 이긴다) + 테스트 | developer | - | 발행 예정 |
-| P591-2 | 앱 - 서버 기동 때 `run/app.json` 쓰기 - `startTunnel("app")`에 `DIRA_APP_PORT` + 테스트 | developer | - | 발행 예정 |
-| P591-3 | 중계 - Vercel `*.dira.proofer.tech` 도메인 - `proxy.ts` 서브도메인 rewrite - `x-dira-public-url` 꼴 + 테스트 | developer | - | 발행 예정 |
-| P591-4 | 엔진 `tunnel.py` - 앱 대상 공개 주소 서브도메인 꼴 - 쿠키 `Path=/` - 옛 주소 `308` + 테스트 | developer | P591-1 | 발행 예정 |
-| P591-5 | 매뉴얼 - `collaborate.md` 손님 링크 - 공유 워커 링크 꼴, `privacy.md` 터널 공개 주소 문장 (ko - en) | writer | - | 발행 예정 |
-| P591-6 | QA - 데스크톱 앱에서 호스팅을 켜고 손님 브라우저로 링크 - 이동 - 새로 고침 - 옛 주소를 실측 | qa | P591-2, P591-3, P591-4 | 발행 예정 |
+| P591-1 | 엔진 `tunnel.py` - 포트 순서(`run/app.json` 우선) - 에이전트 하나(새 쪽이 이긴다) + 테스트 | developer | - | 발행 `991a7414` |
+| P591-2 | 앱 - 서버 기동 때 `run/app.json` 쓰기 - `startTunnel("app")`에 `DIRA_APP_PORT` + 테스트 | developer | - | 발행 `e846c6ce` |
+| P591-3 | 중계 - Vercel `*.dira.proofer.tech` 도메인 - `proxy.ts` 서브도메인 rewrite - `x-dira-public-url` 꼴 + 테스트 | developer | - | 발행 `91d84175` |
+| P591-4 | 엔진 `tunnel.py` - 앱 대상 공개 주소 서브도메인 꼴 - 쿠키 `Path=/` - 옛 주소 `308` + 테스트 | developer | P591-1 | 발행 `86849a64` |
+| P591-5 | 매뉴얼 - `collaborate.md` 손님 링크 - 공유 워커 링크 꼴, `privacy.md` 터널 공개 주소 문장 (ko - en) | writer | - | 발행 `939800ef` |
+| P591-6 | QA - 데스크톱 앱에서 호스팅을 켜고 손님 브라우저로 링크 - 이동 - 새로 고침 - 옛 주소를 실측 | qa | P591-2, P591-3, P591-4 | 발행 `9fc6fd03` |
 
 **여섯 장이다.** P591-4가 P591-1을 `deps`로 거는 것은 같은 파일 `tunnel.py`의 같은 기동 경로를 고치기 때문이다. P591-6은 세 장이 다 있어야 실측이 된다. designer 0장 - 화면이 안 바뀐다. 에픽을 안 연다.
 
