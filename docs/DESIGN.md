@@ -9000,6 +9000,81 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P586. 호스팅을 프로젝트 단위로 열고 닫고, 손님 권한을 그 프로젝트 설정에서 관리한다 (요구 `aad8404c`, 왕복 0회)
+
+사람 요구(2026-12-01): *"호스팅은 프로젝트 단위로 열고닫고, 권한관리하길 원합니다. 지금은 열면 다열리네요"*
+
+#### 현재 - 2026-12-01 코드 실측
+
+- 설정 공통 노드 `호스팅`에 스위치가 하나뿐이다(`setHostingAction(on)` -> `startTunnel("app")`). 켜면 `readHostingAction`이
+  등록된 프로젝트 **전부**에 손님 링크 `<공개 주소>/p/<id>`를 만든다.
+- `tunnel.py`는 어느 `/p/<id>`로 온 로그인이든 손님 승인 파일을 만들고, 앱 승인 카드는 프로젝트를 가리지 않고 뜬다.
+- `lib/guest-scope.ts`의 `decideGuest`는 grant의 프로젝트와 범위만 보고, 그 프로젝트를 호스트가 열었는지는 보지 않는다.
+- 손님 목록(범위 바꾸기 - `내보내기`)은 공통 노드 하나에 모든 프로젝트 손님이 섞여 있다.
+
+#### 결정
+
+1. **열림은 프로젝트마다 따로다.** 열린 프로젝트만 손님 링크가 있고, 손님 승인 카드가 뜨고, 손님 요청이 통과한다. 닫힌
+   프로젝트로 온 손님 요청은 grant가 있어도 `403`이다.
+2. **표시 파일 하나가 열림의 정본이다.** `~/.config/dira/hosting/<프로젝트 id>/open.json`(0600, `{opened_at}`)이 있으면 열림이다.
+   P585 `workers.json`과 같은 폴더다.
+3. **터널은 열린 프로젝트가 하나라도 있으면 뜬다.** P585 `tunnelWanted`의 "호스팅이 켜져 있다"를 "열린 프로젝트가 하나 이상
+   있다"로 바꾼다. 공유 키 - 승인 대기 연결 - 등록된 원격 워커 때문에 떠 있어야 하는 이유는 그대로다. 마지막 프로젝트를
+   닫아도 다른 이유가 남아 있으면 터널은 안 내려간다.
+4. **권한 관리는 그 프로젝트 설정에서 한다.** 설정 트리의 프로젝트 노드 패널에 `호스팅` 절을 더한다. 공통 노드 `호스팅`은
+   스위치를 없애고 열린 프로젝트 목록으로 바꾼다.
+5. **닫아도 손님 grant는 남는다.** 다시 열면 같은 손님이 승인 없이 들어온다(P585 스위치를 끌 때와 같은 규칙). 손님을
+   완전히 막는 것은 `내보내기`다.
+6. **엔진은 안 고친다.** `tunnel.py`는 지금처럼 어느 프로젝트든 승인 파일을 만들고, 닫힌 프로젝트의 승인 파일은 앱이
+   읽는 즉시 `deny`로 결정한다. 손님 브라우저는 P584 거절 화면을 본다.
+
+주도성 5 판단: 업데이트 직후에는 모든 프로젝트가 닫힌 상태다. P585 스위치가 켜져 있던 머신에서 `open.json`을 프로젝트마다 만들어 주면 "열면 다 열린다"가 그대로 남기 때문이다. 기존 손님 grant는 남아 있어서 호스트가 그 프로젝트를 열면 다시 들어온다.
+주도성 5 판단: 범위는 P585의 `보기` - `참여` 두 개를 그대로 쓴다. 요구의 "권한관리"는 프로젝트마다 누가 어떤 범위로 들어오는지 보고 바꾸고 내보내는 것으로 읽었다. 화면 단위 권한(예: 온톨로지는 숨김)은 이번에 만들지 않고, 사람이 원하면 다음 요구로 받는다.
+주도성 5 판단: 프로젝트 등록을 해제하면 그 프로젝트의 `open.json`도 지운다. 같은 경로로 다시 등록해도 닫힌 채로 돌아온다.
+
+#### 값
+
+| 항목 | 값 |
+|---|---|
+| 열림 표시 | `~/.config/dira/hosting/<프로젝트 id>/open.json`(0600) `{"opened_at": "<ISO 8601>"}`. 경로는 `lib/remote-workers.ts`의 `hostingDir(id)`를 쓴다. 읽기 함수는 `lib/hosting.ts`의 `isProjectOpen(id)` - `listOpenProjects()`, 쓰기는 `setProjectOpen(id, on)`이다 |
+| 액션 | `setProjectHostingAction(projectId, on): Promise<boolean>` - `readProjectHostingAction(projectId)` -> `{open, link, tunnelUp, guests: GrantRow[], pending: PendingCard[]}`(그 프로젝트 것만). 둘 다 `ownerOnly()`. `setGuestScopeAction` - `revokeGrantAction`은 그대로 쓴다. 옛 `setHostingAction`은 지운다 |
+| 열기 | `open.json`을 쓰고 P585 `adoptTunnel()` 뒤 터널이 없으면 `startTunnel("app")` |
+| 닫기 | `open.json`을 지우고 P585 `reconcileTunnel()`을 부른다(결정 3의 다른 이유가 없으면 터널이 내려간다) |
+| 터널 수명 | `lib/share.ts` `tunnelWanted`의 `hosting` 항을 `listOpenProjects().length > 0`으로 바꾼다. `app.json` 존재로 호스팅을 판정하던 줄은 없어진다 |
+| 손님 판정 | `decideGuest`의 `Probe`에 `projectOpen: boolean`을 더한다. 손님이 있고 `projectOpen`이 false면 정적 자산까지 포함해 전부 `deny`다(`TOKEN_OPEN` - `RUNTIME_OPEN`은 손님 판정 앞이라 그대로다). `proxy.ts`는 손님 헤더가 있을 때만 `isProjectOpen(guest.project)`를 읽는다 |
+| 승인 카드 | `listPending`이 돌려주는 손님 카드 중 프로젝트가 닫혀 있는 것은 그 자리에서 `decidePending(id, "deny")`로 결정하고 목록에서 뺀다. `decidePending`은 닫힌 프로젝트 손님을 `approve`하면 false다 |
+| 프로젝트 `호스팅` 절 | 설정 트리 프로젝트 노드 패널, `이름` 절 아래. (가) 스위치 `이 프로젝트 열기`(en `Open this project`) (나) 열려 있으면 손님 링크와 복사 버튼, 터널이 뜨는 중이면 P585 `settings.hosting.starting` 문구 (다) 이 프로젝트의 손님 승인 카드(P585 `ApproveCard` 그대로) (라) 이 프로젝트 손님 목록: 이름 - 범위 바꾸기 - 마지막 사용 - `내보내기`. 비었으면 `아직 손님이 없습니다`(en `No guests yet`) (마) 닫혀 있고 손님이 있으면 한 줄 `닫혀 있는 동안 이 손님들은 들어오지 못합니다. 다시 열면 그대로 들어옵니다.`(en `While closed, these guests cannot get in. Reopen and they are back.`) |
+| 공통 `호스팅` 노드 | 스위치를 뺀다. 열린 프로젝트 목록(이름 - 손님 수 - 링크 복사 - 그 프로젝트 노드로 가는 `관리`(en `Manage`)) 하나와 안내 한 줄 `프로젝트 설정에서 프로젝트마다 엽니다.`(en `Open each project from its project settings.`). 열린 프로젝트가 없으면 `열린 프로젝트가 없습니다`(en `No project is open`) |
+| 등록 해제 | 프로젝트 등록 해제가 성공하면 `setProjectOpen(id, false)` 뒤 `reconcileTunnel()` |
+| ko-en | 새 문구 전부 두 언어. 설정 검색 색인에 프로젝트 노드의 `호스팅` 항목 하나 |
+
+#### 안 하는 것
+
+- `tunnel.py` 수정(닫힌 프로젝트 로그인을 엔진에서 막기). 앱이 승인 파일을 바로 `deny`로 결정한다.
+- 새 범위 - 화면 단위 권한 - 손님 초대 링크(미리 승인).
+- 손님 grant를 프로젝트 닫기와 함께 지우는 것.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P586-1 | 앱 서버 층 - `lib/hosting.ts`(열림 표시) - 액션 둘 - 옛 `setHostingAction` 삭제 - `tunnelWanted` - `decideGuest` `projectOpen` - `proxy.ts` - 승인 카드 자동 거절 - 등록 해제 정리 + 테스트 | developer | - | 발행 `e699596e` |
+| P586-2 | 앱 화면 - 프로젝트 노드 `호스팅` 절 - 공통 `호스팅` 노드 목록화 - 검색 색인 + ko-en + 테스트 | developer | P586-1 | 발행 `6f292c24` |
+| P586-3 | 매뉴얼 `collaborate.md` 호스팅 절 - 프로젝트마다 열기 - 닫기 - 손님 관리 자리 | writer | - | 발행 `90dd9663` |
+| P586-4 | 영어판 - P586-3의 같은 절 | translator | P586-3 | 발행 `950900e6` |
+| P586-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P586-1, P586-2 | 발행 `3ff3d379` |
+
+P586-2가 P586-1을 기다리는 것은 화면이 부르는 액션과 `GrantRow` - `PendingCard` 필터가 P586-1에서 생기기 때문이다. 매뉴얼은 위 표를 글감으로 바로 쓴다. designer 0장 - P585 설정 절 - 카드 - 목록 모양을 그대로 쓴다. 에픽 `P586`을 연다.
+
+#### 수용조건
+
+- [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `grep -rn setHostingAction apps/teams --include='*.ts*' | grep -v node_modules`의 출력이 비어 있다.
+- [ ] 프로젝트 둘(A, B)이 있을 때 A만 열면 `~/.config/dira/hosting/<A id>/open.json`만 생기고, 설정 공통 `호스팅` 노드에 A 한 줄만 보이며, B의 프로젝트 `호스팅` 절에는 손님 링크가 없다.
+- [ ] A의 `보기` 손님 헤더로 `/p/<B id>/board`를 부르면 `403`이고, `/p/<A id>/board`는 통과한다. A를 닫으면 같은 손님의 `/p/<A id>/board`가 `403`이고, 다시 열면 승인 없이 통과한다.
+- [ ] B(닫힘)로 온 손님 로그인의 승인 파일은 앱이 목록을 읽은 뒤 `decision: "deny"`이고 어느 승인 카드에도 안 뜬다. A(열림)로 온 로그인 카드는 A의 프로젝트 `호스팅` 절에만 뜬다.
+- [ ] A의 프로젝트 `호스팅` 절에서 범위를 `참여`로 바꾸면 `oauth.json` 그 grant의 `guest.scope`가 `edit`이고, `내보내기`를 누르면 그 grant가 없어진다. B의 절에는 A 손님이 안 보인다.
+- [ ] 열린 프로젝트가 A 하나이고 공유 키 - 승인 대기 연결 - 원격 워커가 없을 때 A를 닫으면 `~/.config/dira/tunnel/app.json`이 없어진다. 쓰이지 않은 공유 키가 있으면 A를 닫아도 `app.json`이 남는다.
+- [ ] A를 연 채로 A의 등록을 해제하면 `hosting/<A id>/open.json`이 없어진다.
+- [ ] 매뉴얼 `collaborate.md`와 영어판의 호스팅 절이 프로젝트 설정에서 프로젝트마다 연다고 적고, `호스팅 켜기` 문구가 두 파일에 없다.
+
 ### P585. 동료들과 P2P 협업 - 내 프로젝트를 동료에게 호스팅하고, 내 워커를 동료 프로젝트에 공유한다 (요구 `8718fe4f`, 왕복 0회)
 
 사람 요구(2026-12-01): *"프로젝트를 호스팅 할 수 있게 하고, 호스팅된 프로젝트의 컨텍스트(보드, 스쿼드, 프로토콜, 온톨로지,
