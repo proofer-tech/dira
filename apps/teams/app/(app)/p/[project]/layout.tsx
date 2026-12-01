@@ -4,6 +4,8 @@
  *  여러 요청을 처리하므로 전역에 담으면 엉뚱한 큐에 쓰는 사고가 난다. */
 import { homedir, hostname } from "node:os";
 import { headers } from "next/headers";
+import { isProjectOpen, sharingText, type Sharing } from "@/lib/hosting";
+import { listGrants, readHosting } from "@/lib/tunnel";
 import { GuestWatch } from "@/components/guest-watch";
 import { guestFromHeaders, shellFor } from "@/lib/guest";
 import { Suspense } from "react";
@@ -13,6 +15,7 @@ import {
   Bell,
   CircleDot,
   CloudOff,
+  Globe,
   FileDiff,
   MessageSquareReply,
   RotateCcw,
@@ -89,6 +92,16 @@ export default async function ProjectLayout({
   const guest = guestFromHeaders(await headers());
   if (guest && guest.project !== id) notFound();
   const shell = shellFor(projects, guest);
+  // P590 공유중: 손님에게는 링크와 grant 수가 새면 안 되므로 계산하지 않는다.
+  let sharing: Sharing | null = null;
+  if (!guest && isProjectOpen(id)) {
+    const h = readHosting();
+    sharing = {
+      tunnelUp: h.on,
+      link: h.on && h.publicUrl ? `${h.publicUrl}/p/${id}` : null,
+      guests: listGrants().filter((g) => g.guest?.project === id).length,
+    };
+  }
 
   // 전환기 항목의 카운트는 팔레트를 열 때 세지 않고 여기서 한 번에 센다(프로젝트는 한 자릿수).
   const items = await Promise.all(
@@ -389,12 +402,23 @@ export default async function ProjectLayout({
           // ponytail: 엔진 2개는 어느 폭에서도 안 넘친다. 3개는 360–439 · 640–751 · 768–963 ·
           // 1024–1202에서 넘치고 1203px부터 다 뜬다 — 오늘 이 큐의 엔진은 1개다.
           // 3개가 실재하면 그때 넷째 단계를 본다. */}
-      {current.groups.length > 0 && (
+      {(current.groups.length > 0 || sharing) && (
         <footer className="flex h-7 shrink-0 items-center gap-6 overflow-hidden border-t bg-background px-6">
+          {sharing && (
+            <span
+              data-statusbar="sharing"
+              className="flex shrink-0 items-center gap-1 text-xs text-foreground"
+              title={sharingText(locale, sharing).title}
+            >
+              <Globe className="size-3" aria-hidden />
+              {sharingText(locale, sharing).text}
+            </span>
+          )}
           {/* 값을 여기서 `await`하면 외부 GET(최대 5초)이 셸 전체를 붙잡아 보드가 그만큼 늦는다.
               경계를 세워 **껍데기와 엔진 이름을 먼저 세우고 게이지·`%`는 도착하면 채운다**
               (§26 ⑧ 로딩 — 스켈레톤도 스피너도 없다. 높이가 처음부터 28px이라 아무것도 안 밀린다).
               폴링 갱신은 transition이라 fallback이 다시 뜨지 않는다. */}
+          {current.groups.length > 0 && (<>
           <Suspense
             fallback={engines.map((e) => (
               <EngineCell key={e} engine={e} locale={locale} />
@@ -426,6 +450,7 @@ export default async function ProjectLayout({
               {idleNames}
             </span>
           </div>
+          </>)}
         </footer>
       )}
     </>

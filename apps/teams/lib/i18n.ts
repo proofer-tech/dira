@@ -576,6 +576,9 @@ export const ko: Record<string, string> = {
   // status bar (§0-8 · §비주얼 §26 §38).
   "statusbar.idle.allRunning": "없음 — 전원 running",
   "statusbar.idle.none": "없음",
+  "statusbar.sharing": "공유중",
+  "statusbar.sharing.connecting": "공유중 - 연결 중",
+  "statusbar.sharing.guests": "승인된 손님 {n}명",
   // idle 워커 풀의 `sr-only` 접두어 — 앞에 공백 없이 라벨이 바로 붙으므로 **값 자체에 공백을 넣는다**
   // (원문 `<span className="sr-only"> 워커</span>`와 같은 바이트).
   "statusbar.idleSrOnlySuffix": " 워커",
@@ -3757,6 +3760,9 @@ export const en: Record<string, string> = {
   // status bar (§0-8 · §비주얼 §26 §38).
   "statusbar.idle.allRunning": "None — all running",
   "statusbar.idle.none": "None",
+  "statusbar.sharing": "Sharing",
+  "statusbar.sharing.connecting": "Sharing - connecting",
+  "statusbar.sharing.guests": "{n} approved guests",
   // `idle` 라벨 뒤에 공백 없이 바로 붙는다 — **값 자체가 공백으로 연다**(`idle workers w3 w9`).
   "statusbar.idleSrOnlySuffix": " workers",
   "statusbar.nextDispatch.prefix": "next dispatch",

@@ -3,6 +3,7 @@
  *  `root`는 테스트용 주입 자리다(기본은 `hosting/` 전체 폴더). */
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { t, type Locale } from "./i18n.ts";
 import { hostingDir } from "./remote-workers.ts";
 
 const OPEN = "open.json";
@@ -39,4 +40,13 @@ export function setProjectOpen(id: string, on: boolean, root?: string): boolean 
   writeFileSync(file, JSON.stringify({ opened_at: new Date().toISOString() }), { mode: 0o600, flag: "wx" });
   chmodSync(file, 0o600);
   return true;
+}
+
+export type Sharing = { tunnelUp: boolean; link: string | null; guests: number };
+
+/** P590 status bar 공유중: 표시 글자와 툴팁 두 줄. 터널이 안 떴으면 글자와 2줄이 연결 중 문구다. */
+export function sharingText(locale: Locale, s: Sharing): { text: string; title: string } {
+  const l2 = s.tunnelUp && s.link ? s.link : t(locale, "settings.hosting.starting");
+  const l1 = t(locale, "statusbar.sharing.guests").replace("{n}", String(s.guests));
+  return { text: t(locale, s.tunnelUp ? "statusbar.sharing" : "statusbar.sharing.connecting"), title: `${l1}\n${l2}` };
 }
