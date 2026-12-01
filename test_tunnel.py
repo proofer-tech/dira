@@ -8,9 +8,11 @@ from unittest import mock
 from urllib.parse import parse_qs, urlencode, urlsplit
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -371,6 +373,80 @@ class App(unittest.TestCase):
         self.assertEqual(g["guest"], {"name": "철수2", "project": "pj", "scope": "edit"})
         # 이름이 41자면 다시 폼
         self.assertIn(b"<form", self.g("/login", query="next=/p/pj&name=" + "a" * 41, headers=h)[2])
+
+
+class AppPort(unittest.TestCase):
+    """app_port 순서(P591 결정 1)와 같은 터널 에이전트 교체(결정 2)."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        os.environ["HOME"] = self.home
+        os.environ.pop("DIRA_APP_PORT", None)
+        os.makedirs(os.path.join(self.home, ".config", "dira", "run"), exist_ok=True)
+
+    def app_json(self, pid, port):
+        tunnel.write_json(os.path.join(tunnel.cfg(), "run", "app.json"), {"pid": pid, "port": port})
+
+    def dead_pid(self):
+        p = subprocess.Popen([sys.executable, "-c", "pass"])
+        p.wait()
+        return p.pid
+
+    def test_live_app_json_wins(self):
+        os.environ["DIRA_APP_PORT"] = "1111"
+        self.app_json(os.getpid(), 4242)
+        self.assertEqual(tunnel.app_port(), "4242")
+
+    def test_dead_app_json_falls_to_env(self):
+        os.environ["DIRA_APP_PORT"] = "1111"
+        self.app_json(self.dead_pid(), 4242)
+        self.assertEqual(tunnel.app_port(), "1111")
+
+    def test_neither_gives_7331(self):
+        self.assertEqual(tunnel.app_port(), "7331")
+
+    def test_forward_uses_app_json_port(self):
+        local = serve(Local)
+        Local.seen.clear()
+        self.app_json(os.getpid(), local.server_port)
+        tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://r/t/tA", "target": "app"})
+        out = tunnel.forward("app", "app", req("/api/runtime/v1/runtimes", method="POST", headers={"X-Dira-Guest-Scope": "edit"}))
+        local.shutdown()
+        self.assertEqual(out["status"], 201)
+
+    def test_replace_old_terms_live_tunnel_py(self):
+        # 이름에 tunnel.py가 들어간 스크립트로 옛 에이전트를 흉내 낸다
+        d = tempfile.mkdtemp()
+        script = os.path.join(d, "tunnel.py")
+        with open(script, "w") as f:
+            f.write("import time\ntime.sleep(60)\n")
+        old = subprocess.Popen([sys.executable, script])
+        time.sleep(0.3)
+        tunnel.write_json(tunnel.run_file("app"), {"pid": old.pid})
+        tunnel.replace_old("app")
+        self.assertIsNotNone(old.wait(timeout=1))
+
+    def test_replace_old_leaves_non_tunnel_pid(self):
+        other = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(5)"])
+        tunnel.write_json(tunnel.run_file("app"), {"pid": other.pid})
+        tunnel.replace_old("app")
+        self.assertIsNone(other.poll())
+        other.kill()
+        other.wait()
+
+    def test_serve_loop_exits_when_replaced(self):
+        tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://r/t/tA", "target": "app"})
+        tunnel.write_json(tunnel.run_file("app"), {"pid": 1})
+        with mock.patch.object(tunnel, "replace_old"), mock.patch.object(tunnel, "poll_once", side_effect=AssertionError):
+            # replace_old를 막아 두면 serve가 run 파일을 자기 pid로 쓰므로, 쓴 직후 다른 pid로 바꾸는 poll 대용을 쓴다
+            def steal(*a):
+                tunnel.write_json(tunnel.run_file("app"), {"pid": 424242})
+                return True
+            with mock.patch.object(tunnel, "poll_once", side_effect=steal):
+                tunnel.serve("app", "app")
+        self.assertEqual(tunnel.read_json(tunnel.run_file("app"))["pid"], 424242)
+        with open(os.path.join(tunnel.cfg(), "run", "tunnel.log")) as f:
+            self.assertIn("tunnel app: replaced by pid 424242", f.read())
 
 
 if __name__ == "__main__":

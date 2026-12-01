@@ -21,8 +21,10 @@ import json
 import os
 import re
 import secrets
+import signal
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -578,8 +580,50 @@ def dict_cors(r):
     return r
 
 
+def alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def app_port():
+    """요청마다 (1) 살아 있는 앱의 run/app.json port (2) DIRA_APP_PORT (3) 7331 (P591 결정 1)."""
+    r = read_json(os.path.join(cfg(), "run", "app.json")) or {}
+    if r.get("port") and alive(r.get("pid")):
+        return str(r["port"])
     return os.environ.get("DIRA_APP_PORT") or DEFAULT_APP_PORT
+
+
+def is_tunnel_py(pid):
+    try:
+        cmd = subprocess.run(["ps", "-p", str(int(pid)), "-o", "command="], capture_output=True, text=True).stdout
+    except (OSError, ValueError):
+        return False
+    return "tunnel.py" in cmd
+
+
+def log_line(msg):
+    try:
+        with open(os.path.join(cfg(), "run", "tunnel.log"), "a") as f:
+            f.write("%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S%z"), msg))
+    except OSError:
+        pass
+
+
+def replace_old(name):
+    """같은 터널의 옛 에이전트가 살아 있는 tunnel.py면 SIGTERM하고 최대 5초 기다린다 (P591 결정 2)."""
+    r = read_json(run_file(name)) or {}
+    pid = r.get("pid")
+    if not pid or pid == os.getpid() or not alive(pid) or not is_tunnel_py(pid):
+        return
+    os.kill(int(pid), signal.SIGTERM)
+    log_line("tunnel %s: replaced by pid %s" % (name, os.getpid()))
+    for _ in range(50):
+        if not alive(pid):
+            return
+        time.sleep(0.1)
 
 
 def cookie_grant(name, req):
@@ -690,13 +734,20 @@ def poll_once(t, name, pool):
 
 def serve(name, target):
     t = ensure_tunnel(name, target)
+    replace_old(name)
     write_json(run_file(name), {"pid": os.getpid(), "public_url": t["public_url"],
                                 "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
     print(t["public_url"] + ("/mcp" if name == "mcp" else ""), flush=True)
     pool = ThreadPoolExecutor(max_workers=8)
     wait = 1
+    replaced = False
     try:
         while True:
+            cur = (read_json(run_file(name)) or {}).get("pid")
+            if cur != os.getpid():
+                log_line("tunnel %s: replaced by pid %s" % (name, cur))
+                replaced = True
+                break
             if poll_once(t, name, pool):
                 wait = 1
             else:
@@ -705,10 +756,11 @@ def serve(name, target):
     except KeyboardInterrupt:
         pass
     finally:
-        try:
-            os.unlink(run_file(name))
-        except OSError:
-            pass
+        if not replaced:
+            try:
+                os.unlink(run_file(name))
+            except OSError:
+                pass
 
 
 def down(name):
