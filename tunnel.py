@@ -271,13 +271,29 @@ def lang_of(req):
     return "ko" if hget(req, "accept-language").lower().startswith("ko") else "en"
 
 
+STYLE = (":root{--bg:oklch(1 0 0);--fg:oklch(.145 0 0);--pr:oklch(.205 0 0);--prf:oklch(.985 0 0);--mu:oklch(.97 0 0);--mf:oklch(.556 0 0);--bd:oklch(.922 0 0);--de:oklch(.577 .245 27.325)}"
+    "@media(prefers-color-scheme:dark){:root{--bg:oklch(.145 0 0);--fg:oklch(.985 0 0);--pr:oklch(.922 0 0);--prf:oklch(.205 0 0);--mu:oklch(.269 0 0);--mf:oklch(.708 0 0);--bd:oklch(1 0 0/15%);--de:oklch(.704 .191 22.216)}}"
+    "*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1rem;background:var(--bg);color:var(--fg);"
+    "font:16px/1.5 \"Wanted Sans Variable\",\"Wanted Sans\",Pretendard,system-ui,sans-serif}"
+    ".card{width:100%;max-width:24rem;padding:1.5rem;border:1px solid var(--bd);border-radius:.625rem;background:var(--bg)}"
+    ".brand{display:flex;align-items:center;gap:.5rem;font-weight:600;margin-bottom:1rem}.brand svg{width:24px;height:24px}"
+    "h1{font-size:1.125rem;line-height:1.4;margin:0 0 .75rem;font-weight:600}p{margin:0 0 .75rem}"
+    "input[name=name]{display:block;width:100%;font:inherit;padding:.5rem .75rem;color:var(--fg);background:transparent;border:1px solid var(--bd);border-radius:.5rem}"
+    "input[name=name]:focus{outline:2px solid var(--mf);outline-offset:0}"
+    "button{display:block;width:100%;font:inherit;font-weight:500;padding:.5rem 1rem;cursor:pointer;color:var(--prf);background:var(--pr);border:0;border-radius:.5rem}"
+    ".code{display:block;margin:.25rem 0 .75rem;padding:.75rem;text-align:center;background:var(--mu);border-radius:.5rem;"
+    "font:2rem ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2em}"
+    ".st{color:var(--mf);font-size:.875rem;margin:0}.st.bad{color:var(--de)}")
+LOGO = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='#3E89F7' fill-rule='evenodd' aria-hidden=true><path d='M2 0H10A2 2 0 0 1 12 2V6H30A2 2 0 0 1 32 8V30A2 2 0 0 1 30 32H2A2 2 0 0 1 0 30V2A2 2 0 0 1 2 0ZM10 10H22A2 2 0 0 1 24 12V14A4 4 0 0 0 24 22V24A2 2 0 0 1 22 26H10A2 2 0 0 1 8 24V22A4 4 0 0 0 8 14V12A2 2 0 0 1 10 10Z'/></svg>"
+
+
 def page(req, status, text, extra="", guest=False):
     t = dict(PAGE[lang_of(req)])
     if guest:
         t["title"] = t["g_title"]
     body = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>%s</title>"
-            "<body style='font:16px system-ui;max-width:28rem;margin:4rem auto;padding:0 1rem'><h1>%s</h1>%s</body>"
-            % (html.escape(t["title"]), html.escape(t["title"]), text + extra))
+            "<style>%s</style><body><main class=card><div class=brand>%s dira</div><h1>%s</h1>%s</main></body>"
+            % (html.escape(t["title"]), STYLE, LOGO, html.escape(t["title"]), text + extra))
     return out(status, body, {"X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
                               "Content-Security-Policy": "frame-ancestors 'none'"}, "text/html; charset=utf-8")
 
@@ -310,11 +326,12 @@ def start_request(req, t, client_id, client_name, redirect, extra, guest=False):
     tx = PAGE[lang_of(req)]
     poll = "%s/oauth/status?rid=%s" % (t["public_url"], rid)
     script = ("<script>var m=%s;var iv=setInterval(function(){fetch(%s).then(function(r){return r.json()}).then(function(j){"
-              "if(j.status=='pending')return;clearInterval(iv);document.getElementById('s').textContent=m[j.status]||'';"
+              "if(j.status=='pending')return;clearInterval(iv);var s=document.getElementById('s');s.textContent=m[j.status]||'';"
+              "if(j.status=='denied'||j.status=='expired')s.className='st bad';"
               "if(j.redirect)location.href=j.redirect;})},2000)</script>"
               % (json.dumps({"approved": tx["ok"], "denied": tx["denied"], "expired": tx["expired"]}), json.dumps(poll)))
     who = tx["g_who"] if guest else tx["who"]
-    text = ("<p>%s</p><p>%s: <b style='font-size:2rem;letter-spacing:.2em'>%s</b></p><p id=s>%s</p>"
+    text = ("<p>%s</p><p>%s:<b class=code>%s</b></p><p id=s class=st>%s</p>"
             % (html.escape(who % client_name), html.escape(tx["confirm"]), confirm, html.escape(tx["do"])))
     return page(req, 200, text, script, guest)
 
@@ -379,8 +396,8 @@ def guest_login(req, t, nxt, q):
     nm = re.sub(r"[\x00-\x1f\x7f<>]", "", (q.get("name") or [""])[0]).strip()
     if not 1 <= len(nm) <= 40:
         form = ("<form method=get action='%s/login'><input type=hidden name=next value='%s'>"
-                "<p><input name=name maxlength=40 required autofocus placeholder='%s' style='font:inherit;width:100%%'></p>"
-                "<button style='font:inherit'>%s</button></form>"
+                "<p><input name=name maxlength=40 required autofocus placeholder='%s'></p>"
+                "<button>%s</button></form>"
                 % (html.escape(t["public_url"]), html.escape(nxt, quote=True), html.escape(tx["g_name"], quote=True), html.escape(tx["g_go"])))
         return page(req, 200, form, guest=True)
     return start_request(req, t, "browser", nm, t["public_url"] + "/",

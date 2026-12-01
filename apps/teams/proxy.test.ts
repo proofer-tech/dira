@@ -162,3 +162,16 @@ test("랜딩-only - P584 /api/tunnel/v1/tunnels POST는 통과하고 /api/foo는
     delete process.env.DIRA_LANDING_ONLY;
   }
 });
+
+test("P592 - 손님이 허용 밖 화면을 열면 403 카드, API는 JSON 403", () => {
+  const h = { "x-dira-via-tunnel": "1", "x-dira-guest-id": "g1", "x-dira-guest-project": "dira", "x-dira-guest-scope": "view" };
+  const page = proxy(req("/settings", { headers: { ...h, "accept-language": "ko" } }));
+  assert.strictEqual(page.status, 403);
+  return page.text().then(async (body) => {
+    assert.ok(body.includes("이 화면은 호스트만 볼 수 있습니다"));
+    assert.ok(body.includes('class="card"') && body.includes("<svg") && body.includes('<p class="st">403</p>'));
+    const api = proxy(req("/api/settings", { headers: h }));
+    assert.strictEqual(api.status, 403);
+    assert.deepStrictEqual(await api.json(), { error: "guest_forbidden" });
+  });
+});

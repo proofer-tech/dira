@@ -66,6 +66,17 @@ const FORBIDDEN_PAGE = {
   en: "This page is for the host only",
 };
 
+const FORBIDDEN_LOGO =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="#3E89F7" fill-rule="evenodd" aria-hidden="true"><path d="M2 0H10A2 2 0 0 1 12 2V6H30A2 2 0 0 1 32 8V30A2 2 0 0 1 30 32H2A2 2 0 0 1 0 30V2A2 2 0 0 1 2 0ZM10 10H22A2 2 0 0 1 24 12V14A4 4 0 0 0 24 22V24A2 2 0 0 1 22 26H10A2 2 0 0 1 8 24V22A4 4 0 0 0 8 14V12A2 2 0 0 1 10 10Z"/></svg>';
+/** P592 - tunnel.py STYLE과 같은 값 한 벌(엔진과 앱은 코드를 나누지 않는다). 손님은 쿠키 전이라 앱 CSS를 못 받는다. */
+const FORBIDDEN_STYLE =
+  ':root{--bg:oklch(1 0 0);--fg:oklch(.145 0 0);--mf:oklch(.556 0 0);--bd:oklch(.922 0 0)}' +
+  '@media(prefers-color-scheme:dark){:root{--bg:oklch(.145 0 0);--fg:oklch(.985 0 0);--mf:oklch(.708 0 0);--bd:oklch(1 0 0/15%)}}' +
+  '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1rem;background:var(--bg);color:var(--fg);font:16px/1.5 "Wanted Sans Variable","Wanted Sans",Pretendard,system-ui,sans-serif}' +
+  '.card{width:100%;max-width:24rem;padding:1.5rem;border:1px solid var(--bd);border-radius:.625rem;background:var(--bg)}' +
+  '.brand{display:flex;align-items:center;gap:.5rem;font-weight:600;margin-bottom:1rem}.brand svg{width:24px;height:24px}' +
+  'h1{font-size:1.125rem;line-height:1.4;margin:0 0 .75rem;font-weight:600}.st{color:var(--mf);font-size:.875rem;margin:0}';
+
 /** P585 결정 3 - 터널 요청은 허용 목록에 있을 때만 통과한다. 거절은 API 403 JSON, 페이지 403 한 장. */
 function guestGate(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
@@ -85,7 +96,7 @@ function guestGate(request: NextRequest): NextResponse | null {
   const loc = acceptLanguageLocale(request.headers.get("accept-language")) === "en" ? "en" : "ko";
   const msg = FORBIDDEN_PAGE[loc];
   return new NextResponse(
-    `<!doctype html><html lang="${loc}"><meta charset="utf-8"><title>403</title><body style="font-family:system-ui;padding:3rem"><h1>403</h1><p>${msg}</p></body></html>`,
+    `<!doctype html><html lang="${loc}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>403</title><style>${FORBIDDEN_STYLE}</style><body><main class="card"><div class="brand">${FORBIDDEN_LOGO} dira</div><h1>${msg}</h1><p class="st">403</p></main></body></html>`,
     { status: 403, headers: { "content-type": "text/html; charset=utf-8" } },
   );
 }

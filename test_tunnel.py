@@ -351,6 +351,12 @@ class App(unittest.TestCase):
         g = tunnel.load()["grants"][0]
         self.assertGreater(g["access_expires_at"], tunnel.now() + tunnel.GUEST_TTL - 5)
 
+    def test_login_page_is_styled_card(self):
+        body = self.g("/login", query="next=/p/x", headers={"Accept": "text/html"})[2].decode()
+        self.assertIn("<style", body)
+        self.assertIn("<svg", body)
+        self.assertIn("class=card", body)
+
     def test_guest_login_flow(self):
         h = {"Accept": "text/html"}
         form = self.g("/login", query="next=/p/pj", headers=h)
