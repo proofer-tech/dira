@@ -140,7 +140,7 @@ Other projects are not affected. Closing one project leaves the guests of the ot
 coming in as before. When you close the last open project, the tunnel comes down too. But if any one
 of an unused share key, a worker connection waiting for approval, or a registered shared worker
 remains, the tunnel stays up. Shared workers are covered in [Sharing](#sharing) and
-[Registering a shared worker](#registering-a-shared-worker) below.
+[Adding a shared worker](#adding-a-shared-worker) below.
 
 If you remove a project's registration, that project closes. Even if you register the same folder
 again, it comes back closed, so you have to open it again.
