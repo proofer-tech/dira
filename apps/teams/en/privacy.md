@@ -89,9 +89,14 @@ The tunnel relay carries the requests and responses of the person who turned it 
 turned on the app's `External access`, `Hosting`, `Share a worker`, or `dira tunnel`, and haven't added
 anyone else's shared worker, this paragraph doesn't apply.
 
+The public address takes a different form for each kind of tunnel. The app tunnel that `Hosting` and
+`Share a worker` use is at `<tunnel ID>.dira.proofer.tech`. The MCP tunnel for `External access` and a
+port tunnel opened with `dira tunnel <port>` are at `dira.proofer.tech/t/<tunnel ID>/...`. The public
+address in the table below means both.
+
 | Item | What | How long |
 |---|---|---|
-| Requests and responses | The method, path, query, headers, and body of a request that came in at the public address (`dira.proofer.tech/t/<tunnel ID>/...`), and the status code, headers, and body of the response the Mac returned | Until delivery finishes. A response for at most 120 seconds |
+| Requests and responses | The method, path, query, headers, and body of a request that came in at the public address (`<tunnel ID>.dira.proofer.tech` or `dira.proofer.tech/t/<tunnel ID>/...`), and the status code, headers, and body of the response the Mac returned | Until delivery finishes. A response for at most 120 seconds |
 | Connecting IP address | The IP address of whoever sent a request to the public address. It travels to the Mac in the request header `x-dira-forwarded-for` | Same as the request |
 | Tunnel-creating IP address | A value that counts how many tunnels one IP address creates in an hour. It is used only to reject requests beyond 5 per hour | 1 hour |
 | Tunnel information | The tunnel ID, the SHA-256 of the Mac's agent token (the original is not kept), and the creation time | 30 days after the Mac last connected |
@@ -148,7 +153,7 @@ The app plants no cookies. It does not use `gtag.js`; the server sends events st
 Google Analytics 4 over the Measurement Protocol. Vercel Analytics, which the website uses,
 is cookieless as well.
 
-On the tunnel's public address (`dira.proofer.tech/t/<tunnel ID>/...`), the Mac of the person who turned
+On the tunnel's public address (`<tunnel ID>.dira.proofer.tech` for the app tunnel, `dira.proofer.tech/t/<tunnel ID>/...` for the MCP and port tunnels), the Mac of the person who turned
 on the tunnel plants a cookie, `dira_tunnel`. It is a value that checks the browser is one that Mac
 approved, and the Company does not use it. For a hosting guest it lasts 30 days and is extended to a new
 30 days each time they come in; for any other connection it lasts 12 hours. When the host removes a guest,
