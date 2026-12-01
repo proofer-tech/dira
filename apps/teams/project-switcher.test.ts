@@ -78,3 +78,16 @@ test("탭 순서 — 선택 줄만 tabIndex=0, 나머지는 -1", () => {
   assert.match(body, /const selectedValue = useCommandState\(\(s\) => s\.value\);/);
   assert.match(body, /const tabIndex = selectedValue === value \? 0 : -1;/);
 });
+
+// P594 - 손님 화면 로고는 링크가 아니다. 컴포넌트를 import할 수 없어 소스 글자로 고정한다.
+test("BrandMark는 href가 null이면 <a>가 아닌 span을 그리고, 레이아웃은 손님에게 null을 준다", () => {
+  const start = s.indexOf("export function BrandMark");
+  const body = s.slice(start, s.indexOf("\n}\n", start));
+  const spanAt = body.indexOf("<span");
+  assert.ok(spanAt > 0 && body.indexOf("if (!href)") < spanAt && spanAt < body.indexOf("<Link\n      href={href}"));
+  assert.ok(!/<span[^>]*(href|tabIndex|onClick)/.test(body), "span이 누를 수 있다");
+  const span = body.slice(spanAt, body.indexOf("</span>"));
+  assert.ok(span.includes("{svg}") && body.includes('data-mark="body"'), "로고 그림이 없다");
+  const layout = readFileSync("app/(app)/p/[project]/layout.tsx", "utf8");
+  assert.ok(layout.includes("<BrandMark href={guest ? null :"), "손님에게 href를 준다");
+});
