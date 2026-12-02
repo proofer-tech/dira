@@ -23,7 +23,7 @@ export function LanguageToggle() {
       className="appearance"
       aria-label={t("settings.language.label")}
       onClick={() => {
-        // P548 결정 2 - 언어는 주소가 정본이다. 쿠키를 쓰고(다음 방문의 /en 리다이렉트 판정) 같은
+        // P548 결정 2 - 언어는 주소가 정본이다. 쿠키는 선택 기록으로만 남기고(서버는 읽지 않는다) 같은
         // 경로의 다른 언어 주소로 이동한다.
         document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=31536000`;
         const { pathname, search, hash } = window.location;

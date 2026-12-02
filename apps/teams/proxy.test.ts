@@ -83,33 +83,25 @@ test("랜딩-only - /api/error-report 하나만 통과하고 나머지 /api/**�
   }
 });
 
-test("P548 - 랜딩-only: 헤더 없음과 ko는 200, en은 /en 302이고 셋 다 Vary에 Accept-Language가 있다", () => {
+test("P598 - 랜딩-only: 공개 주소는 Accept-Language와 쿠키가 무엇이든 302 없이 통과하고 Vary가 없다", () => {
   process.env.DIRA_LANDING_ONLY = "1";
   try {
-    for (const h of [{} as Record<string, string>, { "accept-language": "ko" }, { "accept-language": "ko-KR,ko;q=0.9,en;q=0.8" }]) {
-      const r = proxy(req("/", { headers: h }));
-      assert.ok(isPassthrough(r));
-      assert.match(r.headers.get("vary") ?? "", /Accept-Language/);
+    const heads: Record<string, string>[] = [
+      {},
+      { "accept-language": "ko-KR,ko;q=0.9,en;q=0.8" },
+      { "accept-language": "en-US,en;q=0.9" },
+      { cookie: "dira-locale=en" },
+      { "accept-language": "ko", cookie: "dira-locale=en" },
+    ];
+    for (const path of ["/", "/docs/install", "/privacy", "/terms"]) {
+      for (const h of heads) {
+        const r = proxy(req(path, { headers: h }));
+        assert.ok(isPassthrough(r), `${path} ${JSON.stringify(h)}`);
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(r.headers.get("location"), null);
+        assert.doesNotMatch(r.headers.get("vary") ?? "", /Accept-Language/i);
+      }
     }
-    const en = proxy(req("/", { headers: { "accept-language": "en-US,en;q=0.9" } }));
-    assert.strictEqual(en.status, 302);
-    assert.strictEqual(new URL(en.headers.get("location")!).pathname, "/en");
-    assert.match(en.headers.get("vary") ?? "", /Accept-Language/);
-    const doc = proxy(req("/docs/install", { headers: { "accept-language": "en" } }));
-    assert.strictEqual(new URL(doc.headers.get("location")!).pathname, "/en/docs/install");
-  } finally {
-    delete process.env.DIRA_LANDING_ONLY;
-  }
-});
-
-test("P548 - 쿠키가 Accept-Language를 이긴다(ko는 안 보내고 en은 보낸다)", () => {
-  process.env.DIRA_LANDING_ONLY = "1";
-  try {
-    const ko = proxy(req("/", { headers: { "accept-language": "en", cookie: "dira-locale=ko" } }));
-    assert.ok(isPassthrough(ko));
-    const en = proxy(req("/privacy", { headers: { cookie: "dira-locale=en" } }));
-    assert.strictEqual(en.status, 302);
-    assert.strictEqual(new URL(en.headers.get("location")!).pathname, "/en/privacy");
   } finally {
     delete process.env.DIRA_LANDING_ONLY;
   }

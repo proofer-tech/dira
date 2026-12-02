@@ -12,7 +12,7 @@
  *  체인이 같은 edge 번들에 실려 모든 요청이 500이었다(실측). */
 import { NextResponse, type NextRequest } from "next/server.js";
 import { isLandingOnly } from "./lib/flags.ts";
-import { LOCALE_COOKIE, localePath, stripEn } from "./lib/i18n.ts";
+import { stripEn } from "./lib/i18n.ts";
 import { isProjectOpen } from "./lib/hosting.ts";
 import { decideGuest, guestFromHeaders } from "./lib/guest-scope.ts";
 import { acceptLanguageLocale } from "./lib/site-locale.ts";
@@ -44,23 +44,9 @@ function publicLocale(request: NextRequest): NextResponse {
     url.pathname = base;
     return NextResponse.rewrite(url, { request: { headers } });
   }
-  // 한국어 주소에 처음 들어온 사람만 영어 주소로 보낸다(랜딩-only). 쿠키 ko는 보내지 않는다.
-  if (isLandingOnly() && (request.method === "GET" || request.method === "HEAD")) {
-    const cookie = request.cookies.get(LOCALE_COOKIE)?.value;
-    const wantsEn =
-      cookie === "en" ||
-      (cookie !== "ko" && acceptLanguageLocale(request.headers.get("accept-language")) === "en");
-    if (wantsEn) {
-      const url = request.nextUrl.clone();
-      url.pathname = localePath("en", base);
-      const res = NextResponse.redirect(url, 302);
-      res.headers.set("Vary", "Accept-Language, Cookie");
-      return res;
-    }
-  }
-  const res = NextResponse.next({ request: { headers } });
-  if (isLandingOnly()) res.headers.set("Vary", "Accept-Language, Cookie");
-  return res;
+  // P598 결정 1-3 - 공개 주소는 쿠키와 Accept-Language가 무엇이든 그 주소의 언어로 통과한다.
+  // 302도 Vary도 없다(캐시가 한 URL에 한 본문만 갖는다). 언어 전환은 토글이 주소를 바꿔 한다.
+  return NextResponse.next({ request: { headers } });
 }
 
 const FORBIDDEN_PAGE = {
