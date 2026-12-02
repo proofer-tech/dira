@@ -4,10 +4,14 @@ import { ORIGIN, docPath } from "./meta.ts";
 /** 랜딩의 다운로드 링크가 가리키는 주소(`landing.tsx`의 `dmg` 기본값)와 같다. */
 export const RELEASES_URL = "https://github.com/proofer-tech/dira/releases/latest";
 
+const REPO_URL = "https://github.com/proofer-tech/dira";
+
 /** 홈의 WebSite, SoftwareApplication, Organization. WebSite가 구글 검색 결과의 사이트 이름(`dira`)을 정한다(P566 결정 1).
  *  Organization 이름은 회사 이름이라 바꾸지 않는다. 랜딩이 "로컬 엔진과 앱은 영원히 무료"라고 하므로 가격은 0이다. */
-export function homeJsonLd(): object[] {
+export function homeJsonLd(version: string, description: string): object[] {
   const publisher = { "@type": "Organization", name: "프루퍼 주식회사", url: "https://proofer.tech" };
+  // P597 결정 5. `unknown`(버전 정본을 못 읽은 경우)은 거짓 값이라 필드를 내지 않는다.
+  const softwareVersion = version && version !== "unknown" ? { softwareVersion: version } : {};
   return [
     {
       "@context": "https://schema.org",
@@ -25,12 +29,20 @@ export function homeJsonLd(): object[] {
       operatingSystem: "macOS",
       url: `${ORIGIN}/`,
       downloadUrl: RELEASES_URL,
+      description,
+      image: `${ORIGIN}/og.png`,
+      screenshot: `${ORIGIN}/shots/02-board.png`,
+      ...softwareVersion,
+      sameAs: [REPO_URL],
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       publisher,
     },
     {
       "@context": "https://schema.org",
       ...publisher,
+      alternateName: "proofer Inc.",
+      logo: `${ORIGIN}/icon.svg`,
+      sameAs: [REPO_URL, "https://github.com/proofer-tech"],
     },
   ];
 }
@@ -50,6 +62,11 @@ export function breadcrumbJsonLd(
     "@type": "BreadcrumbList",
     itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: it.url })),
   };
+}
+
+/** P597 결정 5 - 문서 한 장의 TechArticle. `dateModified`는 sitemap `lastmod`와 같은 값(`lastmodOf`)을 받는다. */
+export function techArticleJsonLd(a: { headline: string; description: string; inLanguage: string; dateModified: string; url: string }): object {
+  return { "@context": "https://schema.org", "@type": "TechArticle", ...a, mainEntityOfPage: a.url };
 }
 
 /** `<script>` 안에 넣을 문자열. `<`를 이스케이프해 `</script>`로 탈출하지 못하게 한다. */

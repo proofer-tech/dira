@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 import { Shell } from "../../doc";
-import { descriptionOf, docNames, docPath, pageMetadata, titleOf } from "../../meta";
+import { ORIGIN, descriptionOf, docNames, docPath, lastmodOf, pageMetadata, sourceFilesOf, titleOf } from "../../meta";
 import { JsonLd } from "../../json-ld";
-import { breadcrumbJsonLd } from "../../jsonld.ts";
+import { breadcrumbJsonLd, techArticleJsonLd } from "../../jsonld.ts";
 import { siteLocale } from "../../request-locale";
 import { pickManuscript } from "@/lib/site-locale";
-import { t, type Locale } from "@/lib/i18n";
+import { localePath, t, type Locale } from "@/lib/i18n";
 
 // 매뉴얼 28장. 셸과 마크다운 렌더는 `app/doc.tsx` 한 벌이고 루트 산문 2장(`privacy`·`terms`)이
 // 같은 것을 쓴다 — 이 파일에 남는 것은 **`themeConfig.sidebar` 배열에서 나오는 것**뿐이다
@@ -133,7 +133,19 @@ export default async function Page({ params }: Params) {
   };
   return (
     <>
-    <JsonLd data={breadcrumbJsonLd(name, labels)} />
+    <JsonLd
+      data={[
+        breadcrumbJsonLd(name, labels),
+        techArticleJsonLd({
+          headline: labels.page,
+          description: descriptionOf(source(name, locale)) || t(locale, "siteMeta.description"),
+          inLanguage: locale,
+          // sitemap과 같은 값: 한국어 원고의 마지막 커밋 시각(`sitemap.ts`).
+          dateModified: lastmodOf(sourceFilesOf(here)),
+          url: `${ORIGIN}${localePath(locale, here)}`,
+        }),
+      ]}
+    />
     <Shell
       source={source(name, locale)}
       path={here}

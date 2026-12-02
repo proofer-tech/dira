@@ -48,6 +48,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Page() {
   const home = homedir();
+  const locale = await siteLocale();
   const fullMode = !isLandingOnly();
 
   let rows: ProjectRow[] = [];
@@ -107,7 +108,7 @@ export default async function Page() {
 
   return (
     <>
-      <JsonLd data={homeJsonLd()} />
+      <JsonLd data={homeJsonLd(diraVersion, t(locale, "siteMeta.description"))} />
       {emergency && <EmergencyBanner at={emergency.at} />}
       <Landing
         version={diraVersion}
