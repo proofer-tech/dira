@@ -1,6 +1,6 @@
 # 워커 환경변수
 
-워커 파일에서 `tick.sh`를 source하기 **전에** 값을 지정하면 기본값을 덮어씁니다. 꼭 있어야
+디라(dira) 워커 파일에서 `tick.sh`를 source하기 **전에** 값을 지정하면 기본값을 덮어씁니다. 꼭 있어야
 하는 줄은 source 한 줄뿐입니다. 아래 변수는 전부 선택 사항입니다. 실제 소스는
 [`tick.sh`](https://github.com/proofer-tech/dira/blob/master/tick.sh)에 있습니다.
 

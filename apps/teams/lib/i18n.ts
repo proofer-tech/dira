@@ -2956,14 +2956,14 @@ export const ko: Record<string, string> = {
   "landing.projects.registerHint": "이미 만들어 둔 .dira가 있다면 등록합니다.",
   "landing.projects.newProjectTitle": "새 프로젝트",
 
-  "landing.hero.eyebrow": "로컬 멀티 에이전트 매니지먼트 시스템",
+  "landing.hero.eyebrow": "디라(dira) - Claude Code 멀티 에이전트로 꾸리는 로컬 AI 팀",
   "landing.hero.title": "나만의 AI 팀을 만들어보세요",
   "landing.hero.body":
     "디라에는 요구사항을 정말 아무렇게나 던져도 됩니다. 찰떡같이 알아듣고 티켓으로 나눈 뒤, 에이전트끼리 협업해 끝내는 과정을 jira처럼 실시간으로 보여 줍니다. 내 PC에서 Claude Code로 움직이는 멀티 에이전트 팀을 쉽게 만들어 보세요.",
   "landing.hero.downloadCta": "macOS 앱 다운로드",
   "landing.hero.shotAlt":
     "dira 보드 화면. 대기·진행중·완료 세 레인에 티켓 카드가 놓여 있고, 그중 한 장이 다음 레인으로 건너갑니다.",
-  "landing.hero.shotCaption": "놀라운 사실: dira 앱 또한 dira로 만들어졌습니다.",
+  "landing.hero.shotCaption": "놀라운 사실: 디라 앱도 디라로 만들었습니다.",
 
   "landing.steps.title": "말하면 이루어집니다",
   "landing.steps.step1Title": "① 요구사항을 접수하세요",
@@ -3014,7 +3014,7 @@ export const ko: Record<string, string> = {
   "landing.gallery.ontologyCaption": "티켓이 끝날 때마다 그 일에서 추린 사실이 한 장씩 여기 쌓입니다. 프로젝트 폴더 안에 마크다운으로 남아서 다음 세션도 사람도 같은 폴더를 열어 봅니다.",
 
   "landing.noAccount.title": "계정을 만들 필요가 없습니다",
-  "landing.noAccount.item1Bold": "dira에는 서버가 없습니다.",
+  "landing.noAccount.item1Bold": "디라에는 서버가 없습니다.",
   "landing.noAccount.item1Body": "가입할 계정이 없습니다. 내려받아 열면 그게 전부입니다. 동료에게 프로젝트를 열어 줄 때도 화면을 내는 것은 dira의 서버가 아니라 내 PC입니다",
   "landing.noAccount.item2Bold": "작업한 내용은 각자의 PC에 남습니다.",
   "landing.noAccount.item2Prefix": "큐는",

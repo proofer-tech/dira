@@ -1,6 +1,6 @@
 # 설치
 
-[최신 릴리스](https://github.com/proofer-tech/dira/releases/latest)에서 `.dmg`를 받아 열고
+[최신 릴리스](https://github.com/proofer-tech/dira/releases/latest)에서 디라(dira)의 `.dmg`를 받아 열고
 `dira.app`을 `응용 프로그램`으로 끌어다 놓으세요. 업데이트는 앱이 스스로 받습니다.
 
 ## 필요한 것
