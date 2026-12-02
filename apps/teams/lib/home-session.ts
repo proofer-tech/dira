@@ -108,6 +108,7 @@ import {
 } from "./projects.ts";
 import { isAwaiting, listTickets, reqTitle, statusOf, type Ticket } from "./queue.ts";
 import { openTab, closeTab as closeTabPure, type Tab } from "./tabs.ts";
+import { parseLayout, reconcileLayout, type Layout } from "./pane-layout.ts";
 import { browserPortPath, isValidCdpHash, LINK_SLOT_HASH, portFromDevToolsFile } from "./cdp-relay.ts";
 import { listBrowserPoolSlots } from "./browser-pool.ts";
 import { ptyStatuses, terminalTail } from "./pty.ts";
@@ -269,6 +270,9 @@ export type Home = {
   commandRuns: Record<string, CommandRun>;
   /** §11 결정 2 - 옛 파일에는 이 칸이 없다(`parseHome`이 빈 배열로 흡수한다). */
   tabs: Tab[];
+  /** §P600 결정 8 - 우측 칸 배치. `parseHome`과 `writeHome`이 `tabs`에 맞춰 두므로(`reconcileLayout`) 탭을
+   *  열고 닫는 경로는 이 칸을 따로 안 건드린다. 옛 파일에는 없고, 그때는 `tabs` 순서 그대로 칸 하나다. */
+  layout?: Layout;
 };
 
 /** §7: **프로젝트당 최근 20개.** 넘으면 오래된 줄이 이 파일에서 빠진다 —
@@ -306,8 +310,8 @@ function parseHome(v: unknown): Home {
   if (typeof v === "string") {
     const id = uuid(v);
     return id
-      ? { conversations: [{ id, title: "", created: "" }], current: id, schedules: [], commandRuns: {}, tabs: [] }
-      : { conversations: [], current: null, schedules: [], commandRuns: {}, tabs: [] };
+      ? { conversations: [{ id, title: "", created: "" }], current: id, schedules: [], commandRuns: {}, tabs: [], layout: reconcileLayout(undefined, []) }
+      : { conversations: [], current: null, schedules: [], commandRuns: {}, tabs: [], layout: reconcileLayout(undefined, []) };
   }
   const o = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
   const conversations = (Array.isArray(o.conversations) ? o.conversations : []).flatMap((r): Conversation[] => {
@@ -399,7 +403,8 @@ function parseHome(v: unknown): Home {
     };
     if (run.armed || run.due) commandRuns[id] = run;
   }
-  return { conversations, current: uuid(o.current) || null, schedules, commandRuns, tabs };
+  const layout = reconcileLayout(parseLayout(o.layout), tabs.map((t) => t.id));
+  return { conversations, current: uuid(o.current) || null, schedules, commandRuns, tabs, layout };
 }
 
 /** 목록 읽기 — 화면이 대화 목록을 그리는 출처(§비주얼 §24). */
@@ -417,7 +422,8 @@ export async function readHome(projectId: string): Promise<Home> {
  *  같은 값을 두 요청이 겹쳐 쓰면 나중 것이 이기는 것은 종전과 같다 — 여기서 없앤 것은 **찢긴
  *  읽기**뿐이고, 읽고-고쳐-쓰는 창은 대화 파일 하나라 다투는 자리가 아니다(§7).
  *  이름에 uuid를 붙이는 이유는 프로젝트 둘이 동시에 물으면 이 함수가 겹쳐 도는 것 하나다. */
-async function writeHome(projectId: string, home: Home): Promise<void> {
+async function writeHome(projectId: string, raw: Home): Promise<void> {
+  const home: Home = { ...raw, layout: reconcileLayout(raw.layout, raw.tabs.map((t) => t.id)) };
   const p = sessionsPath();
   await mkdir(path.dirname(p), { recursive: true });
   const tmp = `${p}.${randomUUID()}.tmp`;
@@ -529,6 +535,16 @@ export async function closeHomeTab(projectId: string, tabId: string): Promise<Ho
   return withHomeLock(async () => {
     const home = await readHome(projectId);
     const next: Home = { ...home, tabs: closeTabPure(home.tabs, tabId) };
+    await writeHome(projectId, next);
+    return next;
+  });
+}
+
+/** 칸 배치를 저장한다(§P600 결정 8). 탭 목록은 안 바꾼다 - `writeHome`이 배치를 현재 `tabs`에 맞춰 쓴다. */
+export async function setHomeLayout(projectId: string, layout: Layout): Promise<Home> {
+  return withHomeLock(async () => {
+    const home = await readHome(projectId);
+    const next: Home = { ...home, layout: reconcileLayout(parseLayout(layout), home.tabs.map((t) => t.id)) };
     await writeHome(projectId, next);
     return next;
   });

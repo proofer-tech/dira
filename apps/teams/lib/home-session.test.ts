@@ -39,6 +39,7 @@ const {
   openFileTab,
   openBrowserTab,
   setFileTabUnsaved,
+  setHomeLayout,
   createSchedule,
   deleteSchedule,
   workerSessions,
@@ -58,6 +59,7 @@ const {
 } = await import("./home-session.ts");
 type HomeChunk = Awaited<ReturnType<typeof pollHome>>;
 const { TAB_LIMIT } = await import("./tabs.ts");
+const EMPTY_LAYOUT = { root: { kind: "pane", id: "p1", tabs: [], active: null }, focus: "p1" };
 const { tailEvents } = await import("./transcript.ts");
 type StreamEvent = Awaited<ReturnType<typeof tailEvents>>["events"][number];
 const { registryPath, resolveConfig, addProject, setLanguage, setAutonomy, autonomyPath } = await import("./projects.ts");
@@ -724,7 +726,7 @@ const uuid = (n: number) => `021f80d9-294c-4bea-948b-3b6f0c4501${String(n).padSt
 
 test("대화 목록 — 새 대화 · 전환 · 경로 관문. UUID가 아닌 줄은 없는 것과 같다", async () => {
   assert.strictEqual(sessionsPath(), path.join(LOCAL, "home-sessions.json"));
-  assert.deepStrictEqual(await readHome("p1"), { conversations: [], current: null, schedules: [], commandRuns: {}, tabs: [] }); // 파일이 없다
+  assert.deepStrictEqual(await readHome("p1"), { conversations: [], current: null, schedules: [], commandRuns: {}, tabs: [], layout: EMPTY_LAYOUT }); // 파일이 없다
   assert.strictEqual(await readSessionId("p1"), null);
 
   // 이미 대화가 하나 있는 프로젝트(= 첫 질문이 끝난 상태)
@@ -772,7 +774,7 @@ test("대화 목록 — 새 대화 · 전환 · 경로 관문. UUID가 아닌 �
 
   // 깨진 JSON은 빈 맵이다 — 홈 화면이 500이 되는 것보다 대화 하나를 새로 시작하는 게 낫다
   writeFileSync(sessionsPath(), "{ not json");
-  assert.deepStrictEqual(await readHome("p1"), { conversations: [], current: null, schedules: [], commandRuns: {}, tabs: [] });
+  assert.deepStrictEqual(await readHome("p1"), { conversations: [], current: null, schedules: [], commandRuns: {}, tabs: [], layout: EMPTY_LAYOUT });
 });
 
 test("탭 줄 — 새 대화·전환이 탭을 열고, closeHomeTab은 탭만 지우고 current는 안 건드린다(§11-10 결정 3)", async () => {
@@ -894,6 +896,46 @@ test("브라우저 탭 — 해시가 uuid 관문 밖에서 산다. 다시 열면
   assert.strictEqual((await readHome(p)).tabs.length, 1);
 });
 
+test("칸 배치(P600) - 옛 파일과 깨진 값은 tabs 순서 그대로 칸 하나, 저장은 왕복하고 열고 닫는 경로가 따라간다", async () => {
+  const p = "layoutproj";
+  const T = (id: string) => ({ id, kind: "file", lastViewed: "" });
+  const panesOf = (h: Awaited<ReturnType<typeof readHome>>) => {
+    const out: string[][] = [];
+    const walk = (n: any): void => (n.kind === "pane" ? void out.push(n.tabs) : n.children.forEach(walk));
+    walk(h.layout!.root);
+    return out;
+  };
+  // 옛 파일: layout 칸 없음 / 깨진 값 둘 다 한 칸
+  for (const layout of [undefined, "zzz", { root: { kind: "pane" }, focus: 1 }]) {
+    writeFileSync(sessionsPath(), JSON.stringify({ [p]: { conversations: [], current: null, tabs: [T("c.ts"), T("a.ts"), T("b.ts")], layout } }));
+    assert.deepStrictEqual(panesOf(await readHome(p)), [["c.ts", "a.ts", "b.ts"]]);
+  }
+  // 저장 왕복: 둘로 나눈 배치 + 없는 id는 버리고 어느 칸에도 없는 탭은 초점 칸 끝
+  const layout = {
+    root: { kind: "split", id: "s1", dir: "row", ratios: [0.3, 0.7], children: [
+      { kind: "pane", id: "p1", tabs: ["a.ts", "ghost.ts"], active: "a.ts" },
+      { kind: "pane", id: "p2", tabs: ["b.ts"], active: "b.ts" },
+    ] },
+    focus: "p2",
+  };
+  writeFileSync(sessionsPath(), JSON.stringify({ [p]: { conversations: [], current: null, tabs: [T("a.ts"), T("b.ts"), T("c.ts")], layout } }));
+  const h = await readHome(p);
+  assert.deepStrictEqual(panesOf(h), [["a.ts"], ["b.ts", "c.ts"]]);
+  assert.strictEqual(h.layout!.focus, "p2");
+  assert.deepStrictEqual((h.layout!.root as any).ratios, [0.3, 0.7]);
+  // 열기는 초점 칸 끝, 닫기는 칸에서 빠지고 칸이 비면 소멸
+  await openFileTab(p, "d.ts");
+  assert.deepStrictEqual(panesOf(await readHome(p)), [["a.ts"], ["b.ts", "c.ts", "d.ts"]]);
+  await closeHomeTab(p, "a.ts");
+  const after = await readHome(p);
+  assert.deepStrictEqual(panesOf(after), [["b.ts", "c.ts", "d.ts"]]);
+  assert.strictEqual(after.layout!.root.kind, "pane");
+  // setHomeLayout은 저장하고 파일에도 남는다
+  const saved = await setHomeLayout(p, { ...h.layout!, focus: "p1" });
+  assert.ok(saved.layout);
+  assert.ok(JSON.parse(readFileSync(sessionsPath(), "utf8"))[p].layout.root);
+});
+
 test("옛 형식(문자열 한 줄)은 대화 한 개짜리 목록으로 읽힌다 — 사람 머신에 이미 있는 파일이다", async () => {
   const sid = "11111111-2222-3333-4444-555555555555";
   writeFileSync(sessionsPath(), JSON.stringify({ old: sid, broken: "not-a-uuid" }));
@@ -904,9 +946,10 @@ test("옛 형식(문자열 한 줄)은 대화 한 개짜리 목록으로 읽힌�
     schedules: [],
     commandRuns: {},
     tabs: [],
+    layout: EMPTY_LAYOUT,
   });
   assert.strictEqual(await readSessionId("old"), sid);
-  assert.deepStrictEqual(await readHome("broken"), { conversations: [], current: null, schedules: [], commandRuns: {}, tabs: [] });
+  assert.deepStrictEqual(await readHome("broken"), { conversations: [], current: null, schedules: [], commandRuns: {}, tabs: [], layout: EMPTY_LAYOUT });
 
   // 그 위에 `새 대화`를 열면 옛 대화가 목록에 남는다(종전은 지우는 것이었다)
   const next = await newConversation("old");
