@@ -65,9 +65,15 @@ const plain = (md: string) =>
 /** P548 결정 4 — 문서의 description. frontmatter `description:`이 있으면 그것, 없으면 첫 `# ` 제목 뒤 첫 평문 문단을
  *  160자(말줄임 포함)로 자른다. 뽑을 것이 없으면 빈 문자열이라 `pageMetadata`가 `siteMeta.description`으로 떨어뜨린다.
  *  P548-5의 llms.txt도 이 함수를 쓴다. */
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+
+/** P597 결정 6 - 원고 머리의 frontmatter를 걷은 본문. 렌더(`Shell`)는 이것을 그린다 - 안 걷으면
+ *  `---`가 가로줄로, `description:` 줄이 setext h2로 화면에 나온다. */
+export const bodyOf = (source: string) => source.replace(FRONTMATTER, "");
+
 export function descriptionOf(source: string): string {
   let body = source;
-  const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(source);
+  const fm = FRONTMATTER.exec(source);
   if (fm) {
     body = source.slice(fm[0].length);
     const d = /^description:\s*(.+)$/m.exec(fm[1])?.[1].trim().replace(/^(["'])(.*)\1$/, "$2");

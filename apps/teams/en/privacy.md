@@ -1,3 +1,6 @@
+---
+description: "What the dira app and website collect. No accounts: the app sends 8 event types and error reports under a random install ID, and you can turn that off."
+---
 # Privacy Policy
 
 > The Korean version of this document is the authoritative text. This English page is a

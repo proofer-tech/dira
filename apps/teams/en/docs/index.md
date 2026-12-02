@@ -1,3 +1,6 @@
+---
+description: "Contents of the dira manual. Follow four chapters, from install to your first request, and the queue runs. The rest covers watching, scaling, and reference."
+---
 # Manual
 
 ## Contents

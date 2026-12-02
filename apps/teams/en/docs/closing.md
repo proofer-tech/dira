@@ -1,3 +1,6 @@
+---
+description: "The end of the main manual. Where the four appendix chapters are, what to read first when you are stuck, and how to send feedback as a GitHub issue from Help."
+---
 # Closing
 
 That is the main line of the manual. The four chapters after this one are not written to be read

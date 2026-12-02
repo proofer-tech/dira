@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import {
   ORIGIN,
+  bodyOf,
   descriptionOf,
   enPageUrls,
   docNames,
@@ -66,7 +67,7 @@ test("제목은 첫 h1이다 — 33장 전부 1행이 그 헤딩이다", () => {
   assert.equal(files.length, 33);
   for (const f of files) {
     const src = readFileSync(f, "utf8");
-    const first = src.split("\n")[0];
+    const first = bodyOf(src).split("\n")[0];
     assert.match(first, /^# \S/, `${f}: 1행이 h1이 아니다`);
     assert.equal(titleOf(src), first.slice(2).trim(), f);
   }

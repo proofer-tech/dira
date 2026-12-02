@@ -11,6 +11,7 @@ import { isLandingOnly } from "@/lib/flags";
 import { Behaviors, DarkToggle, MenuToggle, NavToggle, NO_FLASH } from "./shell";
 import { LanguageToggle } from "@/components/language-toggle";
 import { localePath, t, type Locale } from "@/lib/i18n";
+import { bodyOf } from "./meta";
 
 // 마크다운 한 장을 셸에 담아 굽는다. 소비자는 셋이고(매뉴얼 22장 `app/docs/[[...slug]]` ·
 // 루트 산문 2장 `privacy`·`terms`) **한 벌**을 쓴다 — 렌더가 같아야 앵커 `id`·코드 토큰·표가
@@ -217,6 +218,8 @@ export function Shell({
   prev?: Item;
   next?: Item;
 }) {
+  // P597 결정 6 - frontmatter(`description:`)는 메타데이터용이라 화면에 안 그린다.
+  source = bodyOf(source);
   const outline = outlineOf(source, editPath);
   const lp = (p: string) => localePath(locale, p);
 

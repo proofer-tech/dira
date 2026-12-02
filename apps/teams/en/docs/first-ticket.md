@@ -1,3 +1,6 @@
+---
+description: "Pick a folder and dira creates a .dira queue and one worker in crontab that takes tickets 30 seconds later. Explains each field of the new-project form."
+---
 # Create your first project
 
 dira handles protocols, tickets, and personas one project at a time. Projects do not interfere
