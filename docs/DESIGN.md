@@ -9000,6 +9000,67 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P597. 구글 - 네이버에서 "디라"로 검색하면 공개 사이트가 걸린다 (요구 `4a8615b5`, 왕복 0회)
+
+사람 요구(2026-12-02): 구글 - 네이버에서 "디라"를 쳐도 `dira.proofer.tech`가 안 나온다. 같은 날 라이브 68개 URL(한국어 34 +
+영어 34)을 전수 감사했고, 사이트에서 고칠 것만 모았다. Search Console 등록 - 사이트맵 제출 - 외부 링크는 사람이 따로 한다.
+
+#### 실측 - 2026-12-02 감사 (요구 본문)
+
+- 색인을 막는 설정은 없다. robots Allow, sitemap(hreflang 포함), canonical, SSR, alt, OG가 정상이다.
+- 한국어 문서 34장 본문에 "디라"가 0번, 랜딩 본문은 "디라" 2번 - "dira" 17번이다.
+- `<title>`이 `설치 | dira`처럼 짧고 `CLI | dira`는 ko와 en이 같다(`app/(site)/meta.ts`의 `SITE_TITLE` suffix).
+- 랜딩 h1(`나만의 AI 팀을 만들어보세요`)에 브랜드명과 키워드가 없다.
+- `/favicon.ico`와 `apple-touch-icon`이 404다(`public/`에는 `icon.svg`만 있다). 네이버는 ico - png 파비콘을 본다.
+- `www.dira.proofer.tech`가 리다이렉트 없이 200으로 열린다(canonical은 apex).
+- JSON-LD(`app/(site)/jsonld.ts`): SoftwareApplication에 description - image - screenshot - softwareVersion - sameAs가,
+  Organization에 logo - sameAs - alternateName이 없고, 문서 페이지에는 BreadcrumbList만 있다.
+- description이 70자 미만인 문서: requirements(44), 목차 index(53), first-ticket(58), closing(65), terms, privacy.
+
+#### 결정
+
+1. **한국어 `<title>` suffix는 `| 디라(dira)`다.** 영어는 `| dira docs`로 바꿔 ko와 en의 `<title>`이 한 쌍도 겹치지 않게 한다.
+   랜딩처럼 suffix를 안 붙이는 페이지는 그대로 두되 한국어 랜딩 title에 "디라"가 들어가야 한다. og:title과 `siteName`은 P566
+   결정 1(구글 사이트 이름 `dira`)을 건드리지 않는다.
+2. **브랜드 표기는 페이지당 첫 언급을 `디라(dira)`로 쓴다.** 랜딩 h1 또는 그 바로 위아래 한 줄에 `디라(dira)`와 핵심 키워드(Claude
+   Code, 멀티 에이전트, AI 팀)를 넣고, 랜딩 한국어 본문 텍스트에 "디라"가 5회 이상 나오게 한다. 한국어 문서 34장은 첫 문단의 첫
+   언급을, `docs/what-is-dira.md`는 제목을 같은 표기로 맞춘다. 억지 반복은 하지 않는다.
+3. **파비콘 둘을 더한다.** `/favicon.ico`(48px 이상 크기를 포함)와 180px apple 아이콘(`app/apple-icon.png` 또는
+   `apple-touch-icon`)이다. 원본은 `public/icon.svg`다.
+4. **`www.dira.proofer.tech`는 `https://dira.proofer.tech`로 308이다.** 경로와 쿼리를 보존한다. 구현은 Vercel 도메인 설정이나
+   `proxy.ts` 중 하나다.
+5. **JSON-LD를 보강한다.** SoftwareApplication에 description - image(`og.png`) - screenshot - softwareVersion(앱 버전 정본) -
+   sameAs(GitHub 저장소), Organization에 logo - alternateName(`proofer Inc.`) - sameAs를 더한다. 문서 페이지에는 TechArticle
+   (headline - description - inLanguage - dateModified=sitemap lastmod)을 더한다. 기존 WebSite와 BreadcrumbList는 유지한다.
+6. **짧은 description 6장에 frontmatter `description:`을 120~160자로 쓴다.** 한국어와 영어 두 판 모두다.
+7. **`metadata.verification.google` 자리를 연다.** 값은 환경변수로 받고, 비어 있으면 태그를 내지 않는다. 값은 사람이 넣는다.
+
+#### 안 하는 것
+
+- Search Console - 네이버 서치어드바이저 등록, 사이트맵 제출, 외부 백링크(사람 몫).
+- 엔진(`tick.sh` - `tickets.py`) 수정.
+
+#### 수용조건
+
+- [ ] 라이브에서 한국어 34개 URL의 `<title>`에 전부 "디라"가 있고, 68개 URL의 `<title>`이 서로 하나도 겹치지 않는다.
+- [ ] 라이브 `/`의 본문 텍스트(스크립트 제외)에 "디라"가 5회 이상 나온다.
+- [ ] `curl -sI https://dira.proofer.tech/favicon.ico`와 apple 아이콘 주소가 200이다.
+- [ ] `curl -sI https://www.dira.proofer.tech/docs/install?x=1`이 308이고 `location`이 `https://dira.proofer.tech/docs/install?x=1`이다.
+- [ ] Rich Results Test에서 `/`의 SoftwareApplication과 `/docs/install`의 TechArticle이 경고 0이다.
+- [ ] `cd apps/teams && node --test meta.test.ts jsonld.test.ts`가 통과한다(값이 바뀐 테스트는 갱신).
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P597-1 | 결정 1 - 7. title suffix와 `verification.google` 자리 + `meta.test.ts` | developer | - | 발행 |
+| P597-2 | 결정 3. `/favicon.ico`와 180px apple 아이콘 | developer | - | 발행 |
+| P597-3 | 결정 4. www -> apex 308 | developer | - | 발행 |
+| P597-4 | 결정 5. JSON-LD 보강과 TechArticle + `jsonld.test.ts` | developer | - | 발행 |
+| P597-5 | 결정 2. 랜딩과 한국어 문서의 `디라(dira)` 표기 | writer | - | 발행 |
+| P597-6 | 결정 6. 짧은 description 6장(ko - en) | writer | - | 발행 |
+| P597-7 | 수용조건 전체를 라이브에서 판정 | qa | P597-1 ~ 6 | 발행 |
+
+**일곱 장이다.** 화면 모양이 바뀌지 않아 designer 0장이다. 장수가 많고 같은 목표로 묶여 에픽 `P597`을 연다.
+
 ### P596. 홈 대화는 티켓 파일을 git에 넣지 않고, 넣으라고 안내하지도 않는다 (요구 `370a21a5`, 왕복 0회)
 
 사람 요구(2026-12-02): *"왜인진 모르겠지만 자꾸 티켓을 git 에 스테이징하려고 하는데 이거 안하게 전역으로 막아주세요."* (첨부: 홈
