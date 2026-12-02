@@ -222,6 +222,8 @@ import {
   reconcileLayout,
   resizeBoundary,
   splitPane,
+  dropTab,
+  moveTab,
   type Dir,
   type Layout,
   type Pane,
@@ -1407,6 +1409,7 @@ export function HomeUI({
             canSplitRight={paneTabs.length > 1 && canSplit(size, "row", screenSize)}
             canSplitDown={paneTabs.length > 1 && canSplit(size, "column", screenSize)}
             onSplit={(dir, id) => splitTab(pane.id, id, dir)}
+            onDragTab={setDragTab}
           />
           {/* `탐색기`(§11-2 결정 2, P366-6)와 `터미널`(§11-1)은 대화 컬럼과 자리를 바꿔 쓴다 —
               위 탭 줄은 그대로 두고 아래 몸통만 갈아 끼운다. */}
@@ -1923,6 +1926,30 @@ export function HomeUI({
     else commitLayout(focusPane(layout, pane.id));
   };
 
+  const [dragTab, setDragTab] = useState<string | null>(null);
+  // 결정 3b: 놓일 자리 판정과 적용. 가장자리는 새 칸, 가운데는 그 칸 탭 줄 끝이다.
+  const dropOk = (pane: Pane, zone: DropZone, size: { width: number; height: number }) => {
+    if (!dragTab) return false;
+    const from = paneOfTab(layout, dragTab);
+    if (!from) return false;
+    if (zone === "center") return from.id !== pane.id;
+    if (from.id === pane.id && pane.tabs.length < 2) return false;
+    return canSplit(size, zone === "left" || zone === "right" ? "row" : "column", screenSize);
+  };
+  const dropOn = (pane: Pane, zone: DropZone) => {
+    const id = dragTab;
+    setDragTab(null);
+    if (!id) return;
+    const next =
+      zone === "center"
+        ? moveTab(layout, id, pane.id)
+        : dropTab(layout, pane.id, id, zone === "left" || zone === "right" ? "row" : "column", zone === "left" || zone === "top");
+    if (next === layout) return;
+    commitLayout(next);
+    const tab = home.tabs.find((tb) => tb.id === id);
+    if (tab) void selectTab(tab);
+  };
+
   const splitTab = (paneId: string, tabId: string, dir: Dir) => {
     const next = splitPane(layout, paneId, tabId, dir);
     if (next === layout) return;
@@ -2026,6 +2053,7 @@ export function HomeUI({
             onResizeEnd={() => commitLayout(layoutRef.current)}
             onEqualize={(id) => commitLayout(equalize(layoutRef.current, id))}
             multi={layout.root.kind === "split"}
+            dnd={{ active: dragTab !== null, ok: dropOk, drop: dropOn }}
           />
           <CreateFab
             surface={surface}
@@ -2370,7 +2398,9 @@ function TabBar({
   canSplitRight,
   canSplitDown,
   onSplit,
+  onDragTab,
 }: {
+  onDragTab?: (id: string | null) => void;
   tabs: Tab[];
   activeTab: string | null;
   /** §P600 - 첫 칸이 아니면 왼쪽 거터(`pl-8`)를 줄인다. */
@@ -2434,6 +2464,13 @@ function TabBar({
                     nativeButton={false}
                     render={<div ref={isActive ? activeTabRef : undefined} />}
                     className="max-w-40 flex-none gap-1.5"
+                    draggable
+                    onDragStart={(e: React.DragEvent) => {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", tab.id);
+                      onDragTab?.(tab.id);
+                    }}
+                    onDragEnd={() => onDragTab?.(null)}
                   >
                     <Icon aria-hidden className="size-3.5 shrink-0" />
                     {busy && (
@@ -2493,6 +2530,13 @@ function TabBar({
 
 /** 칸 트리를 그린다(§P600 결정 1, 4). 가지는 `row`면 좌우, `column`이면 상하로 자식을 비율대로 놓고 사이에 구분선을 둔다.
  *  구분선을 끌면 이웃 두 칸의 합을 지키며 옮기고(`resizeBoundary`가 최소 크기에서 멈춘다), 두 번 누르면 균등이다. */
+type DropZone = "left" | "right" | "top" | "bottom" | "center";
+type Dnd = {
+  active: boolean;
+  ok: (pane: Pane, zone: DropZone, size: { width: number; height: number }) => boolean;
+  drop: (pane: Pane, zone: DropZone) => void;
+};
+
 function firstPaneId(n: PaneNode): string {
   return n.kind === "pane" ? n.id : firstPaneId(n.children[0]);
 }
@@ -2508,7 +2552,9 @@ function PaneTree({
   onResizeEnd,
   onEqualize,
   multi,
+  dnd,
 }: {
+  dnd: Dnd;
   multi: boolean;
   node: PaneNode;
   focus: string;
@@ -2524,7 +2570,7 @@ function PaneTree({
   const drag = useRef<{ at: number; start: number; size: number } | null>(null);
   if (node.kind === "pane") {
     return (
-      <PaneBox focused={multi && node.id === focus} onPick={() => onPick(node)}>
+      <PaneBox focused={multi && node.id === focus} onPick={() => onPick(node)} dnd={dnd} pane={node}>
         {(size) => render(node, size, node.id === first)}
       </PaneBox>
     );
@@ -2578,6 +2624,7 @@ function PaneTree({
               onResizeEnd={onResizeEnd}
               onEqualize={onEqualize}
               multi={multi}
+              dnd={dnd}
             />
           </div>
         </div>
@@ -2591,7 +2638,11 @@ function PaneBox({
   focused,
   onPick,
   children,
+  dnd,
+  pane,
 }: {
+  dnd: Dnd;
+  pane: Pane;
   focused: boolean;
   onPick: () => void;
   children: (size: { width: number; height: number }) => ReactNode;
@@ -2607,14 +2658,60 @@ function PaneBox({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const [zone, setZone] = useState<DropZone | null>(null);
+  const zoneAt = (e: React.DragEvent): DropZone => {
+    const r = ref.current!.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    const d = [
+      [x, "left"],
+      [1 - x, "right"],
+      [y, "top"],
+      [1 - y, "bottom"],
+    ] as const;
+    const near = d.reduce((a, b) => (b[0] < a[0] ? b : a));
+    return near[0] < 0.25 ? near[1] : "center";
+  };
   return (
     <div
       ref={ref}
+      onDragOver={(e) => {
+        if (!dnd.active) return;
+        const z = zoneAt(e);
+        if (dnd.ok(pane, z, size)) {
+          e.preventDefault();
+          setZone(z);
+        } else setZone(null);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setZone(null);
+      }}
+      onDrop={(e) => {
+        const z = zone;
+        setZone(null);
+        if (!z || !dnd.active) return;
+        e.preventDefault();
+        dnd.drop(pane, z);
+      }}
       data-pane-focused={focused || undefined}
       className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", focused && "ring-1 ring-inset ring-primary/50")}
       onPointerDownCapture={onPick}
     >
       {children(size)}
+      {dnd.active && zone && (
+        <div
+          aria-hidden
+          data-drop-zone={zone}
+          className={cn(
+            "pointer-events-none absolute z-20 border-2 border-primary bg-primary/15",
+            zone === "center" && "inset-0",
+            zone === "left" && "inset-y-0 left-0 w-1/2",
+            zone === "right" && "inset-y-0 right-0 w-1/2",
+            zone === "top" && "inset-x-0 top-0 h-1/2",
+            zone === "bottom" && "inset-x-0 bottom-0 h-1/2",
+          )}
+        />
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert";
 import {
-  activateTab, canSplit, equalize, findPane, minPaneSize, moveTab, paneOfTab, panes, parseLayout,
+  activateTab, canSplit, dropTab, equalize, findPane, minPaneSize, moveTab, paneOfTab, panes, parseLayout,
   reconcileLayout, removeTab, resizeBoundary, singlePane, splitPane, type Layout,
 } from "./pane-layout.ts";
 
@@ -97,4 +97,14 @@ test("맞추기: 없는 id 버림, 중복은 첫 칸만, 빠진 탭은 초점 �
   const d = reconcileLayout(dup, ["a", "b"]);
   assert.equal(d.root.kind, "pane");
   assert.deepStrictEqual(panes(d.root)[0].tabs, ["a", "b"]);
+});
+
+test("끌어 놓기: 다른 칸 가장자리에 놓으면 새 칸이 생기고 원래 칸이 비면 사라진다", () => {
+  const two = splitPane(singlePane(["a", "b", "c"]), "p1", "c", "row"); // p1[a,b] p2[c]
+  const l = dropTab(two, "p1", "c", "column", true); // c를 p1 위로
+  assert.deepStrictEqual(panes(l.root).map((p) => p.tabs), [["c"], ["a", "b"]]);
+  assert.equal(panes(l.root).length, 2);
+  const l2 = dropTab(two, "p1", "a", "row", false); // 같은 칸 가장자리
+  assert.deepStrictEqual(panes(l2.root).map((p) => p.tabs), [["b"], ["a"], ["c"]]);
+  assert.deepStrictEqual(dropTab(two, "p2", "c", "row"), two); // 탭 하나뿐인 칸 자신
 });

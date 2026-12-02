@@ -110,8 +110,15 @@ export function moveTab(l: Layout, tabId: string, toPane: string, index?: number
 /** 결정 3a: `tabId`를 새 칸으로 옮기며 `paneId` 칸을 `dir`로 절반씩 나눈다. 새 칸은 오른쪽(row) 또는 아래(column)이고
  *  `before`면 왼쪽 또는 위다. 칸에 탭이 하나뿐이면 나누지 않는다(빈 칸이 생긴다). 최소 크기 판정은 부르는 쪽이 `canSplit`으로 한다. */
 export function splitPane(l: Layout, paneId: string, tabId: string, dir: Dir, before = false): Layout {
-  const src = findPane(l, paneId);
-  if (!src || src.tabs.length < 2 || !src.tabs.includes(tabId)) return l;
+  return findPane(l, paneId)?.tabs.includes(tabId) ? dropTab(l, paneId, tabId, dir, before) : l;
+}
+
+/** 결정 3b: 어느 칸에 있든 `tabId`를 `paneId` 칸 가장자리의 새 칸으로 옮긴다. 방향 규칙은 `splitPane`과 같다.
+ *  대상 칸이 그 탭 하나뿐이면 나누지 않는다. 원래 칸이 비면 소멸한다. 최소 크기 판정은 부르는 쪽이 한다. */
+export function dropTab(l: Layout, paneId: string, tabId: string, dir: Dir, before = false): Layout {
+  const target = findPane(l, paneId);
+  const from = paneOfTab(l, tabId);
+  if (!target || !from || (from.id === paneId && target.tabs.length < 2)) return l;
   const newId = freshId(l, "p");
   const sid = freshId(l, "s");
   const fresh: Pane = { kind: "pane", id: newId, tabs: [tabId], active: tabId };
@@ -120,7 +127,7 @@ export function splitPane(l: Layout, paneId: string, tabId: string, dir: Dir, be
       ? { kind: "split", id: sid, dir, children: before ? [fresh, n] : [n, fresh], ratios: [0.5, 0.5] }
       : n,
   );
-  return { root, focus: newId };
+  return settle(root, newId);
 }
 
 /** 결정 4: 가지 `splitId`의 자식 `i`와 `i+1` 사이 구분선을 옮긴다. 두 자식의 합은 그대로고 앞 자식의 몫이 `first`가 된다.
