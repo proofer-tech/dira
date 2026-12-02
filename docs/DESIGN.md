@@ -9028,7 +9028,7 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P599-1 | 구현 - 진행 기록에서 같은 참견의 `enqueue`와 `queued_command`를 한 줄로 줄이고(결정 1 - 2), 회귀 시험 | developer | - | 발행 |
+| P599-1 | 구현 - 진행 기록에서 같은 참견의 `enqueue`와 `queued_command`를 한 줄로 줄이고(결정 1 - 2), 회귀 시험 | developer | - | 발행 `bec839b1` |
 
 **한 장이다.** 문구와 그릇이 새로 생기지 않아 designer - writer 티켓은 없다.
 
