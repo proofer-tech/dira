@@ -43,7 +43,7 @@
  *  한 마디가 더 뜬다. 상태마다 띠를 따로 세우지 않는 이유는 **답이 끝나는 순간 높이가 안
  *  튀어야** 해서다 — 자동 스크롤이 바닥을 물고 있는 화면에서 24px 점프가 가장 나쁘다(§13). */
 
-import { useEffect, useLayoutEffect, useRef, useState, useTransition, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import Link from "@/components/link";
 // `Check`은 **패널에서 빠졌다**(§비주얼 §34 ③). import는 남는다 — 같은 파일의 `복사` 버튼이
 // 눌린 뒤 1.2초 동안 그 글리프를 든다(§24 §띠). §34가 *lucide `Check`이 빠진다*고 적은 것은
@@ -72,6 +72,7 @@ import {
   browserPoolSlotsLight,
   clearHome,
   closeTab as closeTabAction,
+  saveHomeLayout,
   closeTerminalTab,
   interjectHome,
   openBrowserTabAction,
@@ -210,6 +211,22 @@ import type {
   Turn,
   WorkerSession,
 } from "@/lib/home-session";
+import {
+  activateTab,
+  canSplit,
+  equalize,
+  findPane,
+  focusPane,
+  minPaneSize,
+  paneOfTab,
+  reconcileLayout,
+  resizeBoundary,
+  splitPane,
+  type Dir,
+  type Layout,
+  type Pane,
+  type PaneNode,
+} from "@/lib/pane-layout";
 import { FAB_COMBO, formatCombo, matchCombo, SURFACE_COMBOS } from "@/lib/keymap";
 import type { Checkout, GitStatus, StatusFile } from "@/lib/source-control";
 import {
@@ -474,6 +491,37 @@ export function HomeUI({
   // 초기값은 `activeTab`과 같은 이유로 `"session"` 고정이다 — 서버의 첫 렌더와 같은 값이라야
   // hydration이 안 깨진다.
   const [surface, setSurface] = useState<Surface>("session");
+  // **우측 칸 배치**(§P600) - 정본은 `home-sessions.json`이고 화면은 마운트 때 읽은 값을 들고 바꿀 때마다
+  // 저장한다. 탭을 열고 닫는 경로는 배치를 안 건드리고, 아래 `layout`이 매 렌더 `home.tabs`에 맞춰 준다
+  // (서버 `writeHome`과 같은 `reconcileLayout`이다).
+  const [layoutRaw, setLayoutRaw] = useState<Layout | undefined>(initial.layout);
+  const layout = useMemo(() => reconcileLayout(layoutRaw, home.tabs.map((tb) => tb.id)), [layoutRaw, home.tabs]);
+  const layoutRef = useRef(layout);
+  useEffect(() => {
+    layoutRef.current = layout;
+  });
+  // 결정 2 - 창이 놓인 모니터 값. 창 `resize`마다 다시 읽는다.
+  const [screenSize, setScreenSize] = useState({ width: 1512, height: 982 });
+  useEffect(() => {
+    const read = () => setScreenSize({ width: window.screen.availWidth, height: window.screen.availHeight });
+    read();
+    window.addEventListener("resize", read);
+    return () => window.removeEventListener("resize", read);
+  }, []);
+  const commitLayout = (next: Layout, save = true) => {
+    setLayoutRaw(next);
+    if (save) void saveHomeLayout(project, next);
+  };
+  // 활성 탭(창의 값)이 정본이고 배치는 그 뒤를 따른다 - 그 탭의 칸이 초점이 되고 그 칸의 활성 탭이 된다(결정 6).
+  // 좌측 패널에서 연 탭은 `reconcileLayout`이 초점 칸 끝에 붙여 놓았으므로 여기서 그 칸의 활성 탭이 된다.
+  useEffect(() => {
+    if (!activeTab) return;
+    const p = paneOfTab(layout, activeTab);
+    if (!p || (p.active === activeTab && layout.focus === p.id)) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 위 가드가 한 번 맞추면 멈춘다
+    commitLayout(activateTab(layout, activeTab));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- commitLayout은 매 렌더 새로 만들어지지만 setState와 액션 호출뿐이다
+  }, [activeTab, layout]);
   // **터미널 탭마다 끊김 확인 여부**(§11-1 §개정 — 살아 있는 pty는 `끊김`이 아니다). 서버
   // 파일에 없는 값이지만 정본은 서버의 `alive`다 — 이 값은 그 판정이 한 번 죽었다고 확인해 준
   // id만 담는 캐시다. 마운트 직후(새로고침 - 표면을 다시 연 것 - 라우트 이탈/복귀 전부)는
@@ -1012,9 +1060,10 @@ export function HomeUI({
     if (activeTab !== null && home.tabs.some((t) => t.id === activeTab)) return;
     if (activeTab === null && home.tabs.length === 0) return;
     if (activeTab === null && !firstRun) return;
-    const landedId = mostRecentTab(home.tabs);
+    // 칸이 여럿이면 닫힌 탭의 이웃(초점 칸의 활성 탭)으로 간다 - 다른 칸으로 초점이 튀지 않는다.
+    const focusActive = findPane(layout, layout.focus)?.active;
+    const landedId = focusActive && home.tabs.some((t) => t.id === focusActive) ? focusActive : mostRecentTab(home.tabs);
     const landed = home.tabs.find((t) => t.id === landedId) ?? null;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 위 가드들이 재진입을 막아 이월 한 번으로 끝난다(다음 판은 활성 탭이 목록에 있거나, 사람이 고른 빈 표면이라 곧장 return)
     setActiveTab(landedId);
     setSurface(surfaceForTab(landed));
     if (landed?.kind === "chat" && landed.id !== home.current) {
@@ -1327,93 +1376,18 @@ export function HomeUI({
   // `questionFor`가 원래 `turns`의 위치로 훑으므로, 묶기로 잃은 인덱스를 참조로 되찾는다.
   const turnIndex = new Map(turns.map((t, i) => [t, i]));
 
-  return (
-    // 폭 제한 없음 — §4 폼 규칙의 **셋째 예외**(§24 폭 항, 사람 요청 `bcf8299d`).
-    // 여기서는 폼도 같이 넓어진다: 홈에는 폼·산문 밖의 자리가 없어서 앞의 두 예외처럼
-    // "페이지만 풀고 폼은 `max-w-3xl`"을 얹으면 화면이 한 픽셀도 안 움직인다.
-    //
-    // **페이지가 뷰포트를 채운다**(§24 세로 배치 · §4 세로 스크롤 예외의 둘째 자리).
-    // `main`이 이미 `flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto`라(§4 셸) 페이지가
-    // 그 안에서 `flex-1`로 남은 높이를 받는다. **`min-h-0`이 빠지면** flex 자식 기본값
-    // (`min-height:auto`)이 내용만큼 늘어나 `main`이 도로 스크롤하고 폼이 화면 밖으로 밀린다.
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* 화면 제목은 낱말 하나다(§24 §화면 제목은 `sr-only`다 — 요구 `e8445560`). 32px 행과
-          감싸던 `div`가 통째로 걷혔고 `홈`은 스크린리더에만 남는다. **`gap-6`도 같이 걷었다**:
-          `sr-only`는 `position:absolute`라 flex 항목이 아니어서 페이지 루트의 항목이 2단 행
-          하나가 되고 gap이 설 사이가 0개다 — 값이 이미 0이라 걷어도 화면이 안 움직이지만,
-          남겨 두면 다음 세션이 뺄셈의 24를 찾다가 이 클래스를 근거로 32px 행을 되살린다.
-          그래서 스레드가 32 + 24 = **56px을 되찾는다**(§24 §높이 — `창 − 236`). */}
-      <h1 className="sr-only">{t("home.title")}</h1>
-
-      {/* 2단 행(§24 세로 배치 표 · §좌측 패널) — 페이지 루트의 **유일한 flex 항목**이라
-          `main`의 패딩 안 남은 높이를 통째로 받는다.
-          `gap-0`(§비주얼 §78) — 두 단을 가르는 것은 패널의 `border-r` 하나다. 종전 `gap-8`이
-          맡던 32는 우측 칸 몸통 안쪽 여백으로 옮겨 갔다.
-          **이 행 자신이 `SidebarProvider`다**(§비주얼 §34 ①) — `Sidebar`가 `collapsible="none"`
-          에서도 `useSidebar()`를 무조건 부르므로 Provider가 있어야 하는데, Provider가 내는 것도
-          `flex` `div` 하나라 **새 요소가 0개다.** `layout.tsx`에 세우지 않는 이유는 2단이 없는
-          다섯 화면에도 그 `div`가 얹혀서다(§34 §범위 — 그 화면들은 한 줄도 안 만진다).
-          **`min-h-0`이 Provider 기본 `min-h-svh`를 덮는다**(`cn`이 `min-h-*`를 병합한다) —
-          안 덮으면 아래 §높이의 `창 − 124`가 깨진다.
-          **0건이어도 이 행은 그대로 뜬다.** 안 그리는 것은 `Sidebar` 쪽이고(아래 조건문),
-          그릇을 조건부로 갈아 끼우면 첫 질문을 보내는 순간 대화 컬럼이 통째로 remount돼
-          폼의 포커스·IME가 날아간다(아래 §자식이 언제나 셋과 같은 근거). */}
-      <SidebarProvider className="min-h-0 flex-1 gap-0">
-        {/* 좌측 패널 — 그룹이 둘이다(`대화` · `워커 세션`). 대화 0건에도 언제나 그린다(P481). */}
-        <SidePanel
-            project={project}
-            projectName={projectName}
-            home={home}
-            personas={personas}
-            surface={surface}
-            onSurfaceChange={changeSurface}
-            onOpenExplorerFile={explorer.onOpenFile}
-            runningIds={runningIds}
-            apply={apply}
-            activeTab={activeTab}
-            onFocusTab={setActiveTab}
-            terminalDisconnected={terminalDisconnected}
-            browserRows={browserRows}
-            onNewBrowser={openNewBrowser}
-            scheduleOpen={scheduleOpen}
-            setScheduleOpen={setScheduleOpen}
-            terminalNew={{
-              checkouts: termCheckouts,
-              cwd: termCwd,
-              setCwd: setTermCwd,
-              busy: termBusy,
-              error: termError,
-              open: openNewTerminal,
-            }}
-            // 세 그룹을 통틀어 지금 떠 있는 표식 하나(§비주얼 §62 (2) §선택 표식 — "표식은 세
-            // 그룹을 통틀어 한 줄에만 든다"). 회차 0건 스케줄을 보는 동안은 `home.current`가
-            // 못 갈리므로(위 `pendingSchedule` 주석) 그 스케줄의 `id`가 대신 뜬다.
-            selected={pendingSchedule ? pendingSchedule.id : home.current}
-            // `새 대화`의 잠금 하나(§P568 결정 2) - 위 `newConversationLocked`와 같은 값이다.
-            noTurns={newConversationLocked}
-            onNew={async () => apply(await clearHome(project))}
-            onPick={async (id) => {
-              setPendingSchedule(null); // 회차 0건 스케줄 화면에서 벗어난다
-              setHome((now) => ({ ...now, current: id })); // 체크만 낙관적으로(§24 로딩 항)
-              apply(await switchHome(project, id));
-            }}
-            commands={commands}
-            selectedCommand={selectedCommand}
-            onPickCommand={(id) => {
-              setSelectedCommand(id);
-              setCommandError(null);
-            }}
-            onCommandsChange={onCommandsChange}
-          />
-
-        {/* 우측 칸 — 탭 줄(§11 결정 1 · §비주얼 §72 ②) + 대화 컬럼. **탭 줄이 표면을 가로지른다**
-            (§11 결정 1) — 왼쪽에서 표면을 갈아도(`세션` <-> `터미널` <-> `탐색기`) 이 줄은
-            그대로다: `chat`·`terminal`·`file` 셋을 한 목록으로 그린다(체크아웃은 P366-8).
-            `min-w-0`은 아래 대화 컬럼과 같은 이유 — flex 자식 기본값을 덮는다. */}
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+  /** 칸 하나 = 자기 탭 줄 + 몸통(§P600 결정 1). 초점 칸만 좌측 패널의 표면(`surface`)을 따르고, 다른 칸은 자기 활성 탭의
+   *  종류로 그린다(결정 6). 대화 몸통은 `home.current` 하나에 묶여 있어 초점 칸에서만 그린다(P600-3이 푼다). */
+  const renderPane = (pane: Pane, size: { width: number; height: number }, isFirst: boolean) => {
+    const isFocus = pane.id === layout.focus;
+    const paneTabs = pane.tabs.flatMap((id) => home.tabs.filter((tb) => tb.id === id));
+    const paneActive = isFocus ? activeTab : pane.active;
+    const bodySurface: Surface = isFocus ? surface : surfaceForTab(paneTabs.find((tb) => tb.id === pane.active) ?? null);
+    return (
+      <>
           <TabBar
-            tabs={home.tabs}
-            activeTab={activeTab}
+            tabs={paneTabs}
+            activeTab={paneActive}
             conversations={home.conversations}
             workers={home.workers}
             schedules={home.schedules}
@@ -1429,14 +1403,18 @@ export function HomeUI({
             onCloseLeft={(id) => void closeTabsOnSide(id, "left")}
             onCloseRight={(id) => void closeTabsOnSide(id, "right")}
             onCloseOthers={(id) => void closeOtherTabs(id)}
+            compact={!isFirst}
+            canSplitRight={paneTabs.length > 1 && canSplit(size, "row", screenSize)}
+            canSplitDown={paneTabs.length > 1 && canSplit(size, "column", screenSize)}
+            onSplit={(dir, id) => splitTab(pane.id, id, dir)}
           />
           {/* `탐색기`(§11-2 결정 2, P366-6)와 `터미널`(§11-1)은 대화 컬럼과 자리를 바꿔 쓴다 —
               위 탭 줄은 그대로 두고 아래 몸통만 갈아 끼운다. */}
-          {surface === "explorer" ? (
+          {bodySurface === "explorer" ? (
             <ExplorerPane
               projectId={project}
-              tabs={home.tabs.filter((tb) => tb.kind === "file")}
-              activeTab={activeTab}
+              tabs={paneTabs.filter((tb) => tb.kind === "file")}
+              activeTab={paneActive}
               filesById={explorer.filesById}
               onUnsavedChange={explorer.onUnsavedChange}
               onClose={(relPath) => {
@@ -1444,11 +1422,11 @@ export function HomeUI({
                 if (tab) void closeTab(tab);
               }}
             />
-          ) : surface === "terminal" ? (
+          ) : bodySurface === "terminal" ? (
             <TerminalSurface
               project={project}
-              tabs={home.tabs.filter((tb) => tb.kind === "terminal")}
-              activeTab={activeTab}
+              tabs={paneTabs.filter((tb) => tb.kind === "terminal")}
+              activeTab={paneActive}
               disconnected={terminalDisconnected}
               onReconnect={(id) =>
                 setTerminalDisconnected((now) => {
@@ -1461,7 +1439,7 @@ export function HomeUI({
               onDisconnect={(id) => setTerminalDisconnected((now) => new Set(now).add(id))}
               apply={apply}
             />
-          ) : surface === "schedules" ? (
+          ) : bodySurface === "schedules" ? (
             <CommandPane
               key={selectedCommand ?? ""}
               project={project}
@@ -1470,16 +1448,16 @@ export function HomeUI({
               onRun={(id) => void runCommand(id)}
               onChange={onCommandsChange}
             />
-          ) : surface === "browser" ? (
+          ) : bodySurface === "browser" ? (
             <BrowserSurface
               project={project}
-              tabs={home.tabs.filter((tb) => tb.kind === "browser")}
-              activeTab={activeTab}
+              tabs={paneTabs.filter((tb) => tb.kind === "browser")}
+              activeTab={paneActive}
               browserRows={browserRows}
               onReleaseTab={(tab) => void closeTab(tab)}
               focusAddressToken={browserFocusToken}
             />
-          ) : (
+          ) : isFocus ? (
             <>
           {/* 대화 컬럼 — 남은 폭·높이 전부다. **자식이 언제나 셋이고 순서가 안 바뀐다**(§24 · §7-4
               결정 4): [0건: 인사 | 그 외: 스레드] · [폼] · [0건: 예시 4개 | 그 외: null]. 페르소나
@@ -1929,7 +1907,126 @@ export function HomeUI({
           ) : null}
           </div>
             </>
+          ) : (
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              <EmptyState text={t("home.pane.chatFocus")} />
+            </div>
           )}
+      </>
+    );
+  };
+
+  const clickPane = (pane: Pane) => {
+    if (layout.focus === pane.id) return;
+    const tab = home.tabs.find((tb) => tb.id === pane.active);
+    if (tab) void selectTab(tab);
+    else commitLayout(focusPane(layout, pane.id));
+  };
+
+  const splitTab = (paneId: string, tabId: string, dir: Dir) => {
+    const next = splitPane(layout, paneId, tabId, dir);
+    if (next === layout) return;
+    commitLayout(next);
+    const tab = home.tabs.find((tb) => tb.id === tabId);
+    if (tab) void selectTab(tab);
+  };
+
+  return (
+    // 폭 제한 없음 — §4 폼 규칙의 **셋째 예외**(§24 폭 항, 사람 요청 `bcf8299d`).
+    // 여기서는 폼도 같이 넓어진다: 홈에는 폼·산문 밖의 자리가 없어서 앞의 두 예외처럼
+    // "페이지만 풀고 폼은 `max-w-3xl`"을 얹으면 화면이 한 픽셀도 안 움직인다.
+    //
+    // **페이지가 뷰포트를 채운다**(§24 세로 배치 · §4 세로 스크롤 예외의 둘째 자리).
+    // `main`이 이미 `flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto`라(§4 셸) 페이지가
+    // 그 안에서 `flex-1`로 남은 높이를 받는다. **`min-h-0`이 빠지면** flex 자식 기본값
+    // (`min-height:auto`)이 내용만큼 늘어나 `main`이 도로 스크롤하고 폼이 화면 밖으로 밀린다.
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* 화면 제목은 낱말 하나다(§24 §화면 제목은 `sr-only`다 — 요구 `e8445560`). 32px 행과
+          감싸던 `div`가 통째로 걷혔고 `홈`은 스크린리더에만 남는다. **`gap-6`도 같이 걷었다**:
+          `sr-only`는 `position:absolute`라 flex 항목이 아니어서 페이지 루트의 항목이 2단 행
+          하나가 되고 gap이 설 사이가 0개다 — 값이 이미 0이라 걷어도 화면이 안 움직이지만,
+          남겨 두면 다음 세션이 뺄셈의 24를 찾다가 이 클래스를 근거로 32px 행을 되살린다.
+          그래서 스레드가 32 + 24 = **56px을 되찾는다**(§24 §높이 — `창 − 236`). */}
+      <h1 className="sr-only">{t("home.title")}</h1>
+
+      {/* 2단 행(§24 세로 배치 표 · §좌측 패널) — 페이지 루트의 **유일한 flex 항목**이라
+          `main`의 패딩 안 남은 높이를 통째로 받는다.
+          `gap-0`(§비주얼 §78) — 두 단을 가르는 것은 패널의 `border-r` 하나다. 종전 `gap-8`이
+          맡던 32는 우측 칸 몸통 안쪽 여백으로 옮겨 갔다.
+          **이 행 자신이 `SidebarProvider`다**(§비주얼 §34 ①) — `Sidebar`가 `collapsible="none"`
+          에서도 `useSidebar()`를 무조건 부르므로 Provider가 있어야 하는데, Provider가 내는 것도
+          `flex` `div` 하나라 **새 요소가 0개다.** `layout.tsx`에 세우지 않는 이유는 2단이 없는
+          다섯 화면에도 그 `div`가 얹혀서다(§34 §범위 — 그 화면들은 한 줄도 안 만진다).
+          **`min-h-0`이 Provider 기본 `min-h-svh`를 덮는다**(`cn`이 `min-h-*`를 병합한다) —
+          안 덮으면 아래 §높이의 `창 − 124`가 깨진다.
+          **0건이어도 이 행은 그대로 뜬다.** 안 그리는 것은 `Sidebar` 쪽이고(아래 조건문),
+          그릇을 조건부로 갈아 끼우면 첫 질문을 보내는 순간 대화 컬럼이 통째로 remount돼
+          폼의 포커스·IME가 날아간다(아래 §자식이 언제나 셋과 같은 근거). */}
+      <SidebarProvider className="min-h-0 flex-1 gap-0">
+        {/* 좌측 패널 — 그룹이 둘이다(`대화` · `워커 세션`). 대화 0건에도 언제나 그린다(P481). */}
+        <SidePanel
+            project={project}
+            projectName={projectName}
+            home={home}
+            personas={personas}
+            surface={surface}
+            onSurfaceChange={changeSurface}
+            onOpenExplorerFile={explorer.onOpenFile}
+            runningIds={runningIds}
+            apply={apply}
+            activeTab={activeTab}
+            onFocusTab={setActiveTab}
+            terminalDisconnected={terminalDisconnected}
+            browserRows={browserRows}
+            onNewBrowser={openNewBrowser}
+            scheduleOpen={scheduleOpen}
+            setScheduleOpen={setScheduleOpen}
+            terminalNew={{
+              checkouts: termCheckouts,
+              cwd: termCwd,
+              setCwd: setTermCwd,
+              busy: termBusy,
+              error: termError,
+              open: openNewTerminal,
+            }}
+            // 세 그룹을 통틀어 지금 떠 있는 표식 하나(§비주얼 §62 (2) §선택 표식 — "표식은 세
+            // 그룹을 통틀어 한 줄에만 든다"). 회차 0건 스케줄을 보는 동안은 `home.current`가
+            // 못 갈리므로(위 `pendingSchedule` 주석) 그 스케줄의 `id`가 대신 뜬다.
+            selected={pendingSchedule ? pendingSchedule.id : home.current}
+            // `새 대화`의 잠금 하나(§P568 결정 2) - 위 `newConversationLocked`와 같은 값이다.
+            noTurns={newConversationLocked}
+            onNew={async () => apply(await clearHome(project))}
+            onPick={async (id) => {
+              setPendingSchedule(null); // 회차 0건 스케줄 화면에서 벗어난다
+              setHome((now) => ({ ...now, current: id })); // 체크만 낙관적으로(§24 로딩 항)
+              apply(await switchHome(project, id));
+            }}
+            commands={commands}
+            selectedCommand={selectedCommand}
+            onPickCommand={(id) => {
+              setSelectedCommand(id);
+              setCommandError(null);
+            }}
+            onCommandsChange={onCommandsChange}
+          />
+
+        {/* 우측 칸 — 탭 줄(§11 결정 1 · §비주얼 §72 ②) + 대화 컬럼. **탭 줄이 표면을 가로지른다**
+            (§11 결정 1) — 왼쪽에서 표면을 갈아도(`세션` <-> `터미널` <-> `탐색기`) 이 줄은
+            그대로다: `chat`·`terminal`·`file` 셋을 한 목록으로 그린다(체크아웃은 P366-8).
+            `min-w-0`은 아래 대화 컬럼과 같은 이유 — flex 자식 기본값을 덮는다. */}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <PaneTree
+            node={layout.root}
+            focus={layout.focus}
+            first={firstPaneId(layout.root)}
+            min={minPaneSize(screenSize)}
+            render={renderPane}
+            onPick={clickPane}
+            onResize={(id, i, firstFrac, minFrac) => commitLayout(resizeBoundary(layoutRef.current, id, i, firstFrac, minFrac), false)}
+            onResizeEnd={() => commitLayout(layoutRef.current)}
+            onEqualize={(id) => commitLayout(equalize(layoutRef.current, id))}
+            multi={layout.root.kind === "split"}
+          />
           <CreateFab
             surface={surface}
             locked={newConversationLocked}
@@ -2269,9 +2366,19 @@ function TabBar({
   onCloseLeft,
   onCloseRight,
   onCloseOthers,
+  compact,
+  canSplitRight,
+  canSplitDown,
+  onSplit,
 }: {
   tabs: Tab[];
   activeTab: string | null;
+  /** §P600 - 첫 칸이 아니면 왼쪽 거터(`pl-8`)를 줄인다. */
+  compact?: boolean;
+  /** §P600 결정 3 - 나눈 두 칸이 최소 크기를 지키고 탭이 둘 이상일 때만 참이다. */
+  canSplitRight?: boolean;
+  canSplitDown?: boolean;
+  onSplit?: (dir: Dir, id: string) => void;
   conversations: Home["conversations"];
   workers: WorkerSession[];
   schedules: ScheduleView[];
@@ -2304,7 +2411,7 @@ function TabBar({
     // §비주얼 §78 — 벗을 위 여백이 0이라 `-mt-6 mb-2`가 걷혔다. `pl-8`이 종전 거터 32를 들어
     // 첫 탭의 왼쪽 변이 x 288 그대로다(패널 `border-r`과 헤더 `border-b`에 이어 붙는다).
     // 규칙선 아래 8은 몸통 셋의 `pt-2`로 옮겨 갔다.
-    <div className="overflow-x-auto border-b pb-1.5 pl-8">
+    <div className={cn("overflow-x-auto border-b pb-1.5", compact ? "pl-2" : "pl-8")}>
       <Tabs value={activeTab} onValueChange={(v) => onSelect(String(v))}>
         <TabsList variant="line" className="w-fit">
           {tabs.map((tab) => {
@@ -2364,12 +2471,150 @@ function TabBar({
                   <ContextMenuItem disabled={!hasOthers} onClick={() => onCloseOthers(tab.id)}>
                     {t("home.tabs.closeOthers")}
                   </ContextMenuItem>
+                  {onSplit && (
+                    <>
+                      <ContextMenuItem disabled={!canSplitRight} onClick={() => onSplit("row", tab.id)}>
+                        {t("home.tabs.splitRight")}
+                      </ContextMenuItem>
+                      <ContextMenuItem disabled={!canSplitDown} onClick={() => onSplit("column", tab.id)}>
+                        {t("home.tabs.splitDown")}
+                      </ContextMenuItem>
+                    </>
+                  )}
                 </ContextMenuContent>
               </ContextMenu>
             );
           })}
         </TabsList>
       </Tabs>
+    </div>
+  );
+}
+
+/** 칸 트리를 그린다(§P600 결정 1, 4). 가지는 `row`면 좌우, `column`이면 상하로 자식을 비율대로 놓고 사이에 구분선을 둔다.
+ *  구분선을 끌면 이웃 두 칸의 합을 지키며 옮기고(`resizeBoundary`가 최소 크기에서 멈춘다), 두 번 누르면 균등이다. */
+function firstPaneId(n: PaneNode): string {
+  return n.kind === "pane" ? n.id : firstPaneId(n.children[0]);
+}
+
+function PaneTree({
+  node,
+  focus,
+  first,
+  min,
+  render,
+  onPick,
+  onResize,
+  onResizeEnd,
+  onEqualize,
+  multi,
+}: {
+  multi: boolean;
+  node: PaneNode;
+  focus: string;
+  first: string;
+  min: { width: number; height: number };
+  render: (pane: Pane, size: { width: number; height: number }, isFirst: boolean) => ReactNode;
+  onPick: (pane: Pane) => void;
+  onResize: (splitId: string, i: number, firstFrac: number, minFrac: number) => void;
+  onResizeEnd: () => void;
+  onEqualize: (splitId: string) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ at: number; start: number; size: number } | null>(null);
+  if (node.kind === "pane") {
+    return (
+      <PaneBox focused={multi && node.id === focus} onPick={() => onPick(node)}>
+        {(size) => render(node, size, node.id === first)}
+      </PaneBox>
+    );
+  }
+  const row = node.dir === "row";
+  return (
+    <div ref={box} className={cn("flex min-h-0 min-w-0 flex-1", row ? "flex-row" : "flex-col")}>
+      {node.children.map((c, i) => (
+        <div key={c.id} className="flex min-h-0 min-w-0" style={{ flexGrow: node.ratios[i], flexBasis: 0 }}>
+          {i > 0 && (
+            <div
+              role="separator"
+              aria-orientation={row ? "vertical" : "horizontal"}
+              className={cn(
+                "z-10 shrink-0 touch-none bg-border hover:bg-primary/50",
+                row ? "-ml-px w-1 cursor-col-resize" : "-mt-px h-1 cursor-row-resize",
+              )}
+              onPointerDown={(e) => {
+                const el = box.current;
+                if (!el) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                drag.current = {
+                  at: row ? e.clientX : e.clientY,
+                  start: node.ratios[i - 1],
+                  size: row ? el.clientWidth : el.clientHeight,
+                };
+              }}
+              onPointerMove={(e) => {
+                const d = drag.current;
+                if (!d || d.size <= 0) return;
+                const delta = (row ? e.clientX : e.clientY) - d.at;
+                onResize(node.id, i - 1, d.start + delta / d.size, (row ? min.width : min.height) / d.size);
+              }}
+              onPointerUp={() => {
+                if (!drag.current) return;
+                drag.current = null;
+                onResizeEnd();
+              }}
+              onDoubleClick={() => onEqualize(node.id)}
+            />
+          )}
+          <div className="flex min-h-0 min-w-0 flex-1">
+            <PaneTree
+              node={c}
+              focus={focus}
+              first={first}
+              min={min}
+              render={render}
+              onPick={onPick}
+              onResize={onResize}
+              onResizeEnd={onResizeEnd}
+              onEqualize={onEqualize}
+              multi={multi}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 칸 하나의 그릇 - 크기를 재서(`canSplit` 판정용) 자식에게 넘기고, 누르면 초점이 된다. 칸이 둘 이상일 때만 초점 칸에 테두리가 선다. */
+function PaneBox({
+  focused,
+  onPick,
+  children,
+}: {
+  focused: boolean;
+  onPick: () => void;
+  children: (size: { width: number; height: number }) => ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      data-pane-focused={focused || undefined}
+      className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", focused && "ring-1 ring-inset ring-primary/50")}
+      onPointerDownCapture={onPick}
+    >
+      {children(size)}
     </div>
   );
 }

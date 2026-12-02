@@ -2658,6 +2658,9 @@ export const ko: Record<string, string> = {
   "home.tabs.closeLeft": "좌측 탭 모두 닫기",
   "home.tabs.closeRight": "우측 탭 모두 닫기",
   "home.tabs.closeOthers": "다른 탭 닫기",
+  "home.tabs.splitRight": "오른쪽으로 분할",
+  "home.tabs.splitDown": "아래로 분할",
+  "home.pane.chatFocus": "이 칸을 누르면 대화가 열립니다",
 
   // 터미널 표면(§11-1, P366-4) — `script`가 pty를 주는 셸 탭.
   "terminal.pickCwd": "작업 디렉터리",
@@ -5384,6 +5387,9 @@ export const en: Record<string, string> = {
   "home.tabs.closeLeft": "Close Tabs to the Left",
   "home.tabs.closeRight": "Close Tabs to the Right",
   "home.tabs.closeOthers": "Close Other Tabs",
+  "home.tabs.splitRight": "Split Right",
+  "home.tabs.splitDown": "Split Down",
+  "home.pane.chatFocus": "Click this pane to open the chat",
 
   "terminal.pickCwd": "Working directory",
   "terminal.newTab": "New terminal",

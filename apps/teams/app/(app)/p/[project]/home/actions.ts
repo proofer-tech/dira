@@ -27,6 +27,7 @@ import {
   type SaveResult,
 } from "@/lib/explorer";
 import { DEFAULT_LOCALE, t, type Locale } from "@/lib/i18n";
+import type { Layout } from "@/lib/pane-layout";
 import type { RefIndex, TicketRefValue } from "@/lib/markdown-refs";
 import { openWithinApp, type OpenResult } from "@/lib/paths";
 import { listTickets, type Ticket } from "@/lib/queue";
@@ -46,6 +47,7 @@ import {
   readSessionId,
   sayAsk,
   setFileTabUnsaved,
+  setHomeLayout,
   startAsk,
   parseSurface,
   stopAsk,
@@ -257,6 +259,16 @@ export async function switchHome(projectId: string, sessionId: string): Promise<
     // 등록이 풀린 프로젝트 — 갈아 끼울 것이 없다. 아래 폴링이 빈 대화로 물러난다(위와 같은 선)
   }
   return pollHomeAnswer(projectId, null, 0);
+}
+
+/** 우측 칸 배치를 저장한다(§P600 결정 8). 값은 신뢰 경계 밖이라 `setHomeLayout`의 `parseLayout`이 다시 재고,
+ *  탭 id는 `tabs`에 있는 것만 남는다. 실패는 조용히 물러난다 - 배치가 다음 저장에서 다시 맞춰진다. */
+export async function saveHomeLayout(projectId: string, layout: Layout): Promise<void> {
+  try {
+    await setHomeLayout((await required(projectId)).id, layout);
+  } catch {
+    // 등록이 풀린 프로젝트 - 저장할 곳이 없다
+  }
 }
 
 /** 우측 탭 줄에서 탭 하나를 닫는다(§11 결정 1). **`switchHome`과 같은 모양이다** — 닫은 뒤

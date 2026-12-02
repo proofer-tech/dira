@@ -2602,6 +2602,8 @@ export type HomeChunk = {
   /** **우측 탭 줄**(§11 결정 1-2 · §비주얼 §72 ②). `readHome`이 이미 들고 있으므로 대화·스케줄과
    *  같은 이유로 같은 응답에 담는다 - 화면이 아는 전부가 이 응답 하나라는 계약이 여기도 그대로다. */
   tabs: Tab[];
+  /** §P600 우측 칸 배치. 화면이 처음 마운트할 때만 읽고 그 뒤에는 화면이 든다(`setHomeLayout`으로 저장). */
+  layout?: Layout;
   turns: Turn[];
   offset: number;
   /** 세션이 갈렸다(`새 대화` 뒤 첫 질문 · 첫 질문 실패 뒤 재시도) — 화면은 **갈아 끼운다** */
@@ -2700,10 +2702,10 @@ export async function pollHome(
   offset: number,
 ): Promise<HomeChunk> {
   /** 나가는 문 셋이 **같은 판정 하나**를 지난다 — 둘이 예외 경로라 잊기 쉬운 자리다 */
-  const chunk = (c: Omit<HomeChunk, "done">): HomeChunk => ({ ...c, done: pollDone(c) });
+  const chunk = (c: Omit<HomeChunk, "done">): HomeChunk => ({ ...c, layout, done: pollDone(c) });
   const locale = await readLanguage();
   // 목록과 `current`를 **한 번에** 읽는다 — 화면이 둘 다 이 응답에서 받는다(위 `conversations`).
-  const { conversations, current, schedules, tabs } = await readHome(projectId);
+  const { conversations, current, schedules, tabs, layout } = await readHome(projectId);
   const workers = await workerSessionsById(projectId);
   const scheduleList = scheduleViews(schedules);
   // **`current`가 아무것도 안 가리킬 수 있다.** 보던 워커 세션의 티켓이 큐에서 사라지면 이름도
