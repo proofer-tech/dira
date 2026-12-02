@@ -1113,16 +1113,17 @@ export function HomeUI({
    *  하나의 반복이다**(§11-7 결정 4 — 새 닫기 경로가 0개다). 순서대로 `await`하는 이유는 `apply`가
    *  매번 `home.tabs`를 통째로 갈아 끼워서다 — 병렬로 쏘면 뒤에 도착한 응답이 앞선 응답의 결과를
    *  덮어써 절반만 닫힌 목록이 화면에 남는다. */
-  const closeTabsOnSide = async (id: string, side: "left" | "right") => {
-    for (const targetId of tabsOnSide(home.tabs, id, side)) {
+  // 다단에서는 우클릭한 탭이 든 칸의 탭(`scope`)만 닫는다(§P600). 칸이 하나면 `paneTabs`가 전체다.
+  const closeTabsOnSide = async (scope: Tab[], id: string, side: "left" | "right") => {
+    for (const targetId of tabsOnSide(scope, id, side)) {
       const target = home.tabs.find((tb) => tb.id === targetId);
       if (target) await closeTab(target);
     }
   };
 
   /** `다른 탭 닫기`(§11-7 §개정) — 좌우 합집합을 같은 방법(`closeTab` 반복)으로 닫는다. */
-  const closeOtherTabs = async (id: string) => {
-    for (const targetId of tabsToCloseOthers(home.tabs, id)) {
+  const closeOtherTabs = async (scope: Tab[], id: string) => {
+    for (const targetId of tabsToCloseOthers(scope, id)) {
       const target = home.tabs.find((tb) => tb.id === targetId);
       if (target) await closeTab(target);
     }
@@ -1403,9 +1404,9 @@ export function HomeUI({
               const tab = home.tabs.find((tb) => tb.id === id);
               if (tab) void closeTab(tab);
             }}
-            onCloseLeft={(id) => void closeTabsOnSide(id, "left")}
-            onCloseRight={(id) => void closeTabsOnSide(id, "right")}
-            onCloseOthers={(id) => void closeOtherTabs(id)}
+            onCloseLeft={(id) => void closeTabsOnSide(paneTabs, id, "left")}
+            onCloseRight={(id) => void closeTabsOnSide(paneTabs, id, "right")}
+            onCloseOthers={(id) => void closeOtherTabs(paneTabs, id)}
             compact={!isFirst}
             canSplitRight={paneTabs.length > 1 && canSplit(size, "row", screenSize)}
             canSplitDown={paneTabs.length > 1 && canSplit(size, "column", screenSize)}
