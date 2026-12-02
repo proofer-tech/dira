@@ -2872,3 +2872,28 @@ export async function pollHome(
     pendingInterject: running ? (entry?.live.pendingInterject ?? null) : null,
   });
 }
+
+/** 초점이 아닌 칸이 자기 대화를 읽는 자리(§P600 결정 7). `current`를 안 건드리고 집어 가는 결과도 안 건드린다
+ *  (`dropRun` 없음) - 끝을 집어 가는 것은 초점 칸의 `pollHome` 하나다. `sessionId`는 신뢰 경계 밖이라 목록에 있는
+ *  줄인지만 보고 경로는 `findStream`이 정한다. 눌러서 초점이 되면 그때부터 그 칸은 `pollHome` 경로를 쓴다.
+ *  ponytail: 폴링마다 처음부터 전부 읽는다. 대화가 길어 느려지면 offset을 받는다. */
+export async function readConversation(
+  projectId: string,
+  sessionId: string,
+): Promise<{ turns: Turn[]; partial: string; running: boolean; known: boolean }> {
+  const locale = await readLanguage();
+  const { conversations, schedules } = await readHome(projectId);
+  const workers = await workerSessionsById(projectId);
+  const known =
+    conversations.some((c) => c.id === sessionId) ||
+    workers.some((w) => w.id === sessionId) ||
+    schedules.some((s) => s.session_id === sessionId);
+  if (!known) return { turns: [], partial: "", running: false, known: false };
+  const entry = runs.get(sessionId);
+  const running = entry !== undefined && entry.result === null;
+  const workerRow = workers.find((w) => w.id === sessionId);
+  const root = workerRow ? (await getProject(projectId))?.root : undefined;
+  const stream = await findStream(sessionId, workerRow && root ? { hash: workerRow.stem, root } : undefined);
+  const turns = stream ? toTurns((await tailEvents(stream.file, 0, stream.fmt, locale)).events) : [];
+  return { turns, partial: running ? (entry?.live.partial ?? "") : "", running, known: true };
+}

@@ -80,6 +80,7 @@ import {
   runCommandInTerminal,
   runCodeInTerminal,
   pollHomeAnswer,
+  readPaneConversation,
   pollTabs,
   refreshRefs,
   restartTerminal,
@@ -1911,9 +1912,10 @@ export function HomeUI({
           </div>
             </>
           ) : (
-            <div className="flex min-h-0 flex-1 items-center justify-center">
-              <EmptyState text={t("home.pane.chatFocus")} />
-            </div>
+            <PaneChat
+              project={project}
+              sessionId={pane.active && paneTabs.some((tb) => tb.id === pane.active && tb.kind === "chat") ? pane.active : null}
+            />
           )}
       </>
     );
@@ -2629,6 +2631,52 @@ function PaneTree({
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** 초점이 아닌 칸의 대화 몸통(§P600 결정 7) - 자기 대화 id로 읽어 그린다. 읽기 전용이다: 입력은 칸을 눌러 초점이 된 뒤
+ *  초점 칸의 대화 화면이 받으므로 질문이 다른 칸에 섞이지 않는다. 도는 동안만 2초마다 다시 읽는다. */
+function PaneChat({ project, sessionId }: { project: string; sessionId: string | null }) {
+  const t = useT();
+  const [view, setView] = useState<{ id: string; turns: Turn[]; partial: string; running: boolean } | null>(null);
+  const running = view?.id === sessionId && view.running;
+  useEffect(() => {
+    if (!sessionId) return;
+    let live = true;
+    const load = async () => {
+      const r = await readPaneConversation(project, sessionId);
+      if (live) setView({ id: sessionId, turns: r.turns, partial: r.partial, running: r.running });
+    };
+    void load();
+    if (!running) return () => void (live = false);
+    const timer = setInterval(() => void load(), 2000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [project, sessionId, running]);
+  const mine = view?.id === sessionId ? view : null;
+  const shown = mine?.turns.filter((x) => x.role === "question" || x.role === "answer") ?? [];
+  if (!sessionId || !mine || (shown.length === 0 && !mine.partial)) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyState text={t("home.pane.chatFocus")} />
+      </div>
+    );
+  }
+  return (
+    <div data-pane-chat={sessionId} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-6 pt-2">
+      {shown.map((x) =>
+        x.role === "question" ? (
+          <div key={x.key} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg bg-secondary px-3 py-2 text-sm">
+            {splitAttachments(x.text).body}
+          </div>
+        ) : (
+          <Prose key={x.key} text={x.text} />
+        ),
+      )}
+      {mine.partial ? <Prose text={mine.partial} /> : null}
     </div>
   );
 }

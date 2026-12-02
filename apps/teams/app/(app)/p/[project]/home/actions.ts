@@ -42,6 +42,7 @@ import {
   openFileTab,
   openTerminalTab,
   pollHome,
+  readConversation,
   readHome,
   readScheduleViews,
   readSessionId,
@@ -259,6 +260,16 @@ export async function switchHome(projectId: string, sessionId: string): Promise<
     // 등록이 풀린 프로젝트 — 갈아 끼울 것이 없다. 아래 폴링이 빈 대화로 물러난다(위와 같은 선)
   }
   return pollHomeAnswer(projectId, null, 0);
+}
+
+/** 초점이 아닌 칸의 대화 읽기(§P600 결정 7). 읽기 전용이라 `current`가 안 바뀐다. 실패는 빈 대화로 물러난다. */
+export async function readPaneConversation(projectId: string, sessionId: string) {
+  try {
+    await required(projectId);
+    return await readConversation(projectId, sessionId);
+  } catch {
+    return { turns: [], partial: "", running: false, known: false };
+  }
 }
 
 /** 우측 칸 배치를 저장한다(§P600 결정 8). 값은 신뢰 경계 밖이라 `setHomeLayout`의 `parseLayout`이 다시 재고,
