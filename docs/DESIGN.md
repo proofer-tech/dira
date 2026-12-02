@@ -9000,6 +9000,57 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P598. 공개 사이트는 요청 헤더로 언어를 바꿔 리다이렉트하지 않는다 (요구 `cdf6ce82`, 왕복 0회)
+
+사람 요구(2026-12-02, P597 후속): Search Console에서 한국어 홈 `/`, `/docs/`, `/docs/what-is-dira`, `/docs/install`이
+"크롤링됨 - 현재 색인이 생성되지 않음"이고 영어 `/en`은 색인돼 있다(68개 중 색인 27). 공개 사이트 URL은 요청 헤더와 관계없이
+그 URL의 언어로 200을 줘야 한다.
+
+#### 현재 - 2026-12-02 코드 실측
+
+- `proxy.ts` `publicLocale`이 랜딩-only에서 쿠키 `dira-locale=en`이거나, 쿠키가 없고 `Accept-Language`가 `en`을 먼저
+  고르면 한국어 주소를 같은 경로의 `/en` 판으로 302를 보낸다(P548 결정 2). 302와 한국어 200 모두 `Vary: Accept-Language, Cookie`를 단다.
+- 구글은 언어를 보고 자동으로 리다이렉트하지 말라고 안내한다. 영어 `Accept-Language`로 오는 크롤러에게는 한국어 주소가 `/en`으로
+  가는 리다이렉트로 보여서, 한국어판이 색인에서 밀린다.
+- 페이지가 그리는 언어는 이미 경로만 본다(`app/(site)/request-locale.ts`는 랜딩-only에서 `/en`이 아니면 `ko`다).
+- 언어 토글(`components/language-toggle.tsx`)이 랜딩 헤더와 매뉴얼 셸에 있고, 누르면 쿠키를 쓰고 같은 경로의 다른 언어 주소로 간다.
+
+#### 결정
+
+1. **P548 결정 2의 자동 302를 없앤다.** 공개 주소(`/` `/docs/**` `/privacy` `/terms`)는 쿠키와 `Accept-Language`가 무엇이든
+   그 주소의 언어로 200이다. 쿠키 `en`인 재방문자도 보내지 않는다 - 응답이 쿠키에 따라 갈리면 다시 `Vary`가 필요해지고,
+   주소가 정본이라는 원칙이 깨진다.
+2. **공개 주소의 응답에서 `Vary: Accept-Language, Cookie`를 뺀다.** 응답이 헤더에 따라 갈리지 않으므로 달 이유가 없다.
+3. **언어 이동은 페이지 안의 토글 한 번이다.** 토글은 지금처럼 쿠키를 쓰고 같은 경로의 다른 언어 주소로 간다. 쿠키는 이제
+   리다이렉트 판정에 쓰이지 않는다(코드 주석에서 "다음 방문의 /en 리다이렉트 판정"을 고친다).
+4. **hreflang(ko, en, x-default)과 canonical, sitemap alternate는 그대로다.** P548 결정 1과 3을 건드리지 않는다.
+
+```autonomy
+주도성 5 판단: 요구가 "쿠키로 기억해도 된다"고 했지만 쿠키 기반 302도 없앤다. 남기면 Vary: Cookie가 다시 붙고 응답이 갈리며, 토글 한 번이면 이동하므로 잃는 것이 작다.
+주도성 5 판단: Accept-Language가 en인 방문자에게 띄우는 안내 배너는 만들지 않는다. 기존 토글이 수용조건(한 번 클릭)을 이미 채우고, 서버에서 배너를 그리면 다시 헤더에 따라 응답이 갈린다. 필요해지면 클라이언트에서 navigator.language로 그리는 후속으로 낸다.
+주도성 5 판단: 개발 한 장과 QA 한 장이라 에픽을 열지 않고 req:로 묶는다.
+```
+
+#### 안 하는 것
+
+- Search Console 재색인 요청(사람 몫 또는 별도 티켓), 엔진 수정, 풀 모드(로컬 앱)의 `language.json` 판정.
+
+#### 수용조건
+
+- [ ] 랜딩-only에서 `proxy(req("/", { headers: { "accept-language": "en-US" } }))`가 통과(rewrite 없는 next)이고, 쿠키 `dira-locale=en`도 같다.
+  `/docs/install` `/privacy` `/terms`도 같다.
+- [ ] 위 응답 전부에 `vary` 헤더에 `Accept-Language`가 없다.
+- [ ] `/en/**` rewrite와 `x-site-locale: en` 테스트(P548)는 그대로 통과한다.
+- [ ] `cd apps/teams && node --test proxy.test.ts lib/site-locale.test.ts`가 통과한다(P548 302 테스트는 이 결정으로 갱신).
+- [ ] 배포 뒤 `curl -s -H "Accept-Language: en-US" https://dira.proofer.tech/`과 `/docs/install`이 200이고 `<html lang="ko-KR">`이며,
+  `curl -sI`의 `vary`에 `Accept-Language`가 없다.
+- [ ] 한국어 페이지에서 언어 토글을 한 번 누르면 같은 경로의 `/en` 판으로 간다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P598-1 | 결정 1-3. `proxy.ts` 자동 302와 Vary 제거, 토글 주석, `proxy.test.ts` 갱신 | developer | - | 미발행 |
+| P598-2 | 수용조건 전체를 로컬 랜딩-only와 라이브에서 판정 | qa | P598-1 | 미발행 |
+
 ### P597. 구글 - 네이버에서 "디라"로 검색하면 공개 사이트가 걸린다 (요구 `4a8615b5`, 왕복 0회)
 
 사람 요구(2026-12-02): 구글 - 네이버에서 "디라"를 쳐도 `dira.proofer.tech`가 안 나온다. 같은 날 라이브 68개 URL(한국어 34 +
