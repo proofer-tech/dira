@@ -13,6 +13,12 @@ import { DEFAULT_LOCALE, localePath, t, type Locale } from "../../lib/i18n.ts";
  *  `sitemap: { hostname }` 한 줄이고, 값은 한 개도 안 갈렸다(§SEO ② 태그 · §사이트 기반). */
 export const ORIGIN = "https://dira.proofer.tech";
 const SITE_TITLE = "dira";
+/** P597 결정 1 - `<title>` 뒤에 붙는 이름. 한국어는 "디라"로 검색되게, 영어는 ko와 겹치지 않게 갈린다.
+ *  og:title과 `siteName`은 P566 결정 1대로 `SITE_TITLE`이다. */
+const TITLE_SUFFIX: Record<Locale, string> = { ko: "디라(dira)", en: "dira docs" };
+
+/** P597 결정 7 - Search Console 소유 확인 값. 비어 있으면 태그를 안 낸다. 값은 사람이 Vercel 환경변수에 넣는다. */
+export const GOOGLE_VERIFICATION_ENV = "GOOGLE_SITE_VERIFICATION";
 
 /** 매뉴얼 28장(`docs/*.md` — 27장 + 목차). `docs/[[...slug]]`가 이 목록으로 굽는다. */
 export const docNames = readdirSync(join(process.cwd(), "docs"))
@@ -101,14 +107,17 @@ export function pageMetadata(
     description?: string;
     locale?: Locale;
   } = {},
+  env: Record<string, string | undefined> = process.env,
 ): Metadata {
   // P548 결정 3 - canonical은 그 페이지 자기 언어의 주소, hreflang 셋은 모든 페이지가 단다.
   const ko = `${ORIGIN}${path}`;
   const url = `${ORIGIN}${localePath(locale, path)}`;
   const desc = description || t(locale, "siteMeta.description");
+  const verification = env[GOOGLE_VERIFICATION_ENV]?.trim();
   return {
-    title: suffix ? `${title} | ${SITE_TITLE}` : title,
+    title: suffix ? `${title} | ${TITLE_SUFFIX[locale]}` : title,
     description: desc,
+    ...(verification ? { verification: { google: verification } } : {}),
     alternates: {
       canonical: url,
       languages: { ko, en: `${ORIGIN}${localePath("en", path)}`, "x-default": ko },

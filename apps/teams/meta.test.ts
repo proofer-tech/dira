@@ -15,6 +15,7 @@ import {
   rootNames,
   titleOf,
 } from "./app/(site)/meta.ts";
+import { t } from "./lib/i18n.ts";
 
 test("사이트맵이 앞 산출물과 같은 URL 집합이다", () => {
   const urls = pageUrls;
@@ -33,7 +34,7 @@ test("사이트맵이 앞 산출물과 같은 URL 집합이다", () => {
 
 test("페이지마다 canonical·og·twitter 열한 줄", () => {
   const m = pageMetadata("/docs/install", "설치");
-  assert.equal(m.title, "설치 | dira");
+  assert.equal(m.title, "설치 | 디라(dira)");
   assert.equal(m.alternates?.canonical, "https://dira.proofer.tech/docs/install");
   const og = m.openGraph as Record<string, unknown>;
   assert.equal(og.type, "website");
@@ -150,4 +151,29 @@ test("P566 - privacy와 terms는 두 언어 모두 자기 원고에서 뽑은 de
   assert.equal(new Set(ds).size, 4);
   assert.match(ds[2], /^[\x20-\x7e]+$|[A-Za-z]{3}/);
   assert.ok(!ds.includes(String(pageMetadata("/", "T").description)));
+});
+
+test("P597 - 한국어 34개 title에 디라가 있고 ko-en 68개가 안 겹친다", () => {
+  const pick = (loc: "ko" | "en", rel: string) => {
+    const en = `en/${rel}`;
+    return readFileSync(loc === "en" && existsSync(en) ? en : rel, "utf8");
+  };
+  const home = (loc: "ko" | "en") => pageMetadata("/", t(loc, "siteMeta.homeTitle"), { suffix: false, locale: loc }).title;
+  const rels = [...docNames.map((n) => ({ path: docPath(n), rel: `docs/${n}.md` })), ...rootNames.map((n) => ({ path: `/${n}`, rel: `${n}.md` }))];
+  const ko = [home("ko")];
+  const en = [home("en")];
+  for (const { path, rel } of rels) {
+    ko.push(String(pageMetadata(path, titleOf(pick("ko", rel)), { locale: "ko" }).title));
+    en.push(String(pageMetadata(path, titleOf(pick("en", rel)), { locale: "en" }).title));
+  }
+  assert.equal(ko.length, 34);
+  for (const x of ko) assert.match(String(x), /디라/, String(x));
+  assert.equal(new Set([...ko, ...en]).size, 68, "title이 겹친다");
+});
+
+test("P597 - 환경변수가 있으면 google-site-verification이 나가고 없으면 안 나간다", () => {
+  const opts = {};
+  assert.equal(pageMetadata("/", "t", opts, { GOOGLE_SITE_VERIFICATION: "abc" }).verification?.google, "abc");
+  assert.equal(pageMetadata("/", "t", opts, {}).verification, undefined);
+  assert.equal(pageMetadata("/", "t", opts, { GOOGLE_SITE_VERIFICATION: "  " }).verification, undefined);
 });
