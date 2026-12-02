@@ -2899,3 +2899,13 @@ test("homeEnv — P573: 사람 셸의 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=0도 
   assert.strictEqual(env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, "1");
   assert.strictEqual(env.DIRA_SESSION_KIND, "home");
 });
+
+test("buildPrompt: 큐 git 금지 문단이 tickets 쓰기 규칙 뒤, 질문 표지 앞에 있다", () => {
+  const p = buildPrompt("", "q", "");
+  const i = p.indexOf("`git add`");
+  assert.ok(i > p.indexOf("Bash 리다이렉트로 쓰지 않는다"));
+  assert.ok(i < p.indexOf("\n## 질문\n\n"));
+  const para = p.slice(p.lastIndexOf("\n\n", i), p.indexOf("\n## 질문\n\n"));
+  assert.ok(para.includes(".dira/") && para.includes("안내하지 않고"));
+  assert.equal(questionOf(p), "q");
+});
