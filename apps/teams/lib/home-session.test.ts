@@ -59,6 +59,7 @@ const {
 } = await import("./home-session.ts");
 type HomeChunk = Awaited<ReturnType<typeof pollHome>>;
 const { TAB_LIMIT } = await import("./tabs.ts");
+type PaneNode = import("./pane-layout.ts").PaneNode;
 const EMPTY_LAYOUT = { root: { kind: "pane", id: "p1", tabs: [], active: null }, focus: "p1" };
 const { tailEvents } = await import("./transcript.ts");
 type StreamEvent = Awaited<ReturnType<typeof tailEvents>>["events"][number];
@@ -901,7 +902,7 @@ test("칸 배치(P600) - 옛 파일과 깨진 값은 tabs 순서 그대로 칸 �
   const T = (id: string) => ({ id, kind: "file", lastViewed: "" });
   const panesOf = (h: Awaited<ReturnType<typeof readHome>>) => {
     const out: string[][] = [];
-    const walk = (n: any): void => (n.kind === "pane" ? void out.push(n.tabs) : n.children.forEach(walk));
+    const walk = (n: PaneNode): void => (n.kind === "pane" ? void out.push(n.tabs) : n.children.forEach(walk));
     walk(h.layout!.root);
     return out;
   };
@@ -922,7 +923,7 @@ test("칸 배치(P600) - 옛 파일과 깨진 값은 tabs 순서 그대로 칸 �
   const h = await readHome(p);
   assert.deepStrictEqual(panesOf(h), [["a.ts"], ["b.ts", "c.ts"]]);
   assert.strictEqual(h.layout!.focus, "p2");
-  assert.deepStrictEqual((h.layout!.root as any).ratios, [0.3, 0.7]);
+  assert.deepStrictEqual((h.layout!.root as Extract<PaneNode, { kind: "split" }>).ratios, [0.3, 0.7]);
   // 열기는 초점 칸 끝, 닫기는 칸에서 빠지고 칸이 비면 소멸
   await openFileTab(p, "d.ts");
   assert.deepStrictEqual(panesOf(await readHome(p)), [["a.ts"], ["b.ts", "c.ts", "d.ts"]]);
