@@ -35,7 +35,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: "dira",
     description: t(locale, "appLayout.description"),
-    icons: { icon: { url: "/icon.svg", type: "image/svg+xml" } },
+    icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/favicon.ico", sizes: "any" }],
+    apple: { url: "/apple-touch-icon.png", sizes: "180x180" },
+  },
   };
 }
 

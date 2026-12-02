@@ -22,7 +22,10 @@ import { siteLocale } from "./request-locale";
 // `apps/teams`로 합친 뒤로는 `(app)/layout.tsx`도 같은 값을 고정한다 — 루트 레이아웃이
 // 둘로 갈려서(§한 코드베이스 §부딪히는 것 ①) 한쪽만 적으면 나머지 트리에 파비콘이 없다.
 export const metadata: Metadata = {
-  icons: { icon: { url: "/icon.svg", type: "image/svg+xml" } },
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/favicon.ico", sizes: "any" }],
+    apple: { url: "/apple-touch-icon.png", sizes: "180x180" },
+  },
   verification: { other: { "naver-site-verification": "1cde0e7ab31bcbdac8fc4c95e17aeff209428b6a" } },
 };
 
