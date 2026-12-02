@@ -9094,12 +9094,12 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 #### 수용조건
 
-- [ ] 라이브에서 한국어 34개 URL의 `<title>`에 전부 "디라"가 있고, 68개 URL의 `<title>`이 서로 하나도 겹치지 않는다.
-- [ ] 라이브 `/`의 본문 텍스트(스크립트 제외)에 "디라"가 5회 이상 나온다.
-- [ ] `curl -sI https://dira.proofer.tech/favicon.ico`와 apple 아이콘 주소가 200이다.
-- [ ] `curl -sI https://www.dira.proofer.tech/docs/install?x=1`이 308이고 `location`이 `https://dira.proofer.tech/docs/install?x=1`이다.
-- [ ] Rich Results Test에서 `/`의 SoftwareApplication과 `/docs/install`의 TechArticle이 경고 0이다.
-- [ ] `cd apps/teams && node --test meta.test.ts jsonld.test.ts`가 통과한다(값이 바뀐 테스트는 갱신).
+- [x] 라이브에서 한국어 34개 URL의 `<title>`에 전부 "디라"가 있고, 68개 URL의 `<title>`이 서로 하나도 겹치지 않는다. (라이브 판정 2026-12-02, `0503b781`)
+- [x] 라이브 `/`의 본문 텍스트(스크립트 제외)에 "디라"가 5회 이상 나온다. (라이브 판정 2026-12-02, `0503b781`)
+- [x] `curl -sI https://dira.proofer.tech/favicon.ico`와 apple 아이콘 주소가 200이다. (라이브 판정 2026-12-02, `0503b781`)
+- [x] `curl -sI https://www.dira.proofer.tech/docs/install?x=1`이 308이고 `location`이 `https://dira.proofer.tech/docs/install?x=1`이다. (라이브 판정 2026-12-02, `0503b781`)
+- [ ] Rich Results Test에서 `/`의 SoftwareApplication과 `/docs/install`의 TechArticle이 경고 0이다. (2026-12-02 `0503b781`: 라이브 JSON-LD 필드는 확인, Rich Results Test는 못 돌려 판정불가라 미체크)
+- [x] `cd apps/teams && node --test meta.test.ts jsonld.test.ts`가 통과한다(값이 바뀐 테스트는 갱신). (라이브 판정 2026-12-02, `0503b781`)
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
