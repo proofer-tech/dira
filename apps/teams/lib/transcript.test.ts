@@ -1207,3 +1207,41 @@ test("roundStartOffset - init 0건 재활용 세션: 2회차는 디스패치 프
   // 3회차 레코드도 init도 없으면 종전대로 지금 파일 끝
   assert.equal(await roundStartOffset(f, 3), Buffer.byteLength(head + enq2 + deq2 + user("2d6ce5af", 4) + a("2회차 사건", 5)));
 });
+
+// P599: 실측 순서 - `enqueue`(본문) -> `attachment queued_command`(같은 글) -> `remove`
+const P599_TXT = "참견 본문입니다.";
+const p599Enq = (content?: string) =>
+  rec({ type: "queue-operation", operation: "enqueue", timestamp: "2026-12-02T08:00:01.000Z", ...(content ? { content } : {}) });
+const p599Qc = (prompt: unknown) =>
+  rec({ type: "attachment", uuid: "qc1", timestamp: "2026-12-02T08:00:05.000Z", attachment: { type: "queued_command", prompt } });
+const p599Rm = rec({ type: "queue-operation", operation: "remove", timestamp: "2026-12-02T08:00:05.100Z", content: P599_TXT });
+const p599Head = rec({ type: "queue-operation", operation: "enqueue", timestamp: "2026-12-02T08:00:00.000Z", content: "세션 프롬프트" });
+
+test("P599 - enqueue 본문 + queued_command 같은 글은 처음부터 읽으면 참견 하나", async () => {
+  const f = path.join(tmp, "p599a.jsonl");
+  writeFileSync(f, p599Head + p599Enq(P599_TXT) + p599Qc(P599_TXT) + p599Rm);
+  const r = await tailEvents(f, 0);
+  assert.equal(r.events.filter((e) => e.kind === "interject" && e.body === P599_TXT).length, 1);
+});
+
+test("P599 - enqueue 직후 오프셋에서 갈라 이어 읽고 화면 병합을 거쳐도 하나", async () => {
+  const f = path.join(tmp, "p599b.jsonl");
+  const a = p599Head + p599Enq(P599_TXT);
+  writeFileSync(f, a);
+  const first = await tailEvents(f, 0);
+  writeFileSync(f, a + p599Qc(P599_TXT) + p599Rm);
+  const second = await tailEvents(f, first.offset);
+  const { dedupeInterjects } = await import("./urls.ts");
+  const merged = dedupeInterjects([...first.events, ...second.events]);
+  assert.equal(merged.filter((e) => e.kind === "interject" && e.body === P599_TXT).length, 1);
+});
+
+test("P599 - 본문 없는 enqueue는 queued_command가 한 줄이고 task-notification은 0", async () => {
+  const f = path.join(tmp, "p599c.jsonl");
+  writeFileSync(
+    f,
+    p599Head + p599Enq() + p599Qc([{ type: "text", text: P599_TXT }]) + p599Rm + p599Qc("<task-notification>\nx</task-notification>"),
+  );
+  const r = await tailEvents(f, 0);
+  assert.deepEqual(r.events.filter((e) => e.kind === "interject").map((e) => e.body), [P599_TXT]);
+});

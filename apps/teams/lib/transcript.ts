@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { lineDiff, type DiffLine } from "./edit-diff.ts";
 import { DEFAULT_LOCALE, t, type Locale } from "./i18n.ts";
+import { dedupeInterjects } from "./urls.ts";
 import { engineRepo } from "./scaffold.ts";
 
 /** 사건 한 줄. `label`이 비면 접지 않고 `body`를 그대로 보여준다(assistant text · 사용자 프롬프트).
@@ -562,7 +563,7 @@ export async function tailEvents(
       const session = path.basename(file, ".jsonl");
       for (const e of events) e.images?.forEach((im) => (im.session = session));
     }
-    return { events, offset: start + cut + 1 };
+    return { events: dedupeInterjects(events), offset: start + cut + 1 };
   } finally {
     await fh.close();
   }
@@ -925,7 +926,7 @@ export function recordToEvents(
         : "";
     return [
       {
-        key: `${uid}:q`, // 이 레코드에는 `uuid`가 없다(실측 키 5개) — `ts`가 키가 된다
+        key: `${uid}:${r.type === "attachment" ? "qc" : "q"}`, // 이 레코드에는 `uuid`가 없다(실측 키 5개) — `ts`가 키가 된다
         ts,
         kind: "interject",
         label: recordLabel, // 비면 화면이 전문 줄(말풍선)로, 있으면 접힌 줄로 그린다

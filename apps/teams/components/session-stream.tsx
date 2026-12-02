@@ -114,6 +114,7 @@ import {
   type RoundHeader,
   toolChipCounts,
   type InterjectMode,
+  dedupeInterjects,
 } from "@/lib/urls";
 import { cn } from "@/lib/utils";
 
@@ -334,7 +335,7 @@ export function SessionStream({
         if (stop) return;
         offset.current = r.offset;
         setNow(Date.now()); // 진행중 계획 창 끝을 이 왕복 시각으로 갱신한다(§now 정의부)
-        if (r.events.length) setEvents((prev) => [...prev, ...r.events]);
+        if (r.events.length) setEvents((prev) => dedupeInterjects([...prev, ...r.events]));
         if (Object.keys(r.refs.tickets).length || Object.keys(r.refs.epics).length) {
           setLiveRefs((prev) => ({
             tickets: { ...prev.tickets, ...r.refs.tickets },

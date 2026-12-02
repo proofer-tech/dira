@@ -1243,3 +1243,24 @@ export function dedupeQueued<T extends { role: string; text: string; queued?: tr
   }
   return out;
 }
+
+/** P599: 진행 기록의 참견 사건 병합. 본문 있는 `enqueue`(key `:q`) 뒤에 같은 글의 `queued_command`(key `:qc`)가
+ *  오면 뒤의 것을 버린다. 본문 없는 `enqueue`는 사건이 아니라 짝이 없어 `:qc`가 그 한 줄이 된다(P583).
+ *  전체 목록에 거는 순수 함수라 폴링 배치를 이어 붙인 뒤에 불러도 처음부터 읽은 결과와 같다.
+ *  // ponytail: 판정은 글이 같은가다. 같은 글을 바로 또 보낸 참견은 `enqueue`마다 짝이 하나씩이라 살아남는다. */
+export function dedupeInterjects<T extends { key: string; kind: string; body: string }>(events: T[]): T[] {
+  const pending = new Map<string, number>();
+  return events.filter((e) => {
+    if (e.kind !== "interject") return true;
+    if (e.key.endsWith(":q")) {
+      pending.set(e.body, (pending.get(e.body) ?? 0) + 1);
+      return true;
+    }
+    const n = pending.get(e.body) ?? 0;
+    if (e.key.endsWith(":qc") && n > 0) {
+      pending.set(e.body, n - 1);
+      return false;
+    }
+    return true;
+  });
+}
