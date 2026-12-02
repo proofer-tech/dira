@@ -9000,6 +9000,46 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P599. 티켓 진행 기록에서 도는 턴이 흡수한 참견이 한 번만 보인다 (요구 `6ee7652f`, 왕복 0회)
+
+사람 요구(2026-12-02, 첨부 화면): *"참견이 중복등록되는 버그가있습니다"* - 대상은 quiry 큐의 `5e1f5ebf` 티켓이다.
+첨부 화면의 진행 기록에는 같은 `사람` 말풍선(글과 첨부 이미지 한 장)이 `기록 3건` 위아래로 두 번 서 있다.
+
+#### 현재 - 2026-12-02 코드와 그 세션의 트랜스크립트 실측
+
+- 그 세션(`7e98c900-a1d4-42a9-92b2-a7ddd89b5ba8.jsonl`)에는 이 참견이 한 번만 들어갔다. 52번 `queue-operation enqueue`
+  (content 있음) -> 56번 `attachment` `queued_command`(같은 글) -> 57번 `queue-operation remove`(`absorbed_mid_turn`) 순서다.
+  claude가 받은 것은 한 번이고, 두 벌은 화면이 만든다.
+- P583-1(`f3ac8450`)이 `lib/transcript.ts` `recordToEvents`가 `queued_command`도 `kind: "interject"` 사건으로 흘리게 했다.
+  같은 글을 한 벌로 줄이는 `dedupeQueued`(`lib/urls.ts`)는 홈 대화의 `toTurns`와 `home-ui.tsx` 폴링 병합에만 걸려 있다.
+- 티켓 진행 기록은 `lib/transcript.ts`의 증분 읽기(오프셋 기반) 결과 사건을 그대로 그린다. 그래서 본문 있는 `enqueue`와
+  그 뒤의 `queued_command`가 각각 참견 줄이 된다. P583 이후 본문 있는 `enqueue`로 흡수된 참견은 모든 티켓에서 두 번 뜬다.
+- 두 레코드는 폴링 배치 경계로 갈라질 수 있다(실측 사례는 3초 간격). 한 배치 안에서만 줄이면 경계에 걸린 참견은 계속 두 번 뜬다.
+
+#### 결정
+
+1. **한 참견은 진행 기록에서도 한 줄이다.** 본문 있는 `enqueue` 뒤에 같은 글의 `queued_command`가 오면 뒤의 것을 그리지
+   않는다. 본문 없는 `enqueue`(P583 사례)는 지금처럼 `queued_command`가 그 한 줄이 된다.
+2. **판정은 폴링 배치를 넘어서도 같다.** 새로고침으로 처음부터 읽은 결과와 2초 폴링으로 이어 붙인 결과가 같은 줄 수여야
+   한다. 서버의 읽기 상태로 들고 가든 클라이언트 병합에서 줄이든 방법은 developer가 고른다.
+3. 홈 대화의 현재 동작(P561 - P583 수용조건)은 바꾸지 않는다. 엔진(`tick.sh` - `tickets.py`)은 안 건드린다.
+
+주도성 5 판단: 사람에게 재현 절차를 묻지 않고, 사람이 지목한 세션의 트랜스크립트에서 레코드 순서를 확인해 원인을 확정했다. 참견은 한 번 전달됐고 중복은 화면 쪽이다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P599-1 | 구현 - 진행 기록에서 같은 참견의 `enqueue`와 `queued_command`를 한 줄로 줄이고(결정 1 - 2), 회귀 시험 | developer | - | 발행 |
+
+**한 장이다.** 문구와 그릇이 새로 생기지 않아 designer - writer 티켓은 없다.
+
+#### 수용조건
+
+- [ ] `lib/transcript.test.ts`에 실측 순서(`enqueue` 본문 있음 -> `attachment queued_command` 같은 글 -> `remove`)를 넣고 처음부터 읽으면 그 글의 `interject` 사건이 정확히 하나다.
+- [ ] 같은 순서를 `enqueue` 직후 오프셋에서 둘로 나눠 이어 읽고 화면과 같은 병합을 거치면 그 글의 참견 줄이 여전히 하나다.
+- [ ] `enqueue`에 본문이 없고 `queued_command`만 본문을 가진 순서에서는 참견 줄이 하나 있다(P583 회귀 없음). `<task-notification>` prompt는 0개다.
+- [ ] 도는 티켓 세션에 진행 기록 입력칸으로 글을 보내 도는 턴이 흡수하게 한 뒤, 그 티켓 화면을 새로고침하면 보낸 글의 `사람` 말풍선이 한 번만 보인다.
+- [ ] `cd apps/teams && pnpm exec tsc --noEmit`이 통과하고 고친 파일의 시험이 통과한다. `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
+
 ### P598. 공개 사이트는 요청 헤더로 언어를 바꿔 리다이렉트하지 않는다 (요구 `cdf6ce82`, 왕복 0회)
 
 사람 요구(2026-12-02, P597 후속): Search Console에서 한국어 홈 `/`, `/docs/`, `/docs/what-is-dira`, `/docs/install`이
