@@ -6,16 +6,10 @@ import Typed from "typed.js";
 import { Pause, Play, TriangleAlert } from "lucide-react";
 import dynamic from "next/dynamic";
 import { registerProject, type CreateState, type RegisterState } from "@/app/actions";
-import { CopyCommand } from "@/components/copy-command";
 import type { AuthView } from "@/components/settings-dialog";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useLocale, useT } from "@/components/language-provider";
 import { localePath, wrap } from "@/lib/locale";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { slugify } from "@/lib/slug";
 
 import "./fonts.css";
@@ -35,6 +29,16 @@ const DialogContent = dynamic(() => import("@/components/ui/dialog").then((m) =>
 const DialogDescription = dynamic(() => import("@/components/ui/dialog").then((m) => m.DialogDescription));
 const DialogHeader = dynamic(() => import("@/components/ui/dialog").then((m) => m.DialogHeader));
 const DialogTitle = dynamic(() => import("@/components/ui/dialog").then((m) => m.DialogTitle));
+// PRF-2107 - 아래 shadcn 조각과 복사 버튼도 풀 모드 갈래(등록 폼, 결과 카드, 프로젝트 목록)에서만 그린다.
+// 정적 import면 랜딩-only 첫 로드에 cva, clsx, tailwind-merge 청크(전송 14KB)가 따라온다.
+const CopyCommand = dynamic(() => import("@/components/copy-command").then((m) => m.CopyCommand));
+const Alert = dynamic(() => import("@/components/ui/alert").then((m) => m.Alert));
+const AlertDescription = dynamic(() => import("@/components/ui/alert").then((m) => m.AlertDescription));
+const AlertTitle = dynamic(() => import("@/components/ui/alert").then((m) => m.AlertTitle));
+const Button = dynamic(() => import("@/components/ui/button").then((m) => m.Button));
+const Card = dynamic(() => import("@/components/ui/card").then((m) => m.Card));
+const Input = dynamic(() => import("@/components/ui/input").then((m) => m.Input));
+const Label = dynamic(() => import("@/components/ui/label").then((m) => m.Label));
 // `(list)/page.tsx`(서버)가 직접 import하는 클라이언트 컴포넌트는 그려지든 안 그려지든 그 페이지 첫 로드
 // 청크에 묶인다. 그래서 풀 모드 전용인 넷은 여기서 `dynamic`으로 감싸 내보내고 page.tsx는 이것을 문다.
 export const ProjectRows = dynamic(() => import("@/components/projects-ui").then((m) => m.ProjectRows));
