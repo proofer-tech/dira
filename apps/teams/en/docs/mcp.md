@@ -699,7 +699,7 @@ URL. Paste that URL into a claude.ai connector or into Claude Code on another de
 `Approve` once in the dira app, and the connection is done. If the `MCP` section has no `External
 access` switch, you are on a version that doesn't have this feature yet.
 
-Requests reach this Mac through `dira.proofer.tech`. A program running on this Mac keeps pulling the
+Requests reach this Mac through `dira.im`. A program running on this Mac keeps pulling the
 requests that pile up on the relay server, hands them to the local MCP server, and sends the answers
 back to the relay server. This Mac decides who gets in. The relay server doesn't check tokens; it only
 carries requests and responses. What the relay server sees and for how long is in section 2 of the
@@ -711,13 +711,29 @@ Turn on the `External access` switch in the `MCP` section. The app creates a tun
 MCP URL and a copy button appear in that spot.
 
 ```
-https://dira.proofer.tech/t/<tunnel ID>/mcp
+https://dira.im/t/<tunnel ID>/mcp
 ```
 
 While it is on, cron keeps the tunnel up every minute even with the app closed, the same way it
 does for the HTTP server. If the tunnel dies and comes back, the URL doesn't change, so there is
 no client setting to fix. While the Mac is asleep or off, nothing outside can connect. A client gets
 a `502` response with `tunnel offline` then.
+
+### Registering a connector added at the old address again
+
+In earlier versions the public MCP URL was `https://dira.proofer.tech/t/<tunnel ID>/mcp`. After you
+update the app, the first time the tunnel comes up this URL changes once to
+`https://dira.im/t/<tunnel ID>/mcp`. The tunnel ID stays the same.
+
+A connector that connected through approval has to be registered again with the new URL. dira now
+hands out its authorization details based on the new URL, so a connector registered at the old URL
+can no longer finish authorization. For a Claude connector or an organization custom connector,
+delete it and add it again with the new URL. For Claude Code, run `claude mcp remove dira`, then run
+the command in [Putting it in a client](#putting-it-in-a-client) again. Then approve once more as in
+[Checking the code before you approve](#checking-the-code-before-you-approve).
+
+A setup that connects with a header token or a `URL with key` doesn't need a new static token. The
+old address still relays, but change `dira.proofer.tech` in the URL to `dira.im`.
 
 ### Putting it in a client
 
@@ -728,7 +744,7 @@ Below the switch there are two ways to connect, and both have a copy button.
 - **Claude Code** - run the command below once in a terminal.
 
   ```bash
-  claude mcp add --transport http dira https://dira.proofer.tech/t/<tunnel ID>/mcp
+  claude mcp add --transport http dira https://dira.im/t/<tunnel ID>/mcp
   ```
 
 After you add it, the client opens an authorization page in your browser. A client can fetch the tool
@@ -761,7 +777,7 @@ For a client or script that can't open the authorization page, write a static to
 directly. Under the switch, expand `Connect with a header token` and create a static token.
 
 ```json
-{"type":"http","url":"https://dira.proofer.tech/t/<tunnel ID>/mcp","headers":{"Authorization":"Bearer <static token>"}}
+{"type":"http","url":"https://dira.im/t/<tunnel ID>/mcp","headers":{"Authorization":"Bearer <static token>"}}
 ```
 
 The token value is shown only once, at the place where you create it. Copy it right away and put it
@@ -804,7 +820,7 @@ expand `Connect with a header token` and create a static token, as in [Connectin
 token](#connecting-with-a-header-token), a `URL with key` appears below the token value. Put that URL in the connector's URL field.
 
 ```
-https://dira.proofer.tech/t/<tunnel ID>/mcp?key=<static token>
+https://dira.im/t/<tunnel ID>/mcp?key=<static token>
 ```
 
 Once you choose `No sign-in`, the `OAuth client` group disappears from the screen. If creating a
@@ -920,7 +936,7 @@ On the connectors screen of your Claude organization settings, add a custom conn
 public MCP URL in the URL field. Don't write any headers or tokens.
 
 ```
-https://dira.proofer.tech/t/<tunnel ID>/mcp
+https://dira.im/t/<tunnel ID>/mcp
 ```
 
 #### 2. Turning on auto-connect
@@ -983,7 +999,7 @@ terminal.
 dira tunnel 3000
 ```
 
-The public URL `https://dira.proofer.tech/t/<tunnel ID>/` is printed, and it stays open until you press
+The public URL `https://dira.im/t/<tunnel ID>/` is printed, and it stays open until you press
 `Ctrl-C`. Run it again with the same port and the same URL comes out.
 
 There is no way to open it without authentication. Open the URL in a browser and an approval page

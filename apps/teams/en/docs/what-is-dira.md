@@ -88,8 +88,8 @@ wipe it are in [Usage analytics, and how to turn them off](/docs/analytics).
 
 - It does not deploy to a server. The queue exists only on the filesystem of the machine you are
   using. You can open a project to a colleague or lend them a worker, but even then each person's
-  own machine draws the screen and runs the tickets, and `dira.proofer.tech` only relays between
-  them. The only way in from outside is a tunnel a person turned on.
+  own machine draws the screen and runs the tickets, and `dira.im` only relays between them.
+  The only way in from outside is a tunnel a person turned on.
 - No accounts, no workspaces, no per-role permissions. Inside this machine, filesystem permissions
   are the permissions, and this machine approves each guest one person at a time. If this machine
   is off, guests cannot get in either.

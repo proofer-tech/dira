@@ -71,9 +71,10 @@ hashes, and whatever lines were in the log when the error hit. No key in a repor
 address, but the Vercel server receiving the request can see the connecting IP address, as with
 any web request.
 
-The website this page belongs to, `dira.proofer.tech`, collects visit totals through Vercel
+The website this page belongs to, `dira.im`, collects visit totals through Vercel
 Analytics without cookies. Those totals are page views counted by path, and they do not
-identify an individual visitor.
+identify an individual visitor. A page opened at the old address `dira.proofer.tech` moves to the
+same page at `dira.im`, so the totals are also collected at `dira.im`.
 
 The support widget is quiry (`quiry.me`), which the Company runs itself. Opening this page
 makes your browser fetch the widget loader and the widget settings from the quiry server. That
@@ -93,13 +94,15 @@ turned on the app's `External access`, `Hosting`, `Share a worker`, or `dira tun
 anyone else's shared worker, this paragraph doesn't apply.
 
 The public address takes a different form for each kind of tunnel. The app tunnel that `Hosting` and
-`Share a worker` use is at `<tunnel ID>.dira.proofer.tech`. The MCP tunnel for `External access` and a
-port tunnel opened with `dira tunnel <port>` are at `dira.proofer.tech/t/<tunnel ID>/...`. The public
-address in the table below means both.
+`Share a worker` use is at `<tunnel ID>.dira.im`. The MCP tunnel for `External access` and a
+port tunnel opened with `dira tunnel <port>` are at `dira.im/t/<tunnel ID>/...`. The old addresses an
+earlier version created (`<tunnel ID>.dira.proofer.tech`, `dira.proofer.tech/t/<tunnel ID>/...`) are
+still accepted by the same relay and carried the same way. The public address in the table below
+means all of these.
 
 | Item | What | How long |
 |---|---|---|
-| Requests and responses | The method, path, query, headers, and body of a request that came in at the public address (`<tunnel ID>.dira.proofer.tech` or `dira.proofer.tech/t/<tunnel ID>/...`), and the status code, headers, and body of the response the Mac returned | Until delivery finishes. A response for at most 120 seconds |
+| Requests and responses | The method, path, query, headers, and body of a request that came in at the public address (`<tunnel ID>.dira.im` or `dira.im/t/<tunnel ID>/...`, old addresses included), and the status code, headers, and body of the response the Mac returned | Until delivery finishes. A response for at most 120 seconds |
 | Connecting IP address | The IP address of whoever sent a request to the public address. It travels to the Mac in the request header `x-dira-forwarded-for` | Same as the request |
 | Tunnel-creating IP address | A value that counts how many tunnels one IP address creates in an hour. It is used only to reject requests beyond 5 per hour | 1 hour |
 | Tunnel information | The tunnel ID, the SHA-256 of the Mac's agent token (the original is not kept), and the creation time | 30 days after the Mac last connected |
@@ -156,7 +159,7 @@ The app plants no cookies. It does not use `gtag.js`; the server sends events st
 Google Analytics 4 over the Measurement Protocol. Vercel Analytics, which the website uses,
 is cookieless as well.
 
-On the tunnel's public address (`<tunnel ID>.dira.proofer.tech` for the app tunnel, `dira.proofer.tech/t/<tunnel ID>/...` for the MCP and port tunnels), the Mac of the person who turned
+On the tunnel's public address (`<tunnel ID>.dira.im` for the app tunnel, `dira.im/t/<tunnel ID>/...` for the MCP and port tunnels, old addresses included), the Mac of the person who turned
 on the tunnel plants a cookie, `dira_tunnel`. It is a value that checks the browser is one that Mac
 approved, and the Company does not use it. For a hosting guest it lasts 30 days and is extended to a new
 30 days each time they come in; for any other connection it lasts 12 hours. When the host removes a guest,
@@ -167,7 +170,7 @@ The support widget plants no cookies either. It keeps values in browser storage
 
 | Name | Where | What | How long |
 |---|---|---|---|
-| Values starting with `quiry:` | This website (`dira.proofer.tech`) | The launcher's color, position, and logo, and whether this browser has shown the chat window | Until you clear browser storage |
+| Values starting with `quiry:` | This website (`dira.im`) | The launcher's color, position, and logo, and whether this browser has shown the chat window | Until you clear browser storage |
 | Widget session | The chat window (`quiry.me`) | An anonymous value that tells visitors apart, and picking up an earlier conversation | Until you clear browser storage |
 
 The first value appears even if you never open the chat window. It is not tied to a name or an

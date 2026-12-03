@@ -639,7 +639,7 @@ stdio는 cron과 상관없이 클라이언트가 필요할 때만 띄웁니다. 
 커넥터나 다른 기기의 Claude Code에 그 URL을 넣고, dira 앱에서 `승인`을 한 번 누르면 연결이 끝납니다.
 `MCP` 절에 `외부 접속` 스위치가 없으면 이 기능이 아직 들어가지 않은 버전입니다.
 
-요청은 `dira.proofer.tech`를 거쳐 이 맥으로 옵니다. 이 맥에서 도는 프로그램이 중계 서버에 쌓인
+요청은 `dira.im`을 거쳐 이 맥으로 옵니다. 이 맥에서 도는 프로그램이 중계 서버에 쌓인
 요청을 쉬지 않고 받아 와 로컬 MCP 서버에 넘기고, 답을 중계 서버로 돌려보냅니다. 누구를 들일지는 이 맥이
 정합니다. 중계 서버는 토큰을 검사하지 않고 요청과 응답을 나르기만 합니다. 중계 서버가 무엇을 얼마나
 오래 보는지는 [개인정보처리방침](/privacy) 2항에 있습니다.
@@ -650,12 +650,26 @@ stdio는 cron과 상관없이 클라이언트가 필요할 때만 띄웁니다. 
 나타납니다.
 
 ```
-https://dira.proofer.tech/t/<터널 ID>/mcp
+https://dira.im/t/<터널 ID>/mcp
 ```
 
 켜 둔 동안에는 앱을 닫아도 HTTP 서버처럼 cron이 매분 터널을 살려 둡니다. 터널이 죽었다 다시 떠도
 URL은 바뀌지 않으므로 클라이언트 설정을 고칠 필요가 없습니다. 맥이 잠들거나 꺼져 있는 동안에는
 외부에서 붙을 수 없습니다. 이때 클라이언트는 `502` 응답과 `tunnel offline`을 받습니다.
+
+### 옛 주소로 등록한 커넥터 다시 등록하기
+
+예전 버전의 공개 MCP URL은 `https://dira.proofer.tech/t/<터널 ID>/mcp`였습니다. 앱을 올린 뒤 터널이
+처음 뜰 때 이 URL이 `https://dira.im/t/<터널 ID>/mcp`로 한 번 바뀝니다. 터널 ID는 그대로입니다.
+
+승인을 받아 붙인 커넥터는 새 URL로 다시 등록해야 합니다. dira가 인가 정보를 새 URL 기준으로 내주기
+때문에 옛 URL로 등록한 커넥터는 더 이상 인가를 마치지 못합니다. Claude 커넥터와 조직 커스텀 커넥터는
+지우고 새 URL로 다시 추가합니다. Claude Code는 `claude mcp remove dira`를 실행한 뒤
+[클라이언트에 넣기](#클라이언트에-넣기)의 명령을 다시 실행합니다. 그다음
+[확인 문자를 보고 승인하기](#확인-문자를-보고-승인하기)대로 한 번 더 승인합니다.
+
+헤더 토큰이나 `키를 붙인 URL`로 붙인 설정은 정적 토큰을 새로 만들지 않아도 됩니다. 옛 주소도 계속
+중계되지만, URL의 `dira.proofer.tech`를 `dira.im`으로 바꿔 두세요.
 
 ### 클라이언트에 넣기
 
@@ -666,7 +680,7 @@ URL은 바뀌지 않으므로 클라이언트 설정을 고칠 필요가 없습�
 - **Claude Code** - 터미널에서 아래 명령을 한 번 실행합니다.
 
   ```bash
-  claude mcp add --transport http dira https://dira.proofer.tech/t/<터널 ID>/mcp
+  claude mcp add --transport http dira https://dira.im/t/<터널 ID>/mcp
   ```
 
 넣고 나면 클라이언트가 인가 화면을 브라우저에 엽니다. 클라이언트는 연결 전에도 도구 목록을 받아
@@ -696,7 +710,7 @@ URL은 바뀌지 않으므로 클라이언트 설정을 고칠 필요가 없습�
 `헤더 토큰으로 연결`을 펼치고 정적 토큰을 만듭니다.
 
 ```json
-{"type":"http","url":"https://dira.proofer.tech/t/<터널 ID>/mcp","headers":{"Authorization":"Bearer <정적 토큰>"}}
+{"type":"http","url":"https://dira.im/t/<터널 ID>/mcp","headers":{"Authorization":"Bearer <정적 토큰>"}}
 ```
 
 토큰 값은 만든 그 자리에서 한 번만 보입니다. 바로 복사해 클라이언트 설정에 넣으세요. 잃어버렸거나
@@ -736,7 +750,7 @@ Claude의 `커스텀 커넥터 추가` 화면에는 URL 칸 아래에 `인증`�
 만들면, 토큰 값 아래에 `키를 붙인 URL`이 함께 나옵니다. 이 URL을 커넥터의 URL 칸에 넣습니다.
 
 ```
-https://dira.proofer.tech/t/<터널 ID>/mcp?key=<정적 토큰>
+https://dira.im/t/<터널 ID>/mcp?key=<정적 토큰>
 ```
 
 `로그인 없음`을 고르면 `OAuth 클라이언트` 묶음은 화면에서 사라집니다. 토큰을 만들어도 `키를 붙인 URL`이
@@ -844,7 +858,7 @@ Claude 조직 설정의 커넥터 화면에서 커스텀 커넥터를 추가하�
 헤더나 토큰은 적지 않습니다.
 
 ```
-https://dira.proofer.tech/t/<터널 ID>/mcp
+https://dira.im/t/<터널 ID>/mcp
 ```
 
 #### 2. 자동 연결 켜기
@@ -901,7 +915,7 @@ MCP 말고 이 맥에서 띄운 HTTP 서버도 같은 방법으로 엽니다. �
 dira tunnel 3000
 ```
 
-공개 URL `https://dira.proofer.tech/t/<터널 ID>/`가 찍히고, `Ctrl-C`를 누를 때까지 열려 있습니다.
+공개 URL `https://dira.im/t/<터널 ID>/`가 찍히고, `Ctrl-C`를 누를 때까지 열려 있습니다.
 같은 포트로 다시 실행하면 같은 URL이 나옵니다.
 
 인증 없이 열리는 길은 없습니다. 브라우저로 URL을 열면 승인 화면이 먼저 나오고, dira 앱에서

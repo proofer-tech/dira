@@ -5,7 +5,7 @@
 
 To work with colleagues, either open your project to them (hosting) or lend your worker to their
 project (a shared worker). In both cases each person's own computer does the work; there is no
-server. `dira.proofer.tech` only relays requests and responses between the two computers.
+server. `dira.im` only relays requests and responses between the two computers.
 
 This chapter calls the three people by these names.
 
@@ -35,11 +35,15 @@ app restarts. While the tunnel is coming up, the section shows
 guest link and a copy button show up in that spot.
 
 ```
-https://<tunnel ID>.dira.proofer.tech/p/<project>
+https://<tunnel ID>.dira.im/p/<project>
 ```
 
-A link copied in an earlier version has `/t/<tunnel ID>` after `dira.proofer.tech`. Opening it still
-works: the browser moves to the same screen at the address above, so you don't need to send it again.
+A link copied in an earlier version either has `/t/<tunnel ID>` after `dira.proofer.tech` or starts
+with `<tunnel ID>.dira.proofer.tech`. These old links still open. After you update the app, though,
+the `Hosting` section shows a link at `dira.im`, and a guest who comes in through the new link for the first
+time needs approval once more. The browser keeps the approval separately for each address, so an
+approval given at the old address does not carry over to the new one. Send the guest the new link,
+and when they come in, approve them again as in [Approving a guest](#approving-a-guest).
 
 Send this link to the colleague you want to bring in. A guest can see only the one project named in
 the link. To show another project too, open it separately in that project's `Hosting` section and
@@ -173,10 +177,10 @@ Press `Share a worker` at the head of the workers screen and fill in three field
 | Slots | 1 | How many tickets to take at once. Pick from 1 to 4 |
 
 When you press it, the link and the key appear one time only. The link looks like
-`https://<tunnel ID>.dira.proofer.tech/api/share/v1` and the key starts with `dsk_`. Once you close
+`https://<tunnel ID>.dira.im/api/share/v1` and the key starts with `dsk_`. Once you close
 the window you cannot see the key again, so send it to the host right away. A key works only once,
 and it stops working after 24 hours. If the host could not add it within that time, get a new one.
-A shared worker already added with the earlier address (the one with `/t/<tunnel ID>`) stays connected.
+A shared worker already added with an earlier address (the one with `/t/<tunnel ID>`, or one at `dira.proofer.tech`) stays connected.
 
 This computer's tunnel stays up only while an unused key exists or at least one project is open. With
 neither, the tunnel comes down by itself.
@@ -312,7 +316,7 @@ protection rules separately on the remote service.
 
 ### What passes through the relay
 
-Both the guest screen and shared work pass through the `dira.proofer.tech` relay. The ticket bodies a
+Both the guest screen and shared work pass through the `dira.im` relay. The ticket bodies a
 guest sees, and the tickets, environment variable values, and progress records a shared worker
 receives, ride in requests and responses. The relay deletes them once delivery finishes and holds
 them for 120 seconds at most. Code does not pass through the relay; it travels to and from the host's
