@@ -78,12 +78,12 @@ test("정적 토큰과 사전 등록 시크릿은 반환값으로 한 번만 나
 test("켬 표시는 mcp.json의 존재고 공개 MCP URL은 public_url + /mcp다", () => {
   const empty = path.join(LOCAL, "none");
   assert.deepStrictEqual(T.readRemote(empty), { on: false, mcpUrl: null, staticToken: false });
-  put("mcp.json", { tunnel_id: "t", agent_token: "a", public_url: "https://dira.proofer.tech/t/abcd", target: "x" });
+  put("mcp.json", { tunnel_id: "t", agent_token: "a", public_url: "https://dira.im/t/abcd", target: "x" });
   const r = T.readRemote(dir);
   assert.strictEqual(r.on, true);
-  assert.strictEqual(r.mcpUrl, "https://dira.proofer.tech/t/abcd/mcp");
+  assert.strictEqual(r.mcpUrl, "https://dira.im/t/abcd/mcp");
   assert.strictEqual(r.staticToken, true);
-  assert.strictEqual(T.claudeCodeCommand(r.mcpUrl!), "claude mcp add --transport http dira https://dira.proofer.tech/t/abcd/mcp");
+  assert.strictEqual(T.claudeCodeCommand(r.mcpUrl!), "claude mcp add --transport http dira https://dira.im/t/abcd/mcp");
 });
 
 test("ko-en: 외부 접속 글자 전부가 영어판에 있고 영어로 나온다", async () => {

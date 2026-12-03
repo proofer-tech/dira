@@ -3,8 +3,15 @@
  *  라우트는 얇은 껍데기고 판정은 전부 여기에 있다 - 저장소(`Store`)를 시험에서 바꿔 끼운다. */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-export const PUBLIC_BASE = "https://dira.proofer.tech";
-export const SUBDOMAIN_SUFFIX = "dira.proofer.tech";
+export const PUBLIC_DOMAIN = "dira.im";
+/** P610 결정 2-3: 업데이트 전 설치본이 쓰는 옛 도메인. 요청 host가 이쪽이면 공개 주소도 옛 도메인으로 낸다. */
+export const LEGACY_DOMAIN = "dira.proofer.tech";
+
+/** P610 결정 3: 요청 host가 옛 도메인(또는 그 서브도메인)이면 옛 도메인, 아니면 dira.im. */
+export function publicDomain(req: Request): string {
+  const host = (req.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
+  return host === LEGACY_DOMAIN || host.endsWith(`.${LEGACY_DOMAIN}`) ? LEGACY_DOMAIN : PUBLIC_DOMAIN;
+}
 export const MAX_BODY = 4 * 1024 * 1024;
 const MAX_PENDING = 32;
 const MAX_PER_MIN = 600;
@@ -135,7 +142,7 @@ export const createTunnel = (req: Request, store: Store | null) =>
     const id = base32(randomBytes(10));
     const agent_token = `dta_${randomBytes(32).toString("base64url")}`;
     await s.set(`tunnel:${id}`, JSON.stringify({ agent_hash: sha256(agent_token), created_at: new Date().toISOString() }), TUNNEL_TTL);
-    return json(200, { tunnel_id: id, agent_token, public_url: `${PUBLIC_BASE}/t/${id}` });
+    return json(200, { tunnel_id: id, agent_token, public_url: `https://${publicDomain(req)}/t/${id}` });
   });
 
 export const deleteTunnel = (req: Request, id: string, store: Store | null) =>
@@ -217,8 +224,9 @@ export const publicRequest = (req: Request, id: string, path: string, store: Sto
       });
       headers["x-dira-forwarded-for"] = clientIp(req);
       // P591 결정 3: 서브도메인으로 들어왔으면 그 꼴이 공개 주소다(proxy.ts가 /t/<id>로 rewrite해도 Host는 그대로다)
+      const domain = publicDomain(req);
       headers["x-dira-public-url"] =
-        req.headers.get("host")?.toLowerCase() === `${id}.${SUBDOMAIN_SUFFIX}` ? `https://${id}.${SUBDOMAIN_SUFFIX}` : `${PUBLIC_BASE}/t/${id}`;
+        req.headers.get("host")?.toLowerCase() === `${id}.${domain}` ? `https://${id}.${domain}` : `https://${domain}/t/${id}`;
       const reqId = randomBytes(16).toString("hex");
       await s.set(`req:${reqId}`, id, REQ_TTL);
       const u = new URL(req.url);

@@ -39,7 +39,14 @@ test("공개 요청 -> 폴 -> 응답이 같은 status - 헤더 - 본문으로 �
   const s = fakeStore();
   const { tunnel_id: id, agent_token: tok, public_url } = await mk(s);
   assert.match(id, /^[a-z2-7]{16}$/);
-  assert.strictEqual(public_url, `https://dira.proofer.tech/t/${id}`);
+  assert.strictEqual(public_url, `https://dira.im/t/${id}`);
+  // P610 결정 3: host가 옛 도메인이면 옛 도메인 주소가 나온다
+  const legacy = await createTunnel(post("/api/tunnel/v1/tunnels", { body: "{}", headers: { host: "dira.proofer.tech", "x-forwarded-for": "2.2.2.2" } }), s);
+  const lj = (await legacy.json()) as { tunnel_id: string; public_url: string };
+  assert.strictEqual(lj.public_url, `https://dira.proofer.tech/t/${lj.tunnel_id}`);
+  const modern = await createTunnel(post("/api/tunnel/v1/tunnels", { body: "{}", headers: { host: "dira.im", "x-forwarded-for": "3.3.3.3" } }), s);
+  const mj = (await modern.json()) as { tunnel_id: string; public_url: string };
+  assert.strictEqual(mj.public_url, `https://dira.im/t/${mj.tunnel_id}`);
   assert.ok(tok.startsWith("dta_"));
   // 폴이 한 번 있어야 alive
   const empty = await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, s);

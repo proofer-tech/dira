@@ -11,7 +11,7 @@ import { DEFAULT_LOCALE, localePath, t, type Locale } from "../../lib/i18n.ts";
  *  `generateStaticParams`가 **같은 목록**을 봐야 어긋날 자리가 통째로 없어진다.
  *  종전 정본은 `config.ts`의 `transformPageData`(canonical·og·twitter 11줄)와
  *  `sitemap: { hostname }` 한 줄이고, 값은 한 개도 안 갈렸다(§SEO ② 태그 · §사이트 기반). */
-export const ORIGIN = "https://dira.proofer.tech";
+export const ORIGIN = "https://dira.im";
 const SITE_TITLE = "dira";
 /** P597 결정 1 - `<title>` 뒤에 붙는 이름. 한국어는 "디라"로 검색되게, 영어는 ko와 겹치지 않게 갈린다.
  *  og:title과 `siteName`은 P566 결정 1대로 `SITE_TITLE`이다. */

@@ -36,16 +36,16 @@ test("사이트맵이 앞 산출물과 같은 URL 집합이다", () => {
 test("페이지마다 canonical·og·twitter 열한 줄", () => {
   const m = pageMetadata("/docs/install", "설치");
   assert.equal(m.title, "설치 | 디라(dira)");
-  assert.equal(m.alternates?.canonical, "https://dira.proofer.tech/docs/install");
+  assert.equal(m.alternates?.canonical, "https://dira.im/docs/install");
   const og = m.openGraph as Record<string, unknown>;
   assert.equal(og.type, "website");
   assert.equal(og.siteName, "dira");
   assert.equal(og.locale, "ko_KR");
-  assert.equal(og.url, "https://dira.proofer.tech/docs/install");
+  assert.equal(og.url, "https://dira.im/docs/install");
   assert.equal(og.title, "설치");
   // 절대 URL이어야 한다 — 상대 경로는 플랫폼이 못 읽는다.
   assert.deepEqual(og.images, [
-    { url: "https://dira.proofer.tech/og.png", width: 1200, height: 630 },
+    { url: "https://dira.im/og.png", width: 1200, height: 630 },
   ]);
   assert.equal((m.twitter as { card: string }).card, "summary_large_image");
   // 랜딩만 `titleTemplate: false`였다 — 사이트 이름이 안 붙는다.
@@ -123,7 +123,7 @@ test("lastmodOf - 가장 늦은 커밋 시각, git 실패는 빌드 시각", asy
   assert.strictEqual(lastmodOf(["a", "b"], (f) => times[f], now), times.b);
   assert.strictEqual(lastmodOf(["a"], () => { throw new Error("ENOENT git"); }, now), now.toISOString());
   assert.strictEqual(lastmodOf(["a"], () => "\n", now), now.toISOString());
-  assert.ok(pageUrls.every((u) => sourceFilesOf(u.slice("https://dira.proofer.tech".length)).length > 0));
+  assert.ok(pageUrls.every((u) => sourceFilesOf(u.slice("https://dira.im".length)).length > 0));
 });
 
 test("P548 - 영어판 URL은 /en 접두이고 한국어와 같은 수다", () => {

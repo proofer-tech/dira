@@ -10,7 +10,7 @@ test("홈 JSON-LD - SoftwareApplication 필수 속성과 Organization", () => {
   assert.equal(site["@type"], "WebSite");
   assert.equal(site.name, "dira");
   assert.deepEqual(site.alternateName, ["디라"]);
-  assert.equal(site.url, "https://dira.proofer.tech/");
+  assert.equal(site.url, "https://dira.im/");
   assert.deepEqual(app.publisher, { "@type": "Organization", name: "프루퍼 주식회사", url: "https://proofer.tech" });
   assert.equal(app["@type"], "SoftwareApplication");
   assert.equal(app.alternateName, "디라");
@@ -29,7 +29,7 @@ test("BreadcrumbList - 목차는 둘, 다른 장은 셋, 전부 절대 주소", 
   assert.equal(idx.itemListElement.length, 2);
   assert.equal(inst.itemListElement.length, 3);
   assert.deepEqual(inst.itemListElement.map((i: Item) => i.item), [
-    "https://dira.proofer.tech/", "https://dira.proofer.tech/docs/", "https://dira.proofer.tech/docs/install",
+    "https://dira.im/", "https://dira.im/docs/", "https://dira.im/docs/install",
   ]);
   assert.deepEqual(inst.itemListElement.map((i: Item) => i.position), [1, 2, 3]);
 });
@@ -41,18 +41,18 @@ test("jsonLdString - < 를 이스케이프한다", () => {
 test("홈 JSON-LD - P597 보강 필드", () => {
   const [, app, org] = homeJsonLd("1.2.3", "설명") as Json[];
   assert.equal(app.description, "설명");
-  assert.equal(app.image, "https://dira.proofer.tech/og.png");
-  assert.match(String(app.screenshot), /^https:\/\/dira\.proofer\.tech\/shots\/.+\.png$/);
+  assert.equal(app.image, "https://dira.im/og.png");
+  assert.match(String(app.screenshot), /^https:\/\/dira\.im\/shots\/.+\.png$/);
   assert.equal(app.softwareVersion, "1.2.3");
   assert.deepEqual(app.sameAs, ["https://github.com/proofer-tech/dira"]);
   assert.equal(org.alternateName, "proofer Inc.");
-  assert.ok(String(org.logo).startsWith("https://dira.proofer.tech/"));
+  assert.ok(String(org.logo).startsWith("https://dira.im/"));
   assert.ok(Array.isArray(org.sameAs) && org.sameAs.length > 0);
   assert.equal((homeJsonLd("unknown", "x")[1] as Json).softwareVersion, undefined);
 });
 
 test("TechArticle - 필수 필드", () => {
-  const a = techArticleJsonLd({ headline: "설치", description: "d", inLanguage: "en", dateModified: "2026-11-06T14:17:57+09:00", url: "https://dira.proofer.tech/en/docs/install" }) as Json;
+  const a = techArticleJsonLd({ headline: "설치", description: "d", inLanguage: "en", dateModified: "2026-11-06T14:17:57+09:00", url: "https://dira.im/en/docs/install" }) as Json;
   assert.equal(a["@type"], "TechArticle");
   assert.equal(a.headline, "설치");
   assert.equal(a.inLanguage, "en");

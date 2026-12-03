@@ -16,7 +16,7 @@ const { t } = await import("./i18n.ts");
 const KEY = "dsk_" + "a".repeat(32);
 const tdir = path.join(LOCAL, "tunnel");
 mkdirSync(tdir, { recursive: true });
-writeFileSync(path.join(tdir, "app.json"), JSON.stringify({ public_url: "https://dira.proofer.tech/t/abc" }));
+writeFileSync(path.join(tdir, "app.json"), JSON.stringify({ public_url: "https://dira.im/t/abc" }));
 const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=x", ...a], { cwd, encoding: "utf8" }).trim();
 
 /** 가짜 B 서버: 받은 요청을 모아 두고 state를 바꿀 수 있다. */
@@ -61,7 +61,7 @@ test("등록은 connect에 본문 키 여섯을 보내고 approved면 연결됨,
   assert.strictEqual(post.auth, `Bearer ${KEY}`);
   const body = post.body as Record<string, string>;
   assert.deepStrictEqual(Object.keys(body).sort(), ["base_branch", "git_url", "host_name", "project_name", "runtime_token", "server"]);
-  assert.strictEqual(body.server, "https://dira.proofer.tech/t/abc");
+  assert.strictEqual(body.server, "https://dira.im/t/abc");
   assert.strictEqual(body.git_url, origin);
   assert.strictEqual(body.base_branch, "master");
   assert.match(body.runtime_token, /^drt_[A-Za-z0-9_-]{43}$/);

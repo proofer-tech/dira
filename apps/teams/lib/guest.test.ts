@@ -103,8 +103,8 @@ test("내보내기가 oauth.json에서 그 grant를 지운다 - 범위 바꾸기
 
 test("호스팅 켬 표시는 app.json의 존재고 공개 주소 끝 슬래시는 걷는다", () => {
   assert.deepStrictEqual(T.readHosting(dir), { on: false, publicUrl: null });
-  put("app.json", { public_url: "https://dira.proofer.tech/t/abc/" });
-  assert.deepStrictEqual(T.readHosting(dir), { on: true, publicUrl: "https://dira.proofer.tech/t/abc" });
+  put("app.json", { public_url: "https://dira.im/t/abc/" });
+  assert.deepStrictEqual(T.readHosting(dir), { on: true, publicUrl: "https://dira.im/t/abc" });
 });
 
 test("끄기는 터널만 내린다 - 액션 소스가 grant를 건드리지 않는다", () => {

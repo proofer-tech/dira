@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://dira.proofer.tech/sitemap.xml
+Sitemap: https://dira.im/sitemap.xml

@@ -170,7 +170,8 @@ test("P592 - 손님이 허용 밖 화면을 열면 403 카드, API는 JSON 403",
 
 test("P591 - 터널 서브도메인 Host는 모든 경로를 /t/<id>/...로 rewrite하고, 다른 Host는 그대로다", () => {
   const id = "abcdefghijklmnop";
-  const sub = { headers: { host: `${id}.dira.proofer.tech` } };
+  for (const dom of ["dira.im", "dira.proofer.tech"]) {
+  const sub = { headers: { host: `${id}.${dom}` } };
   for (const [path, want] of [["/p/x", `/t/${id}/p/x`], ["/_next/static/a.js", `/t/${id}/_next/static/a.js`], ["/api/y", `/t/${id}/api/y`], ["/", `/t/${id}`]]) {
     process.env.DIRA_LANDING_ONLY = "1";
     try {
@@ -181,8 +182,26 @@ test("P591 - 터널 서브도메인 Host는 모든 경로를 /t/<id>/...로 rewr
       delete process.env.DIRA_LANDING_ONLY;
     }
   }
-  const other = proxy(req("/docs", { headers: { host: "dira.proofer.tech" } }));
+  }
+  const other = proxy(req("/docs", { headers: { host: "dira.im" } }));
   assert.ok(!other.headers.get("x-middleware-rewrite")?.includes("/t/"));
-  const bad = proxy(req("/", { headers: { host: "short.dira.proofer.tech" } }));
+  const bad = proxy(req("/", { headers: { host: "short.dira.im" } }));
   assert.ok(!bad.headers.get("x-middleware-rewrite")?.includes("/t/"));
+});
+
+test("P610 - 옛 도메인 사이트 페이지는 dira.im으로 308, 중계 경로와 POST는 리다이렉트가 아니다", () => {
+  const h = { headers: { host: "dira.proofer.tech" } };
+  const r = proxy(req("/docs/install?x=1", h));
+  assert.strictEqual(r.status, 308);
+  assert.strictEqual(r.headers.get("location"), "https://dira.im/docs/install?x=1");
+  assert.strictEqual(proxy(req("/docs", h)).headers.get("location"), "https://dira.im/docs");
+  assert.strictEqual(proxy(req("/sitemap.xml", h)).status, 308);
+  assert.strictEqual(proxy(req("/docs", { headers: { host: "www.dira.proofer.tech" } })).status, 308);
+  assert.strictEqual(proxy(req("/docs", { method: "HEAD", ...h })).status, 308);
+  for (const path of ["/t/abcdefghijklmnop/mcp", "/api/tunnel/v1/tunnels", "/.well-known/oauth-protected-resource", "/_next/static/a.js"]) {
+    assert.notStrictEqual(proxy(req(path, h)).status, 308, path);
+  }
+  assert.notStrictEqual(proxy(req("/api/tunnel/v1/tunnels", { method: "POST", ...h })).status, 308);
+  assert.notStrictEqual(proxy(req("/docs", { method: "POST", ...h })).status, 308);
+  assert.notStrictEqual(proxy(req("/docs", { headers: { host: "dira.im" } })).status, 308);
 });

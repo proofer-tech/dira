@@ -20,7 +20,10 @@ import { acceptLanguageLocale } from "./lib/site-locale.ts";
 export const config = {
   matcher: [
     // P591: 터널 서브도메인 Host는 `/_next/**`를 포함한 모든 경로를 받는다.
-    { source: "/:path*", has: [{ type: "host", value: "[a-z2-7]{16}\\.dira\\.proofer\\.tech" }] },"/", "/p/:path*", "/api/:path*", "/market", "/en", "/en/:path*", "/docs", "/docs/:path*", "/privacy", "/terms",
+    { source: "/:path*", has: [{ type: "host", value: "[a-z2-7]{16}\\.dira\\.(im|proofer\\.tech)" }] },
+    // P610 결정 4: 옛 도메인 사이트 페이지 308은 이 함수에서 한다. 경로는 아래 함수가 가른다.
+    { source: "/:path*", has: [{ type: "host", value: "(www\\.)?dira\\.proofer\\.tech" }] },
+    "/", "/p/:path*", "/api/:path*", "/market", "/en", "/en/:path*", "/docs", "/docs/:path*", "/privacy", "/terms",
     // P585: 터널을 지난 요청은 경로와 무관하게 이 함수를 지난다(손님 판정이 빠지는 경로가 없게).
     // Next가 정적 리터럴로 읽어야 해서 여기에 `has`로 둔다. 로컬 요청에는 맞지 않는다.
     { source: "/((?!_next/static|_next/image).*)", has: [{ type: "header", key: "x-dira-via-tunnel" }] },
@@ -96,15 +99,26 @@ function guestGate(request: NextRequest): NextResponse | null {
   );
 }
 
-/** P591 결정 3 - `<id>.dira.proofer.tech` 요청은 경로·메서드와 무관하게 `/t/<id><경로>`로 rewrite한다. */
-const TUNNEL_HOST = /^([a-z2-7]{16})\.dira\.proofer\.tech$/;
+/** P591 결정 3 + P610 결정 2 - `<id>.dira.im`과 `<id>.dira.proofer.tech` 요청은 경로·메서드와 무관하게 `/t/<id><경로>`로 rewrite한다. */
+const TUNNEL_HOST = /^([a-z2-7]{16})\.dira\.(?:im|proofer\.tech)$/;
+const LEGACY_SITE_HOST = /^(?:www\.)?dira\.proofer\.tech$/;
+const RELAY_PATH = /^\/(?:t|api|\.well-known|_next)(?:\/|$)/;
 
 export function proxy(request: NextRequest) {
-  const m = TUNNEL_HOST.exec((request.headers.get("host") ?? "").toLowerCase());
+  const host = (request.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
+  const m = TUNNEL_HOST.exec(host);
   if (m) {
     const url = request.nextUrl.clone();
     url.pathname = `/t/${m[1]}${url.pathname === "/" ? "" : url.pathname}`;
     return NextResponse.rewrite(url);
+  }
+  // P610 결정 4: 옛 도메인의 사이트 페이지(GET/HEAD, 중계 경로 밖)는 dira.im으로 308. 경로와 쿼리를 보존한다.
+  if (
+    LEGACY_SITE_HOST.test(host) &&
+    (request.method === "GET" || request.method === "HEAD") &&
+    !RELAY_PATH.test(request.nextUrl.pathname)
+  ) {
+    return new NextResponse(null, { status: 308, headers: { location: `https://dira.im${request.nextUrl.pathname}${request.nextUrl.search}` } });
   }
   if (request.headers.has("x-dira-via-tunnel")) {
     const denied = guestGate(request);

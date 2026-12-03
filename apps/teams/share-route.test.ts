@@ -13,7 +13,7 @@ const C = await import("./app/api/share/v1/connect/route.ts");
 const G = await import("./app/api/share/v1/connect/[connId]/route.ts");
 
 const body = {
-  host_name: "Hoon", project_name: "dira", server: "https://dira.proofer.tech/t/abc123",
+  host_name: "Hoon", project_name: "dira", server: "https://dira.im/t/abc123",
   runtime_token: "drt_" + "A".repeat(43), git_url: "git@github.com:x/y.git", base_branch: "master",
 };
 const post = (key: string, b: unknown = body) =>

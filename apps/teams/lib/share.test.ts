@@ -11,7 +11,7 @@ const S = await import("./share.ts");
 
 const dir = path.join(LOCAL, "share");
 const goodBody = {
-  host_name: "Hoon", project_name: "dira", server: "https://dira.proofer.tech/t/abc123",
+  host_name: "Hoon", project_name: "dira", server: "https://dira.im/t/abc123",
   runtime_token: "drt_" + "A".repeat(43), git_url: "https://github.com/x/y.git", base_branch: "master",
 };
 const mk = (now = Date.now()) => S.createShareKey({ name: "mac", tool: "claude", slots: 2 }, dir, now)!;
