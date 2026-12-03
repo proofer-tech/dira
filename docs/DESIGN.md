@@ -9000,6 +9000,77 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P607. CI 시간을 줄인다 - 느린 테스트를 먼저 배정하고, `test_remote.py`를 나눠 병렬도를 올리고, release가 테스트를 다시 돌지 않는다 (요구 `bc467a51`, 왕복 0회)
+
+사람 요구(2026-12-03): *"슬슬 cicd시간 너무오래걸리느데 어떻게 생각하십니까"*. 홈 대화가 제안한 세 가지에 사람이 *"셋다"*라고 답했다.
+
+#### 현재 - 2026-12-03 실측
+
+| 워크플로 | 총 시간 | 시간을 많이 쓰는 단계 |
+|---|---|---|
+| CI `ci.yml` | 14 - 22분 | `python3 testkit.py` 12분, `apps/teams` `pnpm test` 2분 |
+| release `release.yml` | 12 - 20분 | `release.sh` 8분(서명과 공증), 테스트 재실행 3.5분 |
+
+- 엔진 테스트 66장의 시간 합은 1772초이고 `testkit.py`는 기본 `-j 4`로 돈다. `test_remote.py` 한 장이 488초다(다음은
+  `test_cooldown` 117초, `test_bg_grace` 97초, `test_limit` 96초).
+- `testkit.py` `main`은 파일을 알파벳 순서로 `ThreadPoolExecutor.map`에 넣는다. `test_remote.py`가 늦게 시작되어 다른 파일이 다
+  끝난 뒤에도 혼자 돈다. 12분의 대부분이 이 꼬리다.
+- `test_remote.py`(2039줄)는 클래스 여럿(`T` - `Tools` - `WorkspaceRuntime` - `Wake` - `Watch` 등)이 가짜 서버 `Fake`와 `Base`를
+  공유한다. `sleep 12` - `time.sleep(15)` - `time.sleep(10)`처럼 실제 시간을 기다리는 코드가 많아 CPU보다 벽시계를 쓴다.
+- release.yml은 `test_generic` 등 다섯 장과 `apps/teams` - `apps/desktop`의 `pnpm test`를 다시 돈다. 머리 주석의 근거는 "두
+  워크플로가 서로를 기다리지 않는다"이다. ci.yml 머리 주석도 같은 근거를 적고 있다. 두 주석이 가리키는 `§CI C3` 절은 이 문서에서
+  이미 빠졌다.
+- 서명과 공증 8분은 Apple 서버를 기다리는 시간이라 범위에서 뺀다. macOS 러너 대기 0 - 5분도 범위 밖이다.
+
+#### 결정
+
+1. **`testkit.py`는 오래 걸리는 파일부터 배정한다.** 파일별 예상 초를 `testkit.py` 안의 표 하나에 적고, 표에 있는 파일을 예상 초
+   내림차순으로, 표에 없는 파일을 그 뒤에 알파벳 순서로 넣는다. 표의 값은 CI 끝 표(`rc 초 파일`)에서 옮긴 실측이다. 결과 출력
+   순서는 지금처럼 알파벳이다. 새 플래그 `--list`는 테스트를 돌리지 않고 배정 순서대로 파일 이름을 한 줄씩 찍는다.
+2. **`test_remote.py`를 클래스 단위로 여러 장으로 나눈다.** 공유하는 `Fake` - `Base`와 모듈 상단 설정(`DIRA_LAUNCHD_DIR` 등)은
+   `test_`로 시작하지 않는 모듈 하나로 옮긴다(러너가 그 모듈을 테스트로 돌리지 않게). 나눈 장 하나가 120초를 넘지 않게 묶는다.
+   테스트 수와 단언은 그대로다 - 옮기기만 하고 고치지 않는다. 결정 1의 표를 새 파일 이름으로 갱신한다.
+3. **CI는 `python3 testkit.py -j 8`로 돈다.** 테스트 대부분이 sleep으로 기다려 코어 수보다 많이 띄워도 된다. 다만 부하로 시간
+   문턱이 깨진 전례가 있다(P560-2 `db9f2fc7`). CI에서 시간 문턱 때문에 실패하면 `-j 6`으로 내리고 그 회차를 `## 결과`에 남긴다.
+   기본값(`-j 4`)은 그대로 둔다 - 사람 맥과 워커가 로컬에서 돌 때의 부하를 바꾸지 않는다.
+4. **release는 CI 성공 뒤에 돈다.** `on.push`를 `on.workflow_run`(`workflows: [CI]`, `types: [completed]`, `branches: [master]`)으로
+   바꾸고, 잡 조건은 (가) `workflow_dispatch`이거나 (나) `workflow_run.conclusion == 'success'` 이면서 `workflow_run.event == 'push'`
+   이면서 `workflow_run.head_commit.message`가 `release v`로 시작하지 않는 것이다. 테스트 재실행 세 단계(엔진 다섯 장, `apps/teams`
+   `pnpm test`, `apps/desktop` `pnpm test`)를 지운다. `pnpm install` 두 단계는 `release.sh`가 굽는 데 쓰므로 남긴다.
+5. **CI가 검증한 커밋만 굽는다.** checkout은 지금처럼 `ref: master`지만, `workflow_run`으로 왔고 `git rev-parse HEAD`가
+   `workflow_run.head_sha`와 다르면 굽지 않고 "더 새 master가 있다 - 그 커밋의 CI가 릴리스를 부른다"를 찍고 성공으로 끝낸다.
+6. **두 워크플로의 머리 주석을 새 근거로 고친다.** ci.yml의 "서로를 기다리지 않는다 - release가 다시 돈다"와 release.yml의
+   "ci.yml과 겹치지만 여기서 다시 돈다"를 지우고, release가 CI 성공에 걸려 있고 그 대가로 커밋부터 릴리스까지가 CI 시간만큼
+   길어진다는 것과 근거(`§P607`)를 적는다. `§CI C3` 참조는 `§P607`로 바꾼다.
+
+주도성 5 판단: 되묻지 않고 쪼갰다. 홈 대화의 세 제안을 사람이 모두 고른 상태라 남은 판단은 구현 세부뿐이다.
+주도성 5 판단: 예상 초는 `testkit.py` 안의 고정 표로 둔다. 실행마다 기록해 읽는 방식은 CI에 캐시가 없어 매번 비고, 의존성 0 원칙 안에서 캐시를 더하면 일이 커진다. 표가 낡아도 순서가 조금 나빠질 뿐 결과는 같다.
+주도성 5 판단: `-j 8`은 ci.yml에만 건다. 로컬 기본값을 올리면 워커 세션이 고친 파일만 도는 지금의 검증 범위(결정 14)와 무관하게 사람 맥의 부하가 오른다.
+주도성 5 판단: release가 CI를 기다리면 커밋부터 릴리스까지 시간은 길어진다(지금 병렬 12 - 20분 -> 직렬로 CI 시간 + 굽기). 사람이 3번을 고르며 이 대가를 들었으므로 받아들인다. 대신 빨간 CI 커밋이 릴리스되는 일이 사라진다.
+주도성 5 판단: `testkit.py`와 `test_*.py`는 엔진 테스트 인프라지만 `tick.sh` - `tickets.py`는 건드리지 않으므로 사람 승인 없이 진행한다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P607-1 | `testkit.py` - 예상 초 표와 내림차순 배정, `--list`(결정 1) | developer | - | 발행 |
+| P607-2 | `test_remote.py`를 클래스 단위로 나누고 공유 모듈 분리, 표 갱신, ci.yml `-j 8`(결정 2 - 3) | developer | P607-1 | 발행 |
+| P607-3 | release.yml을 `workflow_run: CI`에 걸고 테스트 재실행 제거, SHA 확인, 두 머리 주석(결정 4 - 6) | developer | - | 발행 |
+| P607-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P607-1 P607-2 P607-3 | 발행 |
+
+P607-2가 P607-1을 기다리는 이유는 결정 2가 결정 1의 표를 새 파일 이름으로 고치기 때문이다. P607-3은 다른 파일만 건드린다.
+
+#### 수용조건
+
+- [ ] `python3 testkit.py --list`가 테스트를 돌리지 않고 1초 안에 끝나며, 첫 줄이 표에서 예상 초가 가장 큰 파일이고 `test_*.py` 전량이 한 번씩 나온다.
+- [ ] `python3 testkit.py`(인자 없음)의 끝 표는 지금처럼 파일 이름 알파벳 순서이고 `실패 0 / N`이다.
+- [ ] `test_remote.py`가 없고, 나뉜 `test_remote_*.py` 각각을 `python3 <파일>`로 단독 실행하면 통과한다. 나뉜 장들의 테스트 메서드 수 합이 나누기 전 `test_remote.py`(master `bbec1151` 기준)의 수와 같다.
+- [ ] `python3 testkit.py -j 8` 로컬 실행 끝 표에서 나뉜 `test_remote_*.py` 각 장이 120초 이하다.
+- [ ] `.github/workflows/ci.yml`의 엔진 단계가 `python3 testkit.py -j 8`(또는 시간 문턱 실패로 내린 `-j 6`과 그 사유)이다.
+- [ ] `.github/workflows/release.yml`에 `on.push`가 없고 `workflow_run`(CI, completed, master)과 `workflow_dispatch`가 있으며, `python3 test_` - `pnpm test`를 실행하는 단계가 없다.
+- [ ] 두 워크플로 파일에 "서로를 기다리지 않는다"는 근거 문장과 `§CI C3`이 없고 `§P607`이 있다.
+- [ ] origin master에 이 변경이 올라간 뒤 연속 3회의 CI 성공 회차에서 엔진 단계(`python3 testkit.py`)가 각각 8분 이하다. 회차 URL과 단계 시간을 `## 결과`에 남긴다.
+- [ ] 그 CI 성공 회차 중 하나가 release 회차를 부르고, 그 release 회차에 테스트 단계가 없으며 릴리스까지 성공한다. 두 URL을 `## 결과`에 남긴다.
+- [ ] CI가 실패한 master 커밋에는 release 회차가 시작되지 않거나, 시작되어도 잡이 건너뛰어진다.
+
 ### P606. Claude 커넥터 인증 선택지 여섯 가지가 개인과 조직 모두에서 통한다 - 헤더 토큰 비교를 고치고, `로그인 없음`은 키를 붙인 URL로 받는다 (요구 `0a89f096`, 왕복 0회)
 
 사람 요구(2026-12-03): *"이거 quiry에서 했던것처럼 모든 경우의 수를 지원해주세요. 지금 로그인없음으로 했더니 조직에 추가하고
