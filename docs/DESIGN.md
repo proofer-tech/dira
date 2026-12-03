@@ -9045,11 +9045,11 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P610-1 | 앱 - `meta.ts` `ORIGIN`, `robots.txt`, `tunnel-relay.ts`(결정 3), `proxy.ts`(결정 2, 4), `i18n.ts` 힌트 넷 + 테스트 기대값 | developer | - | 발행 예정 |
-| P610-2 | 엔진 - `tunnel.py` `DEFAULT_RELAY` - 앱 서브도메인 꼴 - 저장된 공개 주소 고쳐 쓰기(결정 6) + `test_tunnel.py` | developer | - | 발행 예정 |
-| P610-3 | Vercel - `www.dira.im` 308(결정 5), `dira.im` - `*.dira.im` 인증서와 DNS 전파 확인 | developer | - | 발행 예정 |
-| P610-4 | 매뉴얼 - `collaborate.md` - `mcp.md` - `what-is-dira.md` - `privacy.md` 한국어와 영어판(결정 1, 6의 다시 등록과 다시 승인 안내) | writer | - | 발행 예정 |
-| P610-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P610-1 P610-2 P610-3 P610-4 | 발행 예정 |
+| P610-1 | 앱 - `meta.ts` `ORIGIN`, `robots.txt`, `tunnel-relay.ts`(결정 3), `proxy.ts`(결정 2, 4), `i18n.ts` 힌트 넷 + 테스트 기대값 | developer | - | 발행 `84fd1c7c` |
+| P610-2 | 엔진 - `tunnel.py` `DEFAULT_RELAY` - 앱 서브도메인 꼴 - 저장된 공개 주소 고쳐 쓰기(결정 6) + `test_tunnel.py` | developer | - | 발행 `ded8a384` |
+| P610-3 | Vercel - `www.dira.im` 308(결정 5), `dira.im` - `*.dira.im` 인증서와 DNS 전파 확인 | developer | - | 발행 `ac6deab1` |
+| P610-4 | 매뉴얼 - `collaborate.md` - `mcp.md` - `what-is-dira.md` - `privacy.md` 한국어와 영어판(결정 1, 6의 다시 등록과 다시 승인 안내) | writer | - | 발행 `11b7341d` |
+| P610-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P610-1 P610-2 P610-3 P610-4 | 발행 `6c9bd756` |
 
 #### 수용조건
 
