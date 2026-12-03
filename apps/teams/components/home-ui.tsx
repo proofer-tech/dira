@@ -215,6 +215,8 @@ import type {
 import {
   activateTab,
   canSplit,
+  fitHeights,
+  type Measured,
   equalize,
   findPane,
   focusPane,
@@ -515,6 +517,35 @@ export function HomeUI({
     setLayoutRaw(next);
     if (save) void saveHomeLayout(project, next);
   };
+  // P602 결정 1 - 그려진 탭 줄과 글 없는 대화 입력칸을 재서 최소 높이에 넣는다. 입력칸이 화면에 없으면 마지막 값을 쓴다.
+  // 결정 4 - 배치를 읽을 때와 창 크기 - 실측값이 바뀔 때, 최소 높이를 못 지키는 상하 가지의 비율을 고쳐 저장한다.
+  const treeBox = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState<Measured | null>(null);
+  const measuredRef = useRef<Measured | null>(null);
+  useEffect(() => {
+    const box = treeBox.current;
+    if (!box) return;
+    const run = () => {
+      const tab = box.querySelector<HTMLElement>("[data-pane-tabs]")?.offsetHeight ?? 0;
+      const form = Array.from(box.querySelectorAll<HTMLElement>("[data-pane-form]")).find(
+        (f) => !f.querySelector("textarea")?.value,
+      );
+      const input = form?.offsetHeight ?? 0;
+      let m = measuredRef.current;
+      if (tab > 0 && input > 0 && (m?.tab !== tab || m?.input !== input)) {
+        m = { tab, input };
+        measuredRef.current = m;
+        setMeasured(m);
+      }
+      const fixed = fitHeights(layoutRef.current, box.clientHeight, minPaneSize(screenSize, m).height);
+      if (fixed !== layoutRef.current) commitLayout(fixed);
+    };
+    run();
+    const ro = new ResizeObserver(run);
+    ro.observe(box);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- commitLayout은 setState와 저장 호출뿐이다
+  }, [layout, screenSize]);
   // 활성 탭(창의 값)이 정본이고 배치는 그 뒤를 따른다 - 그 탭의 칸이 초점이 되고 그 칸의 활성 탭이 된다(결정 6).
   // 좌측 패널에서 연 탭은 `reconcileLayout`이 초점 칸 끝에 붙여 놓았으므로 여기서 그 칸의 활성 탭이 된다.
   useEffect(() => {
@@ -1408,8 +1439,8 @@ export function HomeUI({
             onCloseRight={(id) => void closeTabsOnSide(paneTabs, id, "right")}
             onCloseOthers={(id) => void closeOtherTabs(paneTabs, id)}
             compact={!isFirst}
-            canSplitRight={paneTabs.length > 1 && canSplit(size, "row", screenSize)}
-            canSplitDown={paneTabs.length > 1 && canSplit(size, "column", screenSize)}
+            canSplitRight={paneTabs.length > 1 && canSplit(size, "row", screenSize, measured)}
+            canSplitDown={paneTabs.length > 1 && canSplit(size, "column", screenSize, measured)}
             onSplit={(dir, id) => splitTab(pane.id, id, dir)}
             onDragTab={setDragTab}
           />
@@ -1963,7 +1994,7 @@ export function HomeUI({
     if (!from) return false;
     if (zone === "center") return from.id !== pane.id;
     if (from.id === pane.id && pane.tabs.length < 2) return false;
-    return canSplit(size, zone === "left" || zone === "right" ? "row" : "column", screenSize);
+    return canSplit(size, zone === "left" || zone === "right" ? "row" : "column", screenSize, measured);
   };
   const dropOn = (pane: Pane, zone: DropZone) => {
     const id = dragTab;
@@ -2070,12 +2101,12 @@ export function HomeUI({
             (§11 결정 1) — 왼쪽에서 표면을 갈아도(`세션` <-> `터미널` <-> `탐색기`) 이 줄은
             그대로다: `chat`·`terminal`·`file` 셋을 한 목록으로 그린다(체크아웃은 P366-8).
             `min-w-0`은 아래 대화 컬럼과 같은 이유 — flex 자식 기본값을 덮는다. */}
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={treeBox} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <PaneTree
             node={layout.root}
             focus={layout.focus}
             first={firstPaneId(layout.root)}
-            min={minPaneSize(screenSize)}
+            min={minPaneSize(screenSize, measured)}
             render={renderPane}
             onPick={clickPane}
             onResize={(id, i, firstFrac, minFrac) => commitLayout(resizeBoundary(layoutRef.current, id, i, firstFrac, minFrac), false)}
@@ -2472,7 +2503,7 @@ function TabBar({
     // §비주얼 §78 — 벗을 위 여백이 0이라 `-mt-6 mb-2`가 걷혔다. `pl-8`이 종전 거터 32를 들어
     // 첫 탭의 왼쪽 변이 x 288 그대로다(패널 `border-r`과 헤더 `border-b`에 이어 붙는다).
     // 규칙선 아래 8은 몸통 셋의 `pt-2`로 옮겨 갔다.
-    <div className={cn("overflow-x-auto border-b pb-1.5", compact ? "pl-2" : "pl-8")}>
+    <div data-pane-tabs className={cn("overflow-x-auto border-b pb-1.5", compact ? "pl-2" : "pl-8")}>
       <Tabs value={activeTab} onValueChange={(v) => onSelect(String(v))}>
         <TabsList variant="line" className="w-fit">
           {tabs.map((tab) => {

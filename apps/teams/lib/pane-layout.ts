@@ -12,15 +12,58 @@ export type Layout = { root: PaneNode; focus: string };
 
 type Size = { width: number; height: number };
 
-/** 결정 2: 화면 크기로 정하는 최소 칸 크기. 칸 수 상한은 없고 이것 하나가 막는다. */
-export function minPaneSize(screen: Size): Size {
-  return { width: Math.max(320, Math.round(screen.width / 6)), height: Math.max(200, Math.round(screen.height / 5)) };
+/** P602 결정 1: 화면에 그려진 탭 줄 높이와 글 없는 대화 입력칸 높이(손잡이 줄 포함). */
+export type Measured = { tab: number; input: number };
+
+/** 결정 2(+P602 결정 1): 최소 칸 크기. 폭은 화면 기준값이고 높이는 `max(화면 기준값, 탭 줄 + 입력칸 x 2)`다.
+ *  칸 수 상한은 없고 이것 하나가 막는다. 실측값이 없으면 화면 기준값만 쓴다. */
+export function minPaneSize(screen: Size, measured?: Measured | null): Size {
+  const byScreen = Math.max(200, Math.round(screen.height / 5));
+  const byParts = measured ? measured.tab + measured.input * 2 : 0;
+  return { width: Math.max(320, Math.round(screen.width / 6)), height: Math.max(byScreen, byParts) };
 }
 
 /** 결정 3: 이 크기의 칸을 `dir`로 절반씩 나눠도 두 칸 모두 최소 크기 이상인가. */
-export function canSplit(size: Size, dir: Dir, screen: Size): boolean {
-  const min = minPaneSize(screen);
+export function canSplit(size: Size, dir: Dir, screen: Size, measured?: Measured | null): boolean {
+  const min = minPaneSize(screen, measured);
   return dir === "row" ? size.width / 2 >= min.width : size.height / 2 >= min.height;
+}
+
+/** P602 결정 4: 높이 `height`px인 `node`의 상하 가지가 최소 높이 `minH`를 못 지키면 비율을 고친다. 전부에 줄 만큼 크면
+ *  모자란 칸을 최소 높이로 올리고 부족분을 남는 칸에서 비율대로 덜어 내며, 모자라면 균등으로 바꾼다. 칸은 닫지 않는다.
+ *  좌우 가지는 높이를 그대로 물려준다. 고칠 것이 없으면 같은 객체를 돌려준다. */
+export function fitHeights(l: Layout, height: number, minH: number): Layout {
+  if (!(height > 0) || !(minH > 0)) return l;
+  const EPS = 1e-6;
+  const fit = (n: PaneNode, h: number): PaneNode => {
+    if (n.kind === "pane") return n;
+    let ratios = n.ratios;
+    if (n.dir === "column") {
+      const k = n.ratios.length;
+      if (n.ratios.some((r) => r * h < minH - EPS)) {
+        if (k * minH > h) ratios = n.ratios.every((r) => Math.abs(r - 1 / k) < EPS) ? n.ratios : n.ratios.map(() => 1 / k);
+        else {
+          const low = new Set<number>();
+          let r = n.ratios;
+          for (;;) {
+            const lowSum = low.size * (minH / h);
+            const free = n.ratios.reduce((a, x, i) => (low.has(i) ? a : a + x), 0);
+            r = n.ratios.map((x, i) => (low.has(i) ? minH / h : (x * (1 - lowSum)) / free));
+            const more = r.map((x, i) => (x * h < minH - EPS && !low.has(i) ? i : -1)).filter((i) => i >= 0);
+            if (!more.length) break;
+            more.forEach((i) => low.add(i));
+          }
+          ratios = r;
+        }
+      }
+    }
+    const rs = ratios;
+    const children = n.children.map((c, i) => fit(c, n.dir === "column" ? rs[i] * h : h));
+    const same = rs === n.ratios && children.every((c, i) => c === n.children[i]);
+    return same ? n : { ...n, children, ratios: rs };
+  };
+  const root = fit(l.root, height);
+  return root === l.root ? l : { ...l, root };
 }
 
 export function singlePane(tabs: string[], active?: string | null): Layout {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert";
 import {
-  activateTab, canSplit, dropTab, equalize, findPane, minPaneSize, moveTab, paneOfTab, panes, parseLayout,
+  activateTab, canSplit, dropTab, equalize, findPane, fitHeights, minPaneSize, moveTab, paneOfTab, panes, parseLayout,
   reconcileLayout, removeTab, resizeBoundary, singlePane, splitPane, type Layout,
 } from "./pane-layout.ts";
 
@@ -107,4 +107,32 @@ test("끌어 놓기: 다른 칸 가장자리에 놓으면 새 칸이 생기고 �
   const l2 = dropTab(two, "p1", "a", "row", false); // 같은 칸 가장자리
   assert.deepStrictEqual(panes(l2.root).map((p) => p.tabs), [["b"], ["a"], ["c"]]);
   assert.deepStrictEqual(dropTab(two, "p2", "c", "row"), two); // 탭 하나뿐인 칸 자신
+});
+
+test("최소 높이: 실측 탭 줄 48 + 입력칸 150 x 2 = 348, 실측 없으면 200, 695 칸은 안 나뉘고 696 칸은 나뉜다", () => {
+  const m = { tab: 48, input: 150 };
+  assert.equal(minPaneSize(S, m).height, 348);
+  assert.equal(minPaneSize(S).height, 200);
+  assert.equal(canSplit({ width: 1200, height: 695 }, "column", S, m), false);
+  assert.equal(canSplit({ width: 1200, height: 696 }, "column", S, m), true);
+});
+
+test("저장된 배치 교정: 900 px [0.4,0.2,0.4]는 최소 250이면 모두 250 이상, 350이면 균등 세 칸", () => {
+  const mk = (): Layout => ({
+    root: {
+      kind: "split", id: "s1", dir: "column", ratios: [0.4, 0.2, 0.4],
+      children: ["p1", "p2", "p3"].map((id) => ({ kind: "pane" as const, id, tabs: [id], active: id })),
+    },
+    focus: "p1",
+  });
+  const a = fitHeights(mk(), 900, 250);
+  const ra = ratiosOf(a);
+  assert.ok(ra.every((r) => r * 900 >= 250 - 1e-6), String(ra));
+  assert.ok(Math.abs(ra.reduce((x, y) => x + y, 0) - 1) < 1e-9);
+  const b = fitHeights(mk(), 900, 350);
+  assert.equal(panes(b.root).length, 3);
+  assert.ok(ratiosOf(b).every((r) => Math.abs(r - 1 / 3) < 1e-9));
+  const l = mk();
+  assert.strictEqual(fitHeights(l, 900, 100), l);
+  assert.strictEqual(fitHeights(b, 900, 350), b); // 이미 균등이면 다시 안 고친다(무한 갱신 방지)
 });
