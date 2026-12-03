@@ -241,6 +241,22 @@ class OAuth(unittest.TestCase):
         res = self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer " + r2["access_token"]})
         self.assertEqual(res[0], 401)
 
+    def test_preregistered_skips_redirect_match(self):
+        cid, sec = str(uuid.uuid4()), "s3cret"
+        row = {"client_id": cid, "client_name": "Pre", "redirect_uris": [], "kind": "preregistered", "secret_hash": tunnel.sha(sec)}
+        tunnel.update(lambda d: d["clients"].append(row))
+        v, ch = self.pkce()
+        self.assertEqual(self.authorize(cid, ch, redirect_uri="https://evil.example/cb")[0], 400)
+        res = self.authorize(cid, ch, redirect_uri=tunnel.CLAUDE_CB)
+        self.assertNotEqual(res[0], 400)
+        rec = self.decide("approve")
+        st = self.j(self.g("/oauth/status", query="rid=" + rec["request_id"]))
+        code = parse_qs(urlsplit(st["redirect"]).query)["code"][0]
+        self.assertEqual(self.token(cid, v, code, redirect_uri=tunnel.CLAUDE_CB, client_secret="wrong")[0], 401)
+        res = self.token(cid, v, code, redirect_uri=tunnel.CLAUDE_CB, client_secret=sec)
+        self.assertEqual(res[0], 200)
+        self.assertTrue(self.j(res)["access_token"].startswith("dto_"))
+
     def test_deny_and_pkce(self):
         cid = self.j(self.register())["client_id"]
         v, ch = self.pkce()

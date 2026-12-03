@@ -673,7 +673,8 @@ def authorize(req, t, q):
     g = lambda k: (q.get(k) or [""])[0]
     c = client_of(g("client_id"))
     ru = g("redirect_uri")
-    if not c or not redirect_matches(ru, c["redirect_uris"]) or not allowed_redirect(ru):
+    # 사전 등록 클라이언트는 등록 주소가 없으므로 허용 목록만 본다. 다른 종류는 등록 주소 일치도 본다
+    if not c or not allowed_redirect(ru) or (c.get("kind") != "preregistered" and not redirect_matches(ru, c["redirect_uris"])):
         return page(req, 400, "<p>invalid client or redirect_uri</p>")
     state = g("state")
 
