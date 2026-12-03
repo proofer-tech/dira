@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -622,6 +623,139 @@ EC_JWK = {"kty": "EC", "crv": "P-256", "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9
 
 def _b(o):
     return base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip("=")
+
+
+class EmaTest(unittest.TestCase):
+    PUB, CB = OAuth.PUB, OAuth.CB
+    g, j, register = OAuth.g, OAuth.j, OAuth.register
+    D = 0x1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF
+
+    @classmethod
+    def setUpClass(cls):
+        qx, qy = tunnel._ec_mul(cls.D, tunnel._G)
+        b = lambda n: base64.urlsafe_b64encode(n.to_bytes(32, "big")).decode().rstrip("=")
+        jwk = {"kty": "EC", "crv": "P-256", "kid": "k1", "x": b(qx), "y": b(qy)}
+        me = cls
+
+        class Iss(BaseHTTPRequestHandler):
+            hits = []
+
+            def do_GET(self):
+                Iss.hits.append(self.path)
+                base = "http://127.0.0.1:%d" % self.server.server_port
+                if self.path == "/.well-known/openid-configuration":
+                    body = {"issuer": base, "jwks_uri": base + "/jwks"}
+                elif self.path == "/jwks":
+                    body = {"keys": [jwk]}
+                else:
+                    self.send_response(404); self.end_headers(); return
+                raw = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *a):
+                pass
+        cls.Iss = Iss
+        cls.iss_srv = serve(Iss)
+        cls.ISS = "http://127.0.0.1:%d" % cls.iss_srv.server_port
+
+    def sign(self, claims=None, hdr=None, **over):
+        cl = {"iss": self.ISS, "sub": "u1", "aud": self.PUB, "client_id": self.cid, "email": "a@example.com",
+              "jti": uuid.uuid4().hex, "iat": int(time.time()), "exp": int(time.time()) + 45}
+        cl.update(claims or {}); cl.update(over)
+        h = {"alg": "ES256", "typ": "oauth-id-jag+jwt", "kid": "k1"}
+        h.update(hdr or {})
+        si = _b(h) + "." + _b(cl)
+        z = int.from_bytes(hashlib.sha256(si.encode()).digest(), "big")
+        k = 0x77 << 200
+        r = tunnel._ec_mul(k, tunnel._G)[0] % tunnel._N
+        s = pow(k, -1, tunnel._N) * (z + r * self.D) % tunnel._N
+        sig = base64.urlsafe_b64encode(r.to_bytes(32, "big") + s.to_bytes(32, "big")).decode().rstrip("=")
+        return si + "." + sig
+
+    def setUp(self):
+        OAuth.setUp(self)
+        tunnel.EMA_KEYS.clear(); tunnel.EMA_JTI.clear(); self.Iss.hits.clear()
+        self.cid = self.j(self.register())["client_id"]
+        self.set_ema(issuer=self.ISS, emails=["a@example.com"])
+
+    def set_ema(self, **d):
+        tunnel.write_json(tunnel.ema_file(), d)
+
+    def ex(self, tok, **kw):
+        f = dict(grant_type=tunnel.JWT_BEARER, client_id=self.cid, assertion=tok)
+        f.update(kw)
+        return self.g("/oauth/token", "POST", body=urlencode(f).encode())
+
+    def call(self, tok):
+        body = json.dumps({"method": "tools/call"}).encode()
+        return self.g("/mcp", "POST", body=body, headers={"Authorization": "Bearer " + tok})
+
+    def err(self, res, code):
+        self.assertEqual((res[0], self.j(res)["error"]), (400, code), res[2])
+
+    def test_metadata(self):
+        m = self.j(self.g("/.well-known/oauth-authorization-server/t/tX"))
+        self.assertIn(tunnel.JWT_BEARER, m["grant_types_supported"])
+        self.assertEqual(m["scopes_supported"], ["mcp", "ema_issuer:manage"])
+        self.assertTrue(m["authorization_response_iss_parameter_supported"])
+        self.assertEqual(m["issuer"], self.PUB)
+
+    def test_exchange_gate_and_revoke(self):
+        res = self.ex(self.sign())
+        tok = self.j(res)
+        self.assertEqual(res[0], 200)
+        self.assertEqual(set(tok), {"access_token", "token_type", "expires_in"})
+        self.assertEqual(tok["expires_in"], 3600)
+        self.assertIsNone(self.call(tok["access_token"]))
+        self.set_ema(issuer=self.ISS, emails=["b@example.com"])
+        self.assertEqual(self.call(tok["access_token"])[0], 401)
+        self.set_ema(issuer=self.ISS, emails=["A@Example.com"])
+        self.assertIsNone(self.call(tok["access_token"]))
+        self.set_ema(issuer="", emails=["a@example.com"])
+        self.assertEqual(self.call(tok["access_token"])[0], 401)
+
+    def test_one_grant_per_issuer_email(self):
+        self.ex(self.sign()); self.ex(self.sign())
+        self.assertEqual([g["kind"] for g in tunnel.load()["grants"]], ["ema"])
+
+    def test_rejections(self):
+        self.err(self.ex(self.sign(iss=self.ISS + "/x")), "invalid_grant")
+        t = self.sign()
+        self.assertEqual(self.ex(t)[0], 200)
+        self.err(self.ex(t), "invalid_grant")  # jti 재사용
+        self.err(self.ex(self.sign(aud="https://r/t/other")), "invalid_grant")
+        self.err(self.ex(self.sign(exp=int(time.time()) - 600)), "invalid_grant")
+        self.err(self.ex(self.sign(hdr={"typ": "JWT"})), "invalid_grant")
+        self.err(self.ex(self.sign(client_id="other")), "invalid_grant")
+        self.err(self.ex(self.sign(sub="")), "invalid_grant")
+        self.err(self.ex(self.sign(iat=int(time.time()) + 600)), "invalid_grant")
+        self.err(self.ex(self.sign(jti="")), "invalid_grant")
+        self.err(self.ex(self.sign(), resource="https://evil.example/mcp"), "invalid_target")
+        self.assertEqual(self.ex(self.sign(), resource="HTTPS://R/t/tX/mcp/")[0], 200)
+        r = self.ex(self.sign(email="z@example.com"))
+        self.err(r, "access_denied")
+        self.assertEqual(self.j(r)["error_description"], "email not allowed in dira settings")
+        self.err(self.ex(self.sign(hdr={"alg": "none"})), "invalid_grant")
+        self.err(self.ex(self.sign(hdr={"alg": "HS256"})), "invalid_grant")
+        self.err(self.ex(self.sign()[:-4] + "AAAA"), "invalid_grant")
+
+    def test_unset_and_wrong_issuer_do_not_fetch(self):
+        self.set_ema(issuer="", emails=["a@example.com"])
+        self.err(self.ex(self.sign()), "invalid_grant")
+        os.remove(tunnel.ema_file())
+        self.err(self.ex(self.sign()), "invalid_grant")
+        self.set_ema(issuer="https://identity.anthropic.com/issuers/abc", emails=["a@example.com"])
+        self.err(self.ex(self.sign()), "invalid_grant")
+        self.assertEqual(self.Iss.hits, [])
+
+    def test_key_cache_and_unknown_kid(self):
+        self.ex(self.sign()); self.ex(self.sign())
+        self.assertEqual(self.Iss.hits.count("/jwks"), 1)
+        self.err(self.ex(self.sign(hdr={"kid": "nope"})), "invalid_grant")
+        self.assertEqual(self.Iss.hits.count("/jwks"), 1)  # 방금 받았으니 60초 안에는 다시 안 받는다
 
 
 class JwtTest(unittest.TestCase):

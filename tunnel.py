@@ -298,6 +298,137 @@ def verify_jwt(token, jwks):
     return header, claims
 
 
+# --- Claude 조직 자동 연결: jwt-bearer 갈래 (P605-2) ---
+JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+EMA_KEYS = {}   # iss -> {"jwks", "exp", "tried"} (메모리 캐시)
+EMA_JTI = {}    # (iss, jti) -> exp
+# ponytail: 캐시와 jti는 프로세스 메모리. 재기동하면 비며 주장 수명(45초)이 짧아 받아들인다
+
+
+def ema_file():
+    return os.path.join(cfg(), "tunnel", "ema.json")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def _get_json(url):
+    """(JSON, max-age) 또는 (None, 0). 5초 상한, 리다이렉트 안 따름, 본문 256KB 상한."""
+    try:
+        r = urllib.request.build_opener(_NoRedirect).open(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=5)
+        raw = r.read(262145)
+        m = re.search(r"max-age=(\d+)", r.headers.get("Cache-Control") or "")
+        return (json.loads(raw) if len(raw) <= 262144 else None), int(m.group(1)) if m else 3600
+    except (OSError, ValueError, http.client.HTTPException):
+        return None, 0
+
+
+def ema_jwks(iss, force=False):
+    c = EMA_KEYS.get(iss)
+    if c and not force and c["exp"] > now():
+        return c["jwks"]
+    if force and c and now() - c["tried"] < 60:
+        return None
+    EMA_KEYS[iss] = c = dict(c or {"jwks": None, "exp": 0}, tried=now())
+    conf, _ = _get_json(iss.rstrip("/") + "/.well-known/openid-configuration")
+    if not isinstance(conf, dict) or conf.get("issuer") != iss or not isinstance(conf.get("jwks_uri"), str):
+        return None
+    jwks, age = _get_json(conf["jwks_uri"])
+    if not isinstance(jwks, dict):
+        return None
+    c.update(jwks=jwks, exp=now() + min(age, 86400))
+    return jwks
+
+
+def _same_url(a, b):
+    x, y = urlsplit(a), urlsplit(b)
+    return (x.scheme, (x.hostname or "").lower(), x.port, x.path.rstrip("/"), x.query) == (y.scheme, (y.hostname or "").lower(), y.port, y.path.rstrip("/"), y.query)
+
+
+def jwt_bearer(c, form, t):
+    def bad(code, why):
+        return out(400, {"error": code, "error_description": why})
+    ema = read_json(ema_file())
+    ema = ema if isinstance(ema, dict) else {}
+    iss0 = ema.get("issuer")
+    if not isinstance(iss0, str) or not iss0:  # (1)
+        return bad("invalid_grant", "auto-connect is not set up")
+    tok = form.get("assertion") or ""
+    try:
+        h64, c64, _ = tok.split(".")
+        hdr, claims = json.loads(_b64u(h64)), json.loads(_b64u(c64))
+    except (ValueError, AttributeError):
+        return bad("invalid_grant", "malformed assertion")
+    if not isinstance(hdr, dict) or not isinstance(claims, dict):
+        return bad("invalid_grant", "malformed assertion")
+    if hdr.get("alg") not in ("ES256", "RS256"):  # (2)
+        return bad("invalid_grant", "unsupported alg")
+    if claims.get("iss") != iss0:  # (3) 키를 받기 전에
+        return bad("invalid_grant", "unknown issuer")
+    jwks, ok = ema_jwks(iss0), None  # (4)
+    for retry in (False, True):
+        if retry:
+            jwks = ema_jwks(iss0, force=True)
+        try:
+            if jwks is not None:
+                ok = verify_jwt(tok, jwks)
+                break
+        except ValueError:
+            pass
+    if not ok:
+        return bad("invalid_grant", "signature check failed")
+    hdr, claims = ok
+    if hdr.get("typ") != "oauth-id-jag+jwt":  # (5)
+        return bad("invalid_grant", "bad typ")
+    aud, iss = claims.get("aud"), t["public_url"]
+    if isinstance(aud, list) and len(aud) == 1:
+        aud = aud[0]
+    if aud != iss:  # (6)
+        return bad("invalid_grant", "bad aud")
+    if claims.get("client_id") != c["client_id"]:  # (7)
+        return bad("invalid_grant", "client_id mismatch")
+    if not isinstance(claims.get("sub"), str) or not claims["sub"]:  # (8)
+        return bad("invalid_grant", "missing sub")
+    exp, iat = claims.get("exp"), claims.get("iat")
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not num(exp) or not num(iat) or exp < now() - 60 or iat > now() + 60:  # (9)
+        return bad("invalid_grant", "expired or not yet valid")
+    jti = claims.get("jti")
+    if not isinstance(jti, str) or not jti:  # (10)
+        return bad("invalid_grant", "missing jti")
+    with LOCK:
+        for k in [k for k, v in EMA_JTI.items() if v + 60 < now()]:
+            del EMA_JTI[k]
+        if (iss0, jti) in EMA_JTI:
+            return bad("invalid_grant", "jti replayed")
+        EMA_JTI[(iss0, jti)] = exp
+    res = form.get("resource")
+    if res and not _same_url(res, iss + "/mcp"):  # (11)
+        return bad("invalid_target", "resource mismatch")
+    email = claims.get("email")  # (12)
+    if not isinstance(email, str) or not ema_allowed(ema, email):
+        return bad("access_denied", "email not allowed in dira settings")
+    a, res = rand("dto_"), {}
+
+    def up(d):
+        g = next((g for g in d["grants"] if g.get("kind") == "ema" and g.get("issuer") == iss0
+                  and g.get("email") == email.lower() and g.get("tunnel") == t["name"]), None)
+        if g is None:
+            g = {"grant_id": str(uuid.uuid4()), "kind": "ema", "issuer": iss0, "email": email.lower(),
+                 "tunnel": t["name"], "created_at": now()}
+            d["grants"].append(g)
+        g.update(client_id=c["client_id"], last_used_at=now(), access_hash=sha(a), access_expires_at=now() + ACCESS_TTL)
+    update(up)
+    return out(200, {"access_token": a, "token_type": "Bearer", "expires_in": ACCESS_TTL})
+
+
+def ema_allowed(ema, email):
+    em = ema.get("emails")
+    return isinstance(em, list) and email.lower() in [x.lower() for x in em if isinstance(x, str)]
+
+
 
 def _loop_key(u):
     # RFC 8252 7.3: http 루프백이면 포트를 뺀 (스킴, 호스트, 경로, 쿼리), 아니면 None
@@ -564,7 +695,7 @@ def authorize(req, t, q):
     return start_request(req, t, c["client_id"], c.get("client_name") or c["client_id"], ru, extra)
 
 
-def token_endpoint(req, form):
+def token_endpoint(req, form, t):
     c = auth_client(form, req)
     if not c:
         return out(401, {"error": "invalid_client"})
@@ -600,6 +731,8 @@ def token_endpoint(req, form):
         if not res:
             return out(400, {"error": "invalid_grant"})
         a, r = res["a"], res["r"]
+    elif gt == JWT_BEARER:
+        return jwt_bearer(c, form, t)
     else:
         return out(400, {"error": "unsupported_grant_type"})
     return out(200, {"access_token": a, "token_type": "Bearer", "expires_in": ACCESS_TTL, "refresh_token": r})
@@ -667,7 +800,8 @@ def metadata(kind, t):
         return {"resource": res, "authorization_servers": [iss]}
     return {"issuer": iss, "authorization_endpoint": iss + "/oauth/authorize", "token_endpoint": iss + "/oauth/token",
             "registration_endpoint": iss + "/oauth/register", "revocation_endpoint": iss + "/oauth/revoke",
-            "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
+            "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token", JWT_BEARER],
+            "scopes_supported": ["mcp", "ema_issuer:manage"], "authorization_response_iss_parameter_supported": True,
             "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
             "client_id_metadata_document_supported": True}
@@ -688,6 +822,10 @@ def valid_token(name, tok):
     def chk(d):
         for g in d["grants"]:
             if g.get("access_hash") and hmac.compare_digest(g["access_hash"], h):
+                if g.get("kind") == "ema":  # 취소는 즉시: 쓸 때마다 ema.json을 다시 읽는다
+                    ema = read_json(ema_file())
+                    if not (isinstance(ema, dict) and ema.get("issuer") == g.get("issuer") and ema_allowed(ema, g.get("email", ""))):
+                        return False
                 if g["access_expires_at"] > now() and g.get("tunnel", name) == name:
                     found.append(1)
                     if now() - g.get("last_used_at", 0) > 60:
@@ -730,7 +868,7 @@ def gate(name, req):
         return status_of(req, t, (q.get("rid") or [""])[0])
     if path in ("/oauth/token", "/oauth/revoke") and method == "POST":
         form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
-        return dict_cors(token_endpoint(req, form) if path == "/oauth/token" else revoke(form))
+        return dict_cors(token_endpoint(req, form, t) if path == "/oauth/token" else revoke(form))
     if path == "/login" and method == "GET":
         nxt = (q.get("next") or ["/"])[0]
         nxt = nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
@@ -818,7 +956,7 @@ def cookie_grant(name, req):
         return None, None
     h = sha(ck.group(1))
     g = next((g for g in load()["grants"] if g.get("access_hash") and hmac.compare_digest(g["access_hash"], h)
-              and g.get("tunnel", name) == name and g["access_expires_at"] > now()), None)
+              and g.get("tunnel", name) == name and g["access_expires_at"] > now() and g.get("kind") != "ema"), None)
     return g, ck.group(1)
 
 
