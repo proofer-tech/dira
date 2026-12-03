@@ -2060,6 +2060,7 @@ export function HomeUI({
           />
           <CreateFab
             surface={surface}
+            cornerComposer={lastPaneId(layout.root) === layout.focus && surface === "session"}
             locked={newConversationLocked}
             composer={input}
             chord={chordOn}
@@ -2543,6 +2544,11 @@ type Dnd = {
 
 function firstPaneId(n: PaneNode): string {
   return n.kind === "pane" ? n.id : firstPaneId(n.children[0]);
+}
+
+/** 우측 아래 모서리 칸 - 행이면 맨 오른쪽, 열이면 맨 아래가 마지막 자식이라 어느 쪽이든 끝으로 내려간다. */
+function lastPaneId(n: PaneNode): string {
+  return n.kind === "pane" ? n.id : lastPaneId(n.children[n.children.length - 1]);
 }
 
 function PaneTree({
@@ -3301,6 +3307,7 @@ const CREATE_META: Record<CreateAction, { labelKey: string; icon: typeof Message
  *  위로 펼친다. 표면 -> 항목 규칙은 `fabPlan`(순수 함수)이 정한다. */
 function CreateFab({
   surface,
+  cornerComposer,
   locked,
   composer,
   chord,
@@ -3308,6 +3315,8 @@ function CreateFab({
   onCreate,
 }: {
   surface: Surface;
+  /** §P600-9 우하단 모서리 칸이 초점 칸이고 대화일 때만 참이다 - 그 칸 입력창만 피한다 */
+  cornerComposer: boolean;
   locked: boolean;
   composer: RefObject<HTMLTextAreaElement | null>;
   /** §P551 `⌘N` 코드 중 - 다이얼을 펼치고 순번 `kbd`를 붙인다 */
@@ -3342,7 +3351,7 @@ function CreateFab({
   // 창이 바뀔 때마다 다시 잰다. 그 밖의 표면은 `bottom-6` 그대로다.
   const [lift, setLift] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const box = surface === "session" ? composer.current?.parentElement : null;
+    const box = cornerComposer ? composer.current?.parentElement : null;
     const host = wrap.current?.offsetParent as HTMLElement | null;
     if (!box || !host) {
       setLift(null);
@@ -3355,7 +3364,7 @@ function CreateFab({
     ro.observe(box);
     ro.observe(host);
     return () => ro.disconnect();
-  }, [surface, composer]);
+  }, [cornerComposer, composer]);
   const disabled = primary === "session" && locked;
   const label = primary ? t(CREATE_META[primary].labelKey) : t("home.fab.label");
   const items = () => Array.from(wrap.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
