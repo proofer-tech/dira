@@ -1,3 +1,7 @@
+---
+title: "디라 앱 설치: macOS에서 시작하기"
+description: "디라(dira) 앱을 macOS에 설치하는 법입니다. .dmg를 받아 응용 프로그램으로 옮기고 Claude Code를 준비합니다."
+---
 # 설치
 
 [최신 릴리스](https://github.com/proofer-tech/dira/releases/latest)에서 디라(dira)의 `.dmg`를 받아 열고

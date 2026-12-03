@@ -2975,7 +2975,7 @@ export const ko: Record<string, string> = {
   "landing.projects.registerHint": "이미 만들어 둔 .dira가 있다면 등록합니다.",
   "landing.projects.newProjectTitle": "새 프로젝트",
 
-  "landing.hero.eyebrow": "디라(dira) - Claude Code 멀티 에이전트로 꾸리는 로컬 AI 팀",
+  "landing.hero.eyebrow": "디라(dira) - Claude Code 에이전트로 AI 팀을 꾸리는 macOS 앱",
   "landing.hero.title": "나만의 AI 팀을 만들어보세요",
   "landing.hero.body":
     "디라에는 요구사항을 정말 아무렇게나 던져도 됩니다. 찰떡같이 알아듣고 티켓으로 나눈 뒤, 에이전트끼리 협업해 끝내는 과정을 jira처럼 실시간으로 보여 줍니다. 내 PC에서 Claude Code로 움직이는 멀티 에이전트 팀을 쉽게 만들어 보세요.",
@@ -3183,8 +3183,8 @@ export const ko: Record<string, string> = {
   "siteError.retry": "다시 시도",
   "siteNotFound.body": "이 주소에는 페이지가 없습니다.",
   "siteNotFound.homeLink": "홈으로",
-  "siteMeta.homeTitle": "디라(dira) - Claude Code로 꾸리는 나만의 AI 팀, 멀티 에이전트 앱",
-  "siteMeta.description": "디라는 Claude Code 에이전트 여럿을 PM, 개발자, QA 같은 역할로 묶어 AI 팀을 꾸리는 macOS 앱입니다. 요구를 던지면 티켓으로 나눠 역할마다 맡기고, 에이전트 오케스트레이션이 진행되는 모습을 보드에서 실시간으로 보여 줍니다.",
+  "siteMeta.homeTitle": "디라(dira) 앱 - Claude Code 멀티 에이전트로 꾸리는 나만의 AI 팀",
+  "siteMeta.description": "디라(dira)는 Claude Code 에이전트로 AI 팀을 꾸리는 macOS 앱입니다. 요구를 티켓으로 나눠 역할별로 맡기고 진행을 보드에 보여 줍니다.",
 };
 
 /** 제품 낱말의 영어 대응 — **여기가 한자리다**(621c7a97). 다음 묶음이 같은 것을 다르게 부르지
@@ -6189,7 +6189,7 @@ export const en: Record<string, string> = {
   "landing.projects.registerHint": "Already have a .dira? Register it.",
   "landing.projects.newProjectTitle": "New project",
 
-  "landing.hero.eyebrow": "Local multi-agent management system",
+  "landing.hero.eyebrow": "dira - a Mac app that turns Claude Code agents into an AI team",
   "landing.hero.title": "Build your own AI team",
   "landing.hero.body":
     "Throw a request at dira however you like and it still lands. Watch it split the work into tickets and the agents team up to finish them, live, the way you would in jira. Your own multi-agent team of Claude Code agents runs on your own machine, and it's easy to set up.",
@@ -6401,8 +6401,8 @@ export const en: Record<string, string> = {
   "siteError.retry": "Try again",
   "siteNotFound.body": "There's no page at this address.",
   "siteNotFound.homeLink": "Go home",
-  "siteMeta.homeTitle": "dira - Build a multi-agent AI team from Claude Code",
-  "siteMeta.description": "dira, a macOS app, turns Claude Code agents into an AI team. Give it a request and it splits the work into tickets by role and shows the orchestration live.",
+  "siteMeta.homeTitle": "dira - Claude Code multi-agent orchestration app for Mac",
+  "siteMeta.description": "dira is a Mac app that turns Claude Code agents into an AI team. Give it a request; it splits the work into tickets by role and shows it all live.",
 };
 
 const DICTS: Record<Locale, Record<string, string>> = { ko, en };

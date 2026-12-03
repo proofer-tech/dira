@@ -1,5 +1,6 @@
 ---
-description: "Pick a folder and dira creates a .dira queue and one worker in crontab that takes tickets 30 seconds later. Explains each field of the new-project form."
+title: "Create your first project: start an AI team"
+description: "Pick one folder and dira creates a queue and a worker that starts taking tickets 30 seconds later. Every field in the new project form is explained here."
 ---
 # Create your first project
 

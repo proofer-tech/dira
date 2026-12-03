@@ -1,3 +1,7 @@
+---
+title: "Commands: schedule shell steps and agent prompts"
+description: "Save shell commands and agent prompts as steps in one command. Press Run to start it in a terminal tab, or set a schedule and the app runs it at that time."
+---
 # Commands
 
 A command is a named script. You chain shell commands such as `pnpm run dev` and prompts for the

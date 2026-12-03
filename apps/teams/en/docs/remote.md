@@ -1,3 +1,7 @@
+---
+title: "Remote queue: run web jobs on your own machine"
+description: "Jobs started in a web service are picked up and run by dira on your own computer. Learn to connect, disconnect, and what is and is not sent to the server."
+---
 # Remote queue
 
 > As of 2026-10-14 the remote queue (`remote.py` and the `dira remote` command) is still being built.

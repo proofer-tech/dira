@@ -1,3 +1,7 @@
+---
+title: "Protocols: rules every agent session receives"
+description: "Every agent session prompt carries rules in two layers, core and project. Edit the project protocol, AGENTS.md, in the app and see when edits take effect."
+---
 # Protocols
 
 The rules that go into a session prompt come in two layers. One is the core. The engine puts it

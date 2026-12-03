@@ -1,3 +1,7 @@
+---
+title: "Run the engine alone with crontab, no app"
+description: "For when you cloned only the dira engine with git and skipped the app. Write the worker file yourself, add it to crontab and check results in your shell."
+---
 # Running the engine alone
 
 **If you use the app, you can skip this chapter.** It is an appendix. Add one worker on the

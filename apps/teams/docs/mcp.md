@@ -1,3 +1,7 @@
+---
+title: "엔진 MCP: Claude Code에서 티켓 큐 다루기"
+description: "Claude Code, Cursor 같은 MCP 클라이언트에서 디라(dira) 티켓 큐를 다룹니다. dira mcp 명령이나 설정의 MCP 절로 연결합니다."
+---
 # 엔진 MCP
 
 > `dira mcp` 명령, HTTP 서버, 설정 화면의 `MCP` 절은 v1.2.19부터 들어 있습니다.

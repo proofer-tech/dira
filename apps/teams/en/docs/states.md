@@ -1,3 +1,7 @@
+---
+title: "Ticket states and kanban lanes"
+description: "The three lanes on the dira kanban board map to three ticket files. Learn how Open, In progress and Done are decided and what happens when you drag a card."
+---
 # The states a ticket passes through
 
 The board has three lanes. Open · In progress · Done. Those three pair up exactly with three
