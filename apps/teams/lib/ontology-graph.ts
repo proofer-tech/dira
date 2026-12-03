@@ -283,35 +283,98 @@ export const DRAG_ALPHA = 0.1;
 export const ALPHA_RATE = 0.03;
 export const ALPHA_STOP = 0.004;
 const DAMPING = 0.4;
+/** 이 개수를 넘으면 반발을 격자로 계산한다. 이하에서는 전 쌍 식 그대로라 좌표가 같다. */
+export const GRID_MIN = 1000;
 const GAIN = 0.15; // 힘 -> 속도 배율. 반발 기울기가 커도 걸음이 발산하지 않게 한다.
 
 export const nextAlpha = (alpha: number, target: number) => alpha + (target - alpha) * ALPHA_RATE;
 
 /** 힘 한 걸음: 반발(전 쌍) + 간선 스프링 + 중심 당김을 속도에 더하고 감쇠한 뒤 좌표에 더한다.
  *  `alpha`는 힘의 세기(1 -> 0)이고 `pinned` 노드는 안 움직이며 속도 0이다(끌기). `vel`은 노드별 속도로
- *  호출 사이에 이어진다. ponytail: 반발이 O(n^2)다 - 300 노드는 실측 통과, 수천이면 격자 근사. */
+ *  호출 사이에 이어진다. 노드가 GRID_MIN을 넘으면 반발을 격자로 계산한다. */
 export function stepLayout(pos: Point[], edges: [number, number][], alpha: number, pinned: Set<number> | undefined, vel: Point[]): void {
   const n = pos.length;
   const K = 60; // 이상 간선 길이
   const CUTOFF2 = (5 * K) * (5 * K);
   const dx = new Float64Array(n);
   const dy = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      let ex = pos[i].x - pos[j].x;
-      let ey = pos[i].y - pos[j].y;
-      let d2 = ex * ex + ey * ey;
-      if (d2 < 0.01) {
-        ex = (i - j) * 0.1;
-        ey = 0.1;
-        d2 = ex * ex + ey * ey;
+  const repel = (i: number, j: number) => {
+    let ex = pos[i].x - pos[j].x;
+    let ey = pos[i].y - pos[j].y;
+    let d2 = ex * ex + ey * ey;
+    if (d2 < 0.01) {
+      ex = (i - j) * 0.1;
+      ey = 0.1;
+      d2 = ex * ex + ey * ey;
+    }
+    if (d2 > CUTOFF2) return; // 멀리 있는 노드끼리는 안 민다 - 안 그러면 전 노드 합이 고립 노드를 바깥으로 밀어낸다
+    const f = (K * K) / d2; // 반발 = K^2 / d, 단위벡터 곱하면 / d^2
+    dx[i] += ex * f;
+    dy[i] += ey * f;
+    dx[j] -= ex * f;
+    dy[j] -= ey * f;
+  };
+  if (n <= GRID_MIN) {
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) repel(i, j);
+  } else {
+    // 격자 근사 - 이웃 3x3 칸은 전 쌍으로, 컷오프(5K) 안의 먼 칸은 칸 무게중심 하나로 민다. 먼 칸의 힘은 칸마다 한 번
+    // 구해 그 칸 노드 전부에 같이 더한다. 칸 지름은 1.5K(실측으로 고른 값)이고, 좌표가 넓게 퍼지면 칸 수가 2^16을 안 넘게 키운다.
+    // ponytail: 한 칸에 노드가 몰리면 그 칸 안은 O(m^2)다. 심하면 칸을 쿼드트리로 쪼갠다.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      x0 = Math.min(x0, pos[i].x); x1 = Math.max(x1, pos[i].x);
+      y0 = Math.min(y0, pos[i].y); y1 = Math.max(y1, pos[i].y);
+    }
+    const C = Math.max(K * 1.5, Math.max(x1 - x0, y1 - y0) / 250);
+    const W = Math.floor((x1 - x0) / C) + 1;
+    const H = Math.floor((y1 - y0) / C) + 1;
+    const cnt = new Int32Array(W * H);
+    const sx = new Float64Array(W * H);
+    const sy = new Float64Array(W * H);
+    const next = new Int32Array(n);
+    const head = new Int32Array(W * H).fill(-1);
+    for (let i = 0; i < n; i++) {
+      const c = Math.floor((pos[i].y - y0) / C) * W + Math.floor((pos[i].x - x0) / C);
+      cnt[c]++;
+      sx[c] += pos[i].x;
+      sy[c] += pos[i].y;
+      next[i] = head[c];
+      head[c] = i;
+    }
+    const rc = Math.ceil(Math.sqrt(CUTOFF2) / C); // 컷오프가 몇 칸인가
+    for (let cy = 0; cy < H; cy++) {
+      for (let cx = 0; cx < W; cx++) {
+        const c = cy * W + cx;
+        if (!cnt[c]) continue;
+        let fx = 0;
+        let fy = 0;
+        const mx = sx[c] / cnt[c];
+        const my = sy[c] / cnt[c];
+        for (let oy = Math.max(0, cy - rc); oy <= Math.min(H - 1, cy + rc); oy++) {
+          for (let ox = Math.max(0, cx - rc); ox <= Math.min(W - 1, cx + rc); ox++) {
+            if (Math.abs(ox - cx) <= 1 && Math.abs(oy - cy) <= 1) continue;
+            const o = oy * W + ox;
+            if (!cnt[o]) continue;
+            const ex = mx - sx[o] / cnt[o];
+            const ey = my - sy[o] / cnt[o];
+            const d2 = ex * ex + ey * ey;
+            if (d2 > CUTOFF2 || d2 < 0.01) continue;
+            const f = (cnt[o] * K * K) / d2;
+            fx += ex * f;
+            fy += ey * f;
+          }
+        }
+        for (let i = head[c]; i >= 0; i = next[i]) {
+          dx[i] += fx;
+          dy[i] += fy;
+          // 이웃 3x3 칸 안은 전 쌍 - 쌍마다 한 번만 센다(i < j)
+          for (let oy = Math.max(0, cy - 1); oy <= Math.min(H - 1, cy + 1); oy++) {
+            for (let ox = Math.max(0, cx - 1); ox <= Math.min(W - 1, cx + 1); ox++) {
+              for (let j = head[oy * W + ox]; j >= 0; j = next[j]) if (j > i) repel(i, j);
+            }
+          }
+        }
       }
-      if (d2 > CUTOFF2) continue; // 멀리 있는 노드끼리는 안 민다 - 안 그러면 전 노드 합이 고립 노드를 바깥으로 밀어낸다
-      const f = (K * K) / d2; // 반발 = K^2 / d, 단위벡터 곱하면 / d^2
-      dx[i] += ex * f;
-      dy[i] += ey * f;
-      dx[j] -= ex * f;
-      dy[j] -= ey * f;
     }
   }
   for (const [a, b] of edges) {
@@ -357,4 +420,22 @@ export function layoutGraph(
   const vel = pos.map(() => ({ x: 0, y: 0 }));
   for (let it = 0; it < iterations; it++) stepLayout(pos, edges, 1 - it / iterations, undefined, vel);
   return pos;
+}
+
+/** 지도가 그리는 노드 상한 (DESIGN.md P603 결정 6). */
+export const MAX_DRAWN = 2000;
+
+/** 노드가 상한을 넘으면 차수 높은 순(같으면 id 순) 상한 개만 남기고 id를 다시 매긴다. 간선은 양 끝이 남은 것만 둔다. */
+export function capGraph(graph: OntologyGraph, max = MAX_DRAWN): { graph: OntologyGraph; total: number } {
+  const total = graph.nodes.length;
+  if (total <= max) return { graph, total };
+  const keep = [...graph.nodes].sort((a, b) => b.degree - a.degree || a.id - b.id).slice(0, max).sort((a, b) => a.id - b.id);
+  const remap = new Map(keep.map((n, i) => [n.id, i]));
+  const nodes = keep.map((n, i) => ({ ...n, id: i }));
+  const edges = graph.edges.flatMap((e) => {
+    const source = remap.get(e.source);
+    const target = remap.get(e.target);
+    return source === undefined || target === undefined ? [] : [{ ...e, source, target }];
+  });
+  return { graph: { ...graph, nodes, edges }, total };
 }

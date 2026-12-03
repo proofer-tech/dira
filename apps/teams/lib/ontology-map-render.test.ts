@@ -12,8 +12,9 @@ for (const k of ["window", "document", "HTMLElement", "Node", "navigator"]) {
   Object.defineProperty(g, k, { value: (dom.window as unknown as Record<string, unknown>)[k === "window" ? "window" : k], configurable: true });
 }
 g.IS_REACT_ACT_ENVIRONMENT = true;
-g.cancelAnimationFrame = () => {};
-g.requestAnimationFrame = () => 0;
+// 배치가 rAF로 프레임마다 나뉘어 돈다(P603) - 시험에서는 타이머로 갈음한다.
+g.cancelAnimationFrame = (id: number) => clearTimeout(id);
+g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(performance.now()), 0) as unknown as number;
 g.ResizeObserver = class { observe() {} disconnect() {} };
 Object.defineProperty(dom.window.HTMLElement.prototype, "clientWidth", { value: 800 });
 Object.defineProperty(dom.window.HTMLElement.prototype, "clientHeight", { value: 600 });

@@ -9,10 +9,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { useT } from "@/components/language-provider";
 import { useTrackedRouter } from "@/lib/route-pending";
-import { ALPHA_STOP, DRAG_ALPHA, initialLayout, layoutGraph, nextAlpha, stepLayout, type GraphNode, type OntologyGraph, type Point } from "@/lib/ontology-graph";
+import { ALPHA_STOP, DRAG_ALPHA, capGraph, initialLayout, nextAlpha, stepLayout, type GraphNode, type OntologyGraph, type Point } from "@/lib/ontology-graph";
 
 const PALETTE = ["blue", "orange", "teal", "pink", "yellow", "violet", "green", "sky"];
 const MIN_K = 0.25;
@@ -103,9 +104,11 @@ function LegendItem({
   );
 }
 
-export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyGraph; projectId: string; sidebarOff: boolean }) {
+export function OntologyMap({ graph: fullGraph, projectId, sidebarOff }: { graph: OntologyGraph; projectId: string; sidebarOff: boolean }) {
   const t = useT();
   const router = useTrackedRouter();
+  // 2,000개 초과는 차수 높은 순으로 자른다(P603 결정 6) - 이후 모든 곳이 자른 그래프만 본다.
+  const { graph, total } = useMemo(() => capGraph(fullGraph), [fullGraph]);
   const { nodes, edges, flat, legend } = graph;
 
   const typeColor = useMemo(() => {
@@ -175,18 +178,32 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
   const ready = pos !== null;
   const [, setTick] = useState(0);
   const [userView, setView] = useState<View | null>(null);
+  // 프레임마다 16 ms까지만 반복을 돌리고 다음 프레임으로 넘긴다(P603 결정 4). 끝나기 전에는 스켈레톤이다.
   useEffect(() => {
     const pairs = edges.map((e) => [e.source, e.target] as [number, number]);
-    const id = setTimeout(() => {
+    const iterations = 300;
+    const laid = initialLayout(nodes.length, 1);
+    const vel = laid.map(() => ({ x: 0, y: 0 }));
+    let it = 0;
+    let raf = 0;
+    const run = () => {
+      const t0 = performance.now();
+      do {
+        stepLayout(laid, pairs, 1 - it / iterations, undefined, vel);
+        it++;
+      } while (it < iterations && performance.now() - t0 < 16);
+      if (it < iterations) {
+        raf = requestAnimationFrame(run);
+        return;
+      }
       sim.current.pairs = pairs;
-      // 같은 배열을 시뮬레이션이 제자리에서 고친다 - tick이 다시 그리게 한다.
-      const laid = nodes.length ? layoutGraph(nodes.length, pairs, { seed: 1 }) : initialLayout(0);
       sim.current.pos = laid;
-      sim.current.vel = laid.map(() => ({ x: 0, y: 0 }));
+      sim.current.vel = vel;
       setLaidOut({ pos: laid, nodes, edges });
       setView(null);
-    }, 0);
-    return () => clearTimeout(id);
+    };
+    raf = requestAnimationFrame(run);
+    return () => cancelAnimationFrame(raf);
   }, [nodes, edges]);
   useEffect(() => () => cancelAnimationFrame(sim.current.raf), []);
 
@@ -477,8 +494,13 @@ export function OntologyMap({ graph, projectId, sidebarOff }: { graph: OntologyG
         onPointerCancel={onPointerUp}
         onPointerLeave={() => !drag.current && setHover(null)}
       >
+        {total > nodes.length && (
+          <p className="absolute top-2 left-2 z-10 rounded bg-background/90 px-2 py-1 text-xs text-muted-foreground">
+            {t("ontology.map.capped").replace("{n}", total.toLocaleString("en-US")).replace("{m}", nodes.length.toLocaleString("en-US"))}
+          </p>
+        )}
         {!ready || !view ? (
-          <p className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">{t("ontology.map.loading")}</p>
+          <Skeleton role="status" aria-label={t("ontology.map.loading")} className="absolute inset-0 rounded-none" />
         ) : shownNodes.length === 0 ? (
           <p className="absolute inset-0 grid place-items-center px-4 text-center text-sm text-muted-foreground">{t("ontology.map.allOff")}</p>
         ) : (

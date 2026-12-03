@@ -231,3 +231,56 @@ test("분류: quiry SCHEMA 표 -> 27장이 10개 분류, 미분류 0", () => {
   assert.equal(catOf(g, "설계/스펙-v1.md"), "옛 스펙");
   assert.equal(catOf(g, "브랜드/로고-가이드.md"), "브랜드");
 });
+
+// P603 결정 5: 1,000 이하는 전 쌍 식 그대로, 초과는 격자. 
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { capGraph, MAX_DRAWN, type OntologyGraph } from "./ontology-graph.ts";
+
+function ringEdges(n: number): [number, number][] {
+  return Array.from({ length: n }, (_, i) => [i, (i * 7 + 1) % n] as [number, number]).filter(([a, b]) => a !== b);
+}
+
+test("layoutGraph: 1,000 이하는 옛 식과 같은 좌표, 초과는 옛 식에 가까운 좌표, 3,000 노드는 3초 안", () => {
+  const old = execFileSync("git", ["show", "HEAD:apps/teams/lib/ontology-graph.ts"], { encoding: "utf8", cwd: join(import.meta.dirname, "../../..") });
+  const dir = mkdtempSync(join(tmpdir(), "og-"));
+  // 옛 파일의 반발만 전 쌍으로 강제한다(GRID_MIN 무한대 - 이 상수가 없는 옛 파일이면 그대로 전 쌍).
+  writeFileSync(join(dir, "old.ts"), old.replace(/from "\.\//g, `from "${join(import.meta.dirname)}/`).replace("export const GRID_MIN = 1000;", "export const GRID_MIN = Infinity;"));
+  return import(join(dir, "old.ts")).then((o) => {
+    const e9 = ringEdges(900);
+    const a9 = layoutGraph(900, e9, { seed: 3, iterations: 60 });
+    const b9 = o.layoutGraph(900, e9, { seed: 3, iterations: 60 });
+    assert.deepEqual(a9, b9); // 1,000 이하는 비트까지 같다
+    // 초과는 근사다 - 첫 걸음의 평균 오차가 간선 길이(60)에 비해 작아야 한다.
+    const e12 = ringEdges(1200);
+    const a12 = layoutGraph(1200, e12, { seed: 3, iterations: 1 });
+    const b12 = o.layoutGraph(1200, e12, { seed: 3, iterations: 1 });
+    const mean = a12.reduce((s, p, i) => s + Math.hypot(p.x - b12[i].x, p.y - b12[i].y), 0) / 1200;
+    console.log(`1200 mean diff ${mean}`);
+    assert.ok(mean < 1, `mean=${mean}`);
+    const t0 = Date.now();
+    layoutGraph(3000, ringEdges(3000), { seed: 1 });
+    const ms = Date.now() - t0;
+    console.log(`3000 nodes: ${ms} ms`);
+    assert.ok(ms < 3000, `${ms} ms`);
+  });
+});
+
+test("capGraph: 상한 이하는 그대로, 초과는 차수 높은 순 상한 개와 다시 매긴 id", () => {
+  const mk = (n: number): OntologyGraph => ({
+    flat: true,
+    nodes: Array.from({ length: n }, (_, i) => ({ id: i, file: `${i}.md`, label: `${i}`, kind: "plain" as const, degree: i === 5 ? 99 : 0, relationCount: 0 })),
+    edges: [{ source: 5, target: 6, kind: "mention", directed: false }, { source: 5, target: n - 1, kind: "mention", directed: false }],
+    legend: { types: [], relations: [], docs: 0, notes: 0, noteCategories: [], uncategorized: 0, mentions: 0 },
+  });
+  const small = mk(10);
+  assert.equal(capGraph(small).graph, small);
+  const big = capGraph(mk(MAX_DRAWN + 5));
+  assert.equal(big.total, MAX_DRAWN + 5);
+  assert.equal(big.graph.nodes.length, MAX_DRAWN);
+  assert.ok(big.graph.nodes.some((n) => n.file === "5.md"));
+  assert.ok(big.graph.nodes.every((n, i) => n.id === i));
+  assert.ok(big.graph.edges.every((e) => e.source < MAX_DRAWN && e.target < MAX_DRAWN));
+});
