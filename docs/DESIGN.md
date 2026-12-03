@@ -9001,6 +9001,69 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P610. 사이트와 중계의 정본 도메인을 `dira.im`으로 옮기고, 옛 `dira.proofer.tech` 주소는 계속 응답하며 사이트 페이지만 새 도메인으로 보낸다 (요구 `550ec012`, 왕복 0회)
+
+사람 요구(2026-12-04): *"도메인 dira.im 붙여놨으니 기존 dira.proofer.tech 로 되어있는거 다 dira.im 로 바꿔주세요"*.
+
+#### 현황 - 2026-12-04 실측
+
+- `vercel domains inspect dira.im --scope proofer`: 등록처 Vercel, 2026-12-04 01:35 생성, 프로젝트 `dira`에 `dira.im` - `www.dira.im` -
+  `*.dira.im` 셋이 붙어 있다. 네임서버(`ns1` - `ns2.vercel-dns.com`)는 아직 전파 전이라 `dig +short dira.im @8.8.8.8`이 빈 줄이다.
+- 옛 도메인이 정본으로 적힌 곳은 넷이다. (가) 사이트 - `app/(site)/meta.ts`의 `ORIGIN`, `public/robots.txt`. (나) 중계 -
+  `lib/tunnel-relay.ts`의 `PUBLIC_BASE` - `SUBDOMAIN_SUFFIX`, `proxy.ts`의 `TUNNEL_HOST`와 matcher의 host 정규식. (다) 엔진 `tunnel.py`의
+  `DEFAULT_RELAY`와 앱 터널 공개 주소(`https://%s.dira.proofer.tech`). (라) 사람이 읽는 글 - `lib/i18n.ts` 설정 힌트 넷, 매뉴얼
+  `collaborate.md` - `mcp.md` - `what-is-dira.md`와 `privacy.md`(한국어와 영어판).
+- 이미 설치된 앱의 엔진은 `DEFAULT_RELAY`로 옛 도메인의 `/api/tunnel/v1/**`를 부르고, 저장된 `~/.config/dira/tunnel/*.json`의
+  `public_url`도 옛 도메인이다. 외부 MCP 클라이언트는 옛 주소 `https://dira.proofer.tech/t/<id>/mcp`로 등록되어 있다.
+
+#### 결정
+
+1. **정본은 `https://dira.im`이다.** 위 (가) - (라)의 옛 도메인을 새 도메인으로 바꾼다. 테스트의 기대값도 바꾼다.
+2. **옛 도메인은 중계로 계속 응답한다.** Vercel 프로젝트에서 `dira.proofer.tech` - `*.dira.proofer.tech`를 떼지 않는다. `proxy.ts`의
+   서브도메인 rewrite와 matcher는 `<id>.dira.im`과 `<id>.dira.proofer.tech`를 둘 다 받는다. 업데이트하지 않은 설치본의 터널이 끊기면 안
+   되기 때문이다.
+3. **중계가 내는 공개 주소는 요청이 들어온 도메인을 따른다.** `tunnel-relay.ts`의 터널 등록 응답 `public_url`과 `x-dira-public-url`
+   헤더는 요청 host가 옛 도메인(또는 그 서브도메인)이면 옛 도메인으로, 그 밖에는 `dira.im`으로 만든다. 옛 엔진이 받는 값은 바뀌지 않는다.
+4. **옛 도메인의 사이트 페이지는 `dira.im`으로 308이다.** host가 `dira.proofer.tech` 또는 `www.dira.proofer.tech`이고 메서드가 GET -
+   HEAD인 요청 중 중계가 쓰는 경로(`/t/**`, `/api/**`, `/.well-known/**`, `/_next/**`)가 아닌 것은 `https://dira.im<경로>?<쿼리>`로
+   308이다(경로와 쿼리 보존). `sitemap.xml` - `robots.txt` - `llms.txt` - `og.png`도 포함한다. 도메인 단위 리다이렉트(Vercel 설정)는 결정
+   2를 깨므로 쓰지 않고 `proxy.ts`에서 한다.
+5. **`www.dira.im`은 `https://dira.im`으로 308이다.** 경로와 쿼리를 보존한다(P597의 `www.dira.proofer.tech`와 같은 규칙). Vercel 프로젝트
+   도메인 설정(`redirect: dira.im`, `redirectStatusCode: 308`)으로 하고, 되돌리는 명령을 `## 결과`에 적는다.
+6. **엔진은 새 도메인으로 붙고, 저장된 공개 주소를 한 번 옮겨 쓴다.** `tunnel.py`의 `DEFAULT_RELAY`는 `https://dira.im`이고, 앱 터널의
+   서브도메인 꼴은 `https://<id>.dira.im`이다. 터널이 뜰 때 저장된 `public_url`의 host가 `dira.proofer.tech`나 그 서브도메인이면
+   `dira.im`의 같은 꼴로 고쳐 쓴다(P591의 `/t/` -> 서브도메인 고쳐 쓰기와 같은 자리, `tunnel_id` - `agent_token`은 그대로).
+   `DIRA_RELAY_URL`이 있으면 그 값이 이긴다.
+7. **과거 기록은 고치지 않는다.** `docs/DESIGN.md`의 P610 이전 블록, `docs/design/*.md`, `docs/superpowers/**`는 그때의 실측과 결정을
+   적은 기록이라 옛 도메인을 그대로 둔다. GitHub 조직 이름 `proofer-tech`와 회사 홈페이지 `https://proofer.tech`는 이 요구의 대상이 아니다.
+
+주도성 5 판단: 되묻지 않았다. "다 바꿔주세요"를 정본 주소 전부로 읽고, 과거 기록 문서는 사실 기록이라 결정 7로 뺐다.
+주도성 5 판단: 옛 도메인을 끊지 않고 사이트 페이지만 308으로 보낸다(결정 2 - 4). 끊으면 업데이트 전 설치본의 터널과 MCP가 그 자리에서 멈춘다.
+주도성 5 판단: 저장된 MCP 터널 주소도 옮긴다(결정 6). 엔진의 OAuth `issuer` - `resource`가 저장된 `public_url` 하나에 묶여 있어서, 옮긴 뒤에는 옛 주소로 등록한 외부 MCP 커넥터를 새 주소로 다시 등록해야 한다. 매뉴얼 `mcp.md`에 이 한 줄을 적는다. 두 주소를 다 받게 하는 것은 OAuth 검증 전체를 바꾸는 일이라 이번 범위에서 뺐다.
+주도성 5 판단: 손님 브라우저의 쿠키는 host마다 따로라서, 옮긴 뒤 손님은 새 링크에서 한 번 다시 승인을 받는다. 매뉴얼 `collaborate.md`에 적는다.
+주도성 5 판단: Search Console의 새 속성 등록과 주소 변경 신청은 사람의 Google 로그인이 필요한 일이라 이 요구에서 티켓으로 내지 않고 `## 결과`에 남긴다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P610-1 | 앱 - `meta.ts` `ORIGIN`, `robots.txt`, `tunnel-relay.ts`(결정 3), `proxy.ts`(결정 2, 4), `i18n.ts` 힌트 넷 + 테스트 기대값 | developer | - | 발행 예정 |
+| P610-2 | 엔진 - `tunnel.py` `DEFAULT_RELAY` - 앱 서브도메인 꼴 - 저장된 공개 주소 고쳐 쓰기(결정 6) + `test_tunnel.py` | developer | - | 발행 예정 |
+| P610-3 | Vercel - `www.dira.im` 308(결정 5), `dira.im` - `*.dira.im` 인증서와 DNS 전파 확인 | developer | - | 발행 예정 |
+| P610-4 | 매뉴얼 - `collaborate.md` - `mcp.md` - `what-is-dira.md` - `privacy.md` 한국어와 영어판(결정 1, 6의 다시 등록과 다시 승인 안내) | writer | - | 발행 예정 |
+| P610-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P610-1 P610-2 P610-3 P610-4 | 발행 예정 |
+
+#### 수용조건
+
+- [ ] `git grep -n 'dira\.proofer\.tech' -- apps/teams tunnel.py test_tunnel.py`가 내는 줄이 `proxy.ts` - `tunnel-relay.ts`의 옛 도메인 호환(결정 2 - 4)과 그 테스트, `tunnel.py`의 옛 주소 고쳐 쓰기(결정 6)와 그 테스트, 매뉴얼의 옛 주소 안내 문장뿐이다.
+- [ ] `curl -s https://dira.im/ | grep -o '<link rel="canonical"[^>]*>'`가 `https://dira.im/`를 가리키고, `curl -s https://dira.im/robots.txt`에 `Sitemap: https://dira.im/sitemap.xml`이 있으며, `sitemap.xml`의 `<loc>`가 모두 `https://dira.im`으로 시작한다.
+- [ ] `curl -sI 'https://dira.proofer.tech/docs/install?x=1'`이 `308`이고 `location`이 `https://dira.im/docs/install?x=1`이다. `https://www.dira.im/docs/install?x=1`도 같은 `location`으로 `308`이다.
+- [ ] `curl -s -o /dev/null -w '%{http_code}' -X POST https://dira.proofer.tech/api/tunnel/v1/tunnels`가 308이 아니다(바꾸기 전과 같은 응답 코드).
+- [ ] `proxy.test.ts`에서 host `<16자 id>.dira.im`과 `<16자 id>.dira.proofer.tech`가 둘 다 `/t/<id>`로 rewrite되고, host `dira.proofer.tech`의 `GET /docs`는 `https://dira.im/docs`로 308, `GET /t/<id>/mcp`와 `POST /api/tunnel/v1/...`는 리다이렉트가 아니다.
+- [ ] `tunnel-relay.test.ts`에서 host `dira.im`으로 등록하면 `public_url`이 `https://dira.im/t/<id>`이고, host `dira.proofer.tech`로 등록하면 `https://dira.proofer.tech/t/<id>`다.
+- [ ] 임시 `HOME`에서 `public_url`이 `https://<id>.dira.proofer.tech`인 `tunnel/app.json`과 `https://dira.proofer.tech/t/<id>`인 `tunnel/mcp.json`을 두고 `tunnel.py`가 뜨면(`test_tunnel.py`) 두 값이 `https://<id>.dira.im`과 `https://dira.im/t/<id>`로 바뀌고 `tunnel_id` - `agent_token`은 그대로다.
+- [ ] 앱 설정의 `외부 접속` - `호스팅` 힌트가 한국어와 영어 모두 `dira.im`을 말한다.
+- [ ] 배포 뒤 앱에서 호스팅을 켜면 손님 링크가 `https://<id>.dira.im/p/<프로젝트>` 꼴이고, 쿠키 없는 브라우저로 열면 승인 요청 화면이 뜬다.
+- [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `python3 test_tunnel.py`가 통과하며, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
+
 ### P609. 다른 세션이 `pkill -f next-server`를 돌려도 앱의 자식 서버가 안 죽고, 그래도 죽어서 되살아나면 보던 화면으로 돌아간다 (요구 `66ce9958`, 왕복 0회)
 
 사람 요구(2026-12-04): *"뭔가 리소스 터지면 자꾸 죽었다 살아나서 프로젝트 관리(홈)으로 가는듯한 느낌인데 죽는걸 방지할 수는 없나요?"*
