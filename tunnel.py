@@ -95,7 +95,7 @@ ACCESS_TTL, REFRESH_TTL, CODE_TTL, COOKIE_TTL, PENDING_TTL, DOC_TTL = 3600, 30 *
 GUEST_TTL = 30 * 86400  # 손님 쿠키: 쓸 때마다 다시 30일
 OPEN_PREFIX = ("/api/runtime/v1/", "/api/share/v1/")  # 대상 app에서 게이트 앞(토큰 판정은 앱)
 DEFAULT_APP_PORT = "7331"
-REDIRECT_RE = re.compile(r"^http://(localhost|127\.0\.0\.1):\d{1,5}(/|$)")
+REDIRECT_RE = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d{1,5})?(/|$)")
 CLAUDE_CB = "https://claude.ai/api/mcp/auth_callback"  # 허용 redirect 목록은 상수 하나. 늘리는 것은 한 줄
 CONFIRM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 헷갈리는 0 O 1 I 제외
 CODES = {}    # sha256(code) -> {client_id, redirect_uri, challenge, expires, resource}
@@ -182,7 +182,22 @@ def allowed_redirect(u):
     if not REDIRECT_RE.match(u):
         return False
     x = urlsplit(u)
-    return not x.username and not x.password and not x.fragment and "@" not in x.netloc and x.port is not None
+    return not x.username and not x.password and not x.fragment and "@" not in x.netloc
+
+
+def _loop_key(u):
+    # RFC 8252 7.3: http 루프백이면 포트를 뺀 (스킴, 호스트, 경로, 쿼리), 아니면 None
+    if not isinstance(u, str) or not REDIRECT_RE.match(u):
+        return None
+    x = urlsplit(u)
+    return (x.scheme, x.hostname, x.path, x.query)
+
+
+def redirect_matches(ru, registered):
+    if ru in registered:
+        return True
+    k = _loop_key(ru)
+    return k is not None and any(_loop_key(r) == k for r in registered)
 
 
 def public_ip_ok(ip):
@@ -408,7 +423,7 @@ def authorize(req, t, q):
     g = lambda k: (q.get(k) or [""])[0]
     c = client_of(g("client_id"))
     ru = g("redirect_uri")
-    if not c or ru not in c["redirect_uris"] or not allowed_redirect(ru):
+    if not c or not redirect_matches(ru, c["redirect_uris"]) or not allowed_redirect(ru):
         return page(req, 400, "<p>invalid client or redirect_uri</p>")
     state = g("state")
 

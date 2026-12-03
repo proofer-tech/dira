@@ -248,9 +248,31 @@ class OAuth(unittest.TestCase):
             self.assertIn("error=invalid_request", res[1]["Location"])
 
     def test_redirect_rejected(self):
-        for bad in ("https://evil.example/cb", "http://localhost/cb", "http://user@localhost:1/cb"):
+        for bad in ("https://evil.example/cb", "http://example.com/cb", "http://localhost.evil.com/cb", "http://localhost/cb#f", "http://user@localhost:1/cb"):
             self.assertEqual(self.register([bad])[0], 400)
         self.assertEqual(self.register(["https://claude.ai/api/mcp/auth_callback"])[0], 201)
+
+    def test_loopback_portless(self):
+        cid = self.j(self.register(["http://localhost/callback", "http://127.0.0.1/callback"]))["client_id"]
+        v, ch = self.pkce()
+        cb = "http://localhost:53682/callback"
+        self.assertEqual(self.authorize(cid, ch, redirect_uri=cb)[0], 200)
+        rec = self.decide("approve")
+        st = self.j(self.g("/oauth/status", query="rid=" + rec["request_id"]))
+        self.assertTrue(st["redirect"].startswith(cb + "?"))
+        code = parse_qs(urlsplit(st["redirect"]).query)["code"][0]
+        res = self.token(cid, v, code, redirect_uri=cb)
+        self.assertEqual(res[0], 200)
+        for bad in ("http://localhost:1/other", "http://localhost:1/callback?x=1", "https://localhost:1/callback",
+                    "http://evil.com:1/callback"):
+            self.assertEqual(self.authorize(cid, ch, redirect_uri=bad)[0], 400)
+        cid2 = self.j(self.register(["http://localhost/callback"]))["client_id"]
+        self.assertEqual(self.authorize(cid2, ch, redirect_uri="http://127.0.0.1:5/callback")[0], 400)
+        self.assertTrue(tunnel.redirect_matches("http://127.0.0.1:9/callback", ["http://127.0.0.1/callback"]))
+        self.assertFalse(tunnel.redirect_matches("http://127.0.0.1:9/callback", ["http://localhost/callback"]))
+        # 포트 붙은 등록의 기존 동작: 같은 문자열만, 다른 포트는 포트 무시 규칙으로 통과
+        self.assertTrue(tunnel.redirect_matches("http://localhost:2/cb", ["http://localhost:2/cb"]))
+        self.assertEqual(self.register(["http://localhost:2/cb"])[0], 201)
 
     def test_gate_modes(self):
         meta = self.g("/.well-known/oauth-protected-resource/t/tX/mcp")
