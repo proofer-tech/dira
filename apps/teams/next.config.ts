@@ -1,6 +1,27 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { execFileSync } from "node:child_process";
 import { BODY_SIZE_LIMIT } from "./lib/attachment-limit.ts";
+import { measureDates } from "./app/(site)/meta.ts";
+
+/** PRF-2072 감사 4번 - sitemap `lastmod`와 docs `dateModified`/`datePublished`는 원고의 git 커밋 시각이다.
+ *  Vercel은 얕게 클론해서 오래된 원고가 전부 클론 경계 커밋 시각(=배포 시각 근처)으로 같아진다. 그래서 빌드 때
+ *  한 번 히스토리를 채운다(공개 레포라 인증 없이 받는다). 실패하면 종전처럼 얕은 히스토리로 잰다. */
+function unshallow() {
+  const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    if (git("rev-parse", "--is-shallow-repository") !== "true") return;
+    const { VERCEL_GIT_REPO_OWNER: owner, VERCEL_GIT_REPO_SLUG: slug } = process.env;
+    try {
+      git("fetch", "--unshallow", "--quiet", "origin");
+    } catch {
+      if (owner && slug) git("fetch", "--unshallow", "--quiet", `https://github.com/${owner}/${slug}.git`);
+    }
+  } catch {
+    // git이 없거나(CLI 업로드) 네트워크가 막혔다 - 얕은 히스토리 그대로 잰다
+  }
+}
+if (process.env.VERCEL) unshallow();
 
 /** `pnpm build`가 `TypeError: generate is not a function`으로 죽으면 이 파일이 원인이
  *  아니다 - `next/dist/server/config.js`의 `loadConfig`는 `__NEXT_PRIVATE_STANDALONE_CONFIG`
@@ -69,7 +90,7 @@ const nextConfig: NextConfig = {
   // `value != null`일 때만 치환 규칙을 만들어서, 빌드 시각 값이 `undefined`(잠금 빌드)면 치환
   // 자체가 안 생기고 서버 청크에 `process.env.DIRA_MULTI_TOKEN` 표현식이 그대로 남아 런타임
   // 프로세스 env로 매 요청 재평가된다(28f72b69) — 잠금 방향이 정확히 안 굳는다.
-  env: { DIRA_MULTI_TOKEN: process.env.DIRA_MULTI_TOKEN === "1" ? "1" : "0" },
+  env: { DIRA_MULTI_TOKEN: process.env.DIRA_MULTI_TOKEN === "1" ? "1" : "0", SITE_DATES: JSON.stringify(measureDates()) },
   // P549 결정 2: Next는 `public/` 자산에 `max-age=0`을 달아 폰트 92개를 매번 재검증한다.
   // 폰트는 내용이 바뀌면 **파일 이름을 바꾼다**(같은 이름으로 덮어쓰면 immutable 때문에 옛 파일이
   // 1년간 남는다). 이미지는 이름이 고정이라 하루 캐시 + 일주일 stale-while-revalidate로 둔다.

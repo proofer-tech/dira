@@ -168,6 +168,36 @@ export function lastmodOf(files: string[], run: GitLog = gitLog, now: Date = new
   return best?.raw ?? now.toISOString();
 }
 
+/** PRF-2072 감사 5번 - `datePublished`. 원고 파일들 중 가장 이른 첫 커밋 시각이다. 못 읽으면 `lastmodOf`와 같은 값으로 떨어진다. */
+const gitFirst: GitLog = (file) =>
+  execFileSync("git", ["log", "--diff-filter=A", "--format=%cI", "--", file], { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+    .trim().split("\n").pop() ?? "";
+
+export type PageDates = { modified: string; published: string };
+
+/** 한국어 경로(`/`, `/privacy`, `/docs/install`) -> 날짜 둘. `next.config.ts`가 **빌드 때** 한 번 재서
+ *  `SITE_DATES`로 인라인한다(감사 4번). 런타임(Vercel 함수)에는 `.git`이 없어 `lastmodOf`가 요청 시각으로
+ *  떨어지고, 그 값이 docs의 `dateModified`로 나가 매 요청 "방금 수정"이 됐다. */
+export function measureDates(run: GitLog = gitLog, first: GitLog = gitFirst): Record<string, PageDates> {
+  const now = new Date();
+  return Object.fromEntries(
+    pageUrls.map((u) => {
+      const path = u.slice(ORIGIN.length);
+      const files = sourceFilesOf(path);
+      const modified = lastmodOf(files, run, now);
+      const firsts = files.map((f) => lastmodOf([f], first, new Date(modified))).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+      return [path, { modified, published: firsts[0] ?? modified }];
+    }),
+  );
+}
+
+let baked: Record<string, PageDates> | undefined;
+/** 빌드 때 구운 값이 있으면 그것, 없으면(`next dev`, `node --test`) 그 자리에서 잰다. `path`는 한국어 경로다. */
+export function datesOf(path: string): PageDates {
+  baked ??= process.env.SITE_DATES ? (JSON.parse(process.env.SITE_DATES) as Record<string, PageDates>) : measureDates();
+  return baked[path] ?? { modified: lastmodOf(sourceFilesOf(path)), published: lastmodOf(sourceFilesOf(path)) };
+}
+
 /** `pageUrls`의 각 URL이 읽는 원고 파일. 홈은 `landing.tsx`와 `lib/i18n.ts` 중 늦은 쪽이다. */
 export function sourceFilesOf(path: string): string[] {
   if (path === "/") return ["app/(site)/landing.tsx", "lib/i18n.ts"];

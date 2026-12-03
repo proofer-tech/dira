@@ -30,6 +30,20 @@ export const config = {
 /** 공개 사이트 주소(한국어 기준)다 - 언어 판정이 걸리는 자리 전부. */
 const PUBLIC_PATH = /^\/(docs(\/.*)?|privacy|terms)?$/;
 
+/** PRF-2072 감사 10번 - 변형 URL(`/docs`, `/docs/install/`, `/privacy/`, `/en/`)의 정규 URL. 정규면 `null`.
+ *  `skipTrailingSlashRedirect`(next.config.ts)라 Next가 안 해 주고, `redirects()`는 끝 슬래시를 느슨하게 맞춰
+ *  `/docs` 규칙이 `/docs/`에도 걸려 루프가 난다. 그래서 정확히 비교하는 여기서 308한다. */
+export function canonicalPath(pathname: string): string | null {
+  const en = pathname === "/en" || pathname.startsWith("/en/");
+  const base = stripEn(pathname);
+  let want = base;
+  if (base === "/docs") want = "/docs/";
+  else if (base !== "/" && base !== "/docs/" && base.endsWith("/")) want = base.replace(/\/+$/, "") || "/";
+  if (!PUBLIC_PATH.test(want)) return null;
+  const out = en ? (want === "/" ? "/en" : `/en${want}`) : want;
+  return out === pathname ? null : out;
+}
+
 /** P548 결정 1-2 - `/en/**`는 한국어 라우트를 `x-site-locale: en`과 함께 rewrite해 그린다
  *  (`app/(site)/request-locale.ts`가 읽는다). 클라이언트가 보낸 같은 이름 헤더는 늘 지운다. */
 function publicLocale(request: NextRequest): NextResponse {
@@ -113,6 +127,11 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // 공개 주소의 서버 액션 POST는 아래 랜딩-only 경로(403)가 맡는다.
   const action = request.method === "POST" && request.headers.has("next-action");
+  const canonical = request.method === "GET" || request.method === "HEAD" ? canonicalPath(pathname) : null;
+  if (canonical) {
+    // `nextUrl.clone()`은 원래 주소의 끝 슬래시 여부를 기억했다가 다시 붙인다 - 새 URL로 만든다.
+    return NextResponse.redirect(new URL(canonical + request.nextUrl.search, request.url), 308);
+  }
   if (PUBLIC_PATH.test(stripEn(pathname)) && !(isLandingOnly() && action)) return publicLocale(request);
   if (!isLandingOnly()) return NextResponse.next();
 

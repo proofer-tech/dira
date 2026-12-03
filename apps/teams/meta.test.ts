@@ -178,3 +178,27 @@ test("P597 - 환경변수가 있으면 google-site-verification이 나가고 없
   assert.equal(pageMetadata("/", "t", opts, {}).verification, undefined);
   assert.equal(pageMetadata("/", "t", opts, { GOOGLE_SITE_VERIFICATION: "  " }).verification, undefined);
 });
+
+/** PRF-2072 감사 4번 - 날짜는 빌드 때 구운 `SITE_DATES`가 정본이고, 요청 시각으로 떨어지지 않는다. */
+test("measureDates - 경로마다 수정/최초 커밋 시각, published <= modified", async () => {
+  const { measureDates, pageUrls } = await import("./app/(site)/meta.ts");
+  const log = (f: string) => (f.endsWith("i18n.ts") ? "2026-11-02T00:00:00+09:00" : "2026-11-01T00:00:00+09:00");
+  const first = (f: string) => (f.endsWith("i18n.ts") ? "2026-01-01T00:00:00+09:00" : "2026-03-01T00:00:00+09:00");
+  const d = measureDates(log, first);
+  assert.strictEqual(Object.keys(d).length, pageUrls.length);
+  assert.deepStrictEqual(d["/"], { modified: "2026-11-02T00:00:00+09:00", published: "2026-01-01T00:00:00+09:00" });
+  assert.deepStrictEqual(d["/docs/install"], { modified: "2026-11-01T00:00:00+09:00", published: "2026-03-01T00:00:00+09:00" });
+  const real = measureDates();
+  for (const v of Object.values(real)) assert.ok(new Date(v.published).getTime() <= new Date(v.modified).getTime());
+});
+
+test("datesOf - SITE_DATES가 있으면 그 값을 쓴다", async () => {
+  process.env.SITE_DATES = JSON.stringify({ "/docs/install": { modified: "2026-10-10T00:00:00+09:00", published: "2026-05-05T00:00:00+09:00" } });
+  try {
+    const { datesOf } = await import("./app/(site)/meta.ts"); // `datesOf`를 이 파일에서 처음 부르는 자리라 캐시가 비어 있다
+    assert.strictEqual(datesOf("/docs/install").modified, "2026-10-10T00:00:00+09:00");
+    assert.strictEqual(datesOf("/docs/install").published, "2026-05-05T00:00:00+09:00");
+  } finally {
+    delete process.env.SITE_DATES;
+  }
+});

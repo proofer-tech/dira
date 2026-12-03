@@ -551,7 +551,11 @@ export default function Landing({
   )}
 
   <figure>
-    <img className="shot" src="/shots/board.gif" alt={t("landing.hero.shotAlt")} width="1600" height="952"/>
+    {/* PRF-2072 감사 7번 - LCP 요소. 같은 프레임의 무손실 애니메이션 WebP(105KB -> 78KB)를 먼저 주고 GIF는 대체로 남긴다. */}
+    <picture>
+      <source srcSet="/shots/board.webp" type="image/webp"/>
+      <img className="shot" src="/shots/board.gif" alt={t("landing.hero.shotAlt")} width="1600" height="952" fetchPriority="high"/>
+    </picture>
     <figcaption>{t("landing.hero.shotCaption")}</figcaption>
   </figure>
 </div>
