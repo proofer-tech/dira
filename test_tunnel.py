@@ -97,7 +97,7 @@ class T(unittest.TestCase):
     def static(self, tok):
         tunnel.write_json(os.path.join(self.home, ".config", "dira", "tunnel", "x.json"), {})
         with open(os.path.join(self.home, ".config", "dira", "tunnel", "static-token"), "w") as f:
-            f.write(tok)
+            f.write(tunnel.sha(tok))
 
     def lport(self):
         return str(self.local.server_port)
@@ -130,6 +130,13 @@ class T(unittest.TestCase):
         self.assertEqual(h.get("Authorization"), "Bearer local-tok")
         self.assertNotIn("Origin", h)
         self.assertEqual(Local.seen[0][1], "/mcp?a=1")
+        r = req("/mcp", query="b=2&key=%s&a=1" % "k", headers={"X-K": "v"})
+        self.assertEqual(tunnel.forward("mcp", "mcp", r)["status"], 401)  # key가 틀리면 로컬에 안 간다
+        self.static("k")
+        self.assertEqual(tunnel.forward("mcp", "mcp", r)["status"], 201)
+        self.assertEqual(Local.seen[-1][1], "/mcp?b=2&a=1")
+        self.assertEqual(tunnel.forward("mcp", "mcp", req("/mcp", query="key=k", headers={}))["status"], 201)
+        self.assertEqual(Local.seen[-1][1], "/mcp")
 
     def test_same_tunnel_id_on_restart(self):
         a = tunnel.ensure_tunnel("p2", "1")
@@ -366,8 +373,31 @@ class OAuth(unittest.TestCase):
         self.assertIn('resource_metadata="https://r/.well-known/oauth-protected-resource/t/tX/mcp"', res[1]["WWW-Authenticate"])
         self.assertEqual(self.g("/mcp", "POST", body=lst, headers={"Authorization": "Bearer wrong"})[0], 401)
         with open(os.path.join(self.home, ".config", "dira", "tunnel", "static-token"), "w") as f:
-            f.write("stat")
+            f.write(tunnel.sha("stat"))
         self.assertIsNone(self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer stat"}))
+        self.assertEqual(self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer " + tunnel.sha("stat")})[0], 401)  # 해시 자체는 토큰이 아니다
+
+    def test_url_key(self):
+        call = json.dumps({"method": "tools/call"}).encode()
+        lst = json.dumps({"method": "tools/list"}).encode()
+        with open(os.path.join(self.home, ".config", "dira", "tunnel", "static-token"), "w") as f:
+            f.write(tunnel.sha("stat"))
+        log = os.path.join(self.home, ".config", "dira", "run", "tunnel.log")
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        open(log, "w").close()
+        self.assertIsNone(self.g("/mcp", "POST", query="key=stat", body=call))
+        res = self.g("/mcp", "POST", query="key=wrong", body=lst)
+        self.assertEqual(res[0], 401)
+        self.assertEqual(self.j(res)["error_description"], "invalid key")
+        res = self.g("/mcp", "POST", body=call)
+        self.assertEqual(self.j(res)["error_description"], "sign in, or use the URL with ?key= from dira settings")
+        res = self.g("/mcp", "POST", query="key=stat", body=call, headers={"Authorization": "Bearer bad"})  # 헤더가 우선
+        self.assertEqual(res[0], 401)
+        self.assertEqual(self.j(res)["error_description"], "invalid bearer token")
+        self.assertEqual(self.g("/x", "POST", query="key=stat", body=call, name="p1")[0], 401)  # 범용 터널엔 key가 없다
+        lines = [l.split(" ", 1)[1] for l in open(log).read().splitlines()]
+        self.assertEqual(lines, ["tunnel mcp: 401 bad key", "tunnel mcp: 401 no auth tools/call", "tunnel mcp: 401 bad bearer"])
+        self.assertNotIn("stat", open(log).read().replace("tools/call", ""))
 
     def test_cimd_private_ip_rejected(self):
         fake = [(2, 1, 6, "", ("10.0.0.5", 443))]

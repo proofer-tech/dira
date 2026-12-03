@@ -32,7 +32,7 @@ import urllib.error
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 DEFAULT_RELAY = "https://dira.proofer.tech"
 HOP = {"host", "connection", "transfer-encoding", "content-length", "keep-alive"}
@@ -807,14 +807,19 @@ def metadata(kind, t):
             "client_id_metadata_document_supported": True}
 
 
-def valid_token(name, tok):
-    """(가) dto_ 액세스 토큰이거나 (나) 정적 토큰이면 True."""
+def valid_static(tok):
+    """static-token 파일에는 토큰의 SHA-256 hex가 있다 (앱 createStaticToken)."""
     try:
         with open(os.path.join(cfg(), "tunnel", "static-token")) as f:
             st = f.read().strip()
     except OSError:
-        st = ""
-    if st and hmac.compare_digest(st, tok):
+        return False
+    return bool(st) and hmac.compare_digest(st, sha(tok))
+
+
+def valid_token(name, tok):
+    """(가) dto_ 액세스 토큰이거나 (나) 정적 토큰이면 True."""
+    if valid_static(tok):
         return True
     h = sha(tok)
     found = []
@@ -876,26 +881,36 @@ def gate(name, req):
             return guest_login(req, t, nxt, q)
         return start_request(req, t, "browser", PAGE[lang_of(req)]["title"], t["public_url"] + "/", {"login": True, "next": nxt})
     meta = '%s/.well-known/oauth-protected-resource/t/%s/mcp' % (t["public_url"].split("/t/")[0], t["tunnel_id"])
-    deny = out(401, {"error": "unauthorized"}, {"WWW-Authenticate": 'Bearer resource_metadata="%s"' % meta})
+    wa = {"WWW-Authenticate": 'Bearer resource_metadata="%s"' % meta}
+
+    def deny_why(desc, log):
+        if name == "mcp":
+            log_line("tunnel mcp: 401 " + log)
+            return out(401, {"error": "unauthorized", "error_description": desc}, wa)
+        return out(401, {"error": "unauthorized"}, wa)
     if name == "app" and path.startswith(OPEN_PREFIX):
         return None
     auth = hget(req, "authorization")
     if auth:
         mm = re.match(r"^Bearer (\S+)$", auth, re.I)
-        return None if mm and valid_token(name, mm.group(1)) else deny
+        return None if mm and valid_token(name, mm.group(1)) else deny_why("invalid bearer token", "bad bearer")
     if name == "mcp":
+        if "key" in q:  # 로그인 없음: URL 키. 헤더가 없을 때만 본다
+            return None if valid_static(q["key"][0]) else deny_why("invalid key", "bad key")
         try:
             j = json.loads(body)
             calls = [x.get("method") for x in (j if isinstance(j, list) else [j]) if isinstance(x, dict)]
         except ValueError:
             calls = []
-        return deny if "tools/call" in calls else None  # 필요할 때 로그인
+        if "tools/call" in calls:  # 필요할 때 로그인
+            return deny_why("sign in, or use the URL with ?key= from dira settings", "no auth tools/call")
+        return None
     ck = re.search(r"(?:^|;\s*)dira_tunnel=([^;\s]+)", hget(req, "cookie"))
     if ck and valid_token(name, ck.group(1)):
         return None
     if method == "GET" and "text/html" in hget(req, "accept"):
         return out(302, b"", {"Location": "%s/login?next=%s" % (t["public_url"], quote(path + ("?" + req["query"] if req.get("query") else "")))})
-    return deny
+    return deny_why("", "")
 
 
 def dict_cors(r):
@@ -1009,8 +1024,11 @@ def forward(name, target, req):
         full = "http://127.0.0.1:%s%s" % (app_port(), req["path"])
     else:
         full = "http://127.0.0.1:%s%s" % (target, req["path"])
-    if req.get("query"):
-        full += "?" + req["query"]
+    qs = req.get("query") or ""
+    if name == "mcp":  # key는 로컬 MCP로 넘기지 않는다
+        qs = "&".join(x for x in qs.split("&") if x and unquote(x.split("=", 1)[0]) != "key")
+    if qs:
+        full += "?" + qs
     data = base64.b64decode(req.get("body_b64") or "") or None
     r = urllib.request.Request(full, data=data, method=req["method"], headers=headers)
     try:
