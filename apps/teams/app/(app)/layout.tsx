@@ -18,6 +18,7 @@ import { t } from "@/lib/i18n";
 import { SwRegister } from "@/components/sw-register";
 import { diraVersion } from "@/version";
 import "../globals.css";
+import "./fonts.css";
 
 // sans는 `globals.css`의 `@font-face`(원티드산스 · `public/fonts/`)가 든다 — 그래서 Geist
 // 임포트가 여기 없다. `Geist_Mono`만 남는다(`--font-mono` 무수정 · P149 규칙 ⑧).
