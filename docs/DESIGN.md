@@ -1598,6 +1598,7 @@ HOLD r0000004 attempts=3 - 자동 회수 상한 초과, 사람 개입 대기  # 
 
 - 엔진의 frontmatter 규칙은 `^[A-Za-z_][A-Za-z0-9_]*:` 스칼라이므로 **둘 다 이미 읽히는 문법**이고,
   `kind`는 값을 강제하지 않는다(§데이터 모델). 엔진 수정이 필요한 것은 없다.
+  이 문언은 엔진 문법에 대한 것이다. 입구인 MCP `ticket_create`가 빠진 `kind` - `persona`를 채우거나 거절하는 것은 별개다(§P608 결정 4).
 - `deps`가 **엔진 잠금**이고 `awaiting`은 **GUI 의미**다. 둘이 같은 값을 갖는 건 중복이 아니라
   역할 분리다 - `deps`만 보면 GUI가 "선행 티켓 대기"와 "사람 답변 대기"를 구분할 수 없다.
 - 판정: `답변 대기` = `state === 'open' && fm.awaiting && unmet.includes(fm.awaiting)`.
@@ -8999,6 +9000,75 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 누른 뒤 스레드에 그 글의 말풍선이 하나만 있고, `답을 기다리는 중`과 버튼이 사라진다.
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
+
+### P608. MCP `ticket_create`가 필요한 키를 안내하고, 빠진 `kind`-`persona`를 요구 접수로 채우며, 원격에만 있는 커밋을 기준으로 삼는 티켓은 만들기 전에 알린다 (요구 `4798e495`, 왕복 0회)
+
+사람 요구(2026-12-03): *"이게 왜 이렇게 되었는지 확인해서 보완작업을 진행해주세요"*. 외부 MCP 클라이언트가 처음 만든 티켓(콰이어리
+`70bc6f91`)이 pm 분해와 qa 판정 없이 끝난 일이다. 홈 대화에서 사람이 더 정했다: *"이건 저기다 얘기할게 아니라 MCP 가이드가 그렇게
+되어있어야 하는거 아닌가요?"* - 호출한 쪽에 따로 전하지 않고, 외부 에이전트가 MCP에서 읽는 안내에 필요한 키를 적는다.
+
+#### 원인 - 2026-12-03 실측
+
+- `70bc6f91`의 frontmatter에는 `title`과 `ticket`만 있었다. `mcp_tools.py` `t_ticket_create`는 fm 키를 검사하지 않고, `kind: request`일
+  때만 즉시 디스패치한다. 도구 설명은 "새 티켓 파일 만들기. 이미 있으면 실패"이고 스키마는 `fm: {type: object}`뿐이다. `mcp_server.py`의
+  `initialize` 응답에는 `instructions`가 없다. 매뉴얼 `mcp.md`의 `ticket_create` 줄도 키를 말하지 않는다. 호출자가 키를 알 길이 없었다.
+- cron 틱이 그 티켓을 `kind=- persona=none`으로 집었고(`owner: agent / w2-...`), 페르소나 없는 세션이 3분 30초 만에 구현하고 `.done`으로
+  닫았다. 화면 접수 폼은 요구를 만들 때 `persona: pm`을 적는다(`board/actions.ts`). MCP 입구만 이 기본값이 없었다.
+- 티켓이 기준 시안으로 지목한 PR #77은 15:57에 GitHub에서 병합되었다. 16:00 디스패치 때 콰이어리의 로컬 통합 브랜치(`main`)에는
+  없었고, 세션은 시안 보드 하나를 못 보고 구현했다. 로컬 통합 브랜치는 `push.sh`가 쌓는 브랜치이고 origin push와 origin 병합은 사람이
+  한다(§워크트리 다시 채우기 - "origin fetch는 하지 않는다"). 엔진에는 origin을 받는 경로가 없고, 이것은 의도된 것이다.
+
+#### 결정
+
+1. **`kind`가 없으면 `request`로 채운다. `kind`가 `request`이고 `persona`가 없으면 `pm`으로 채운다.** 화면 접수 폼과 같은 기본값이다.
+   채웠으면 응답에 `defaulted: {"kind": "request", "persona": "pm"}`처럼 채운 키만 싣는다. 채운 뒤의 fm으로 즉시 디스패치 판정을 한다
+   (곧 `kind`가 빠진 티켓도 `request` 사유로 즉시 디스패치된다).
+2. **`kind`가 `request`가 아닌데 `persona`가 없으면 거절한다.** 작업 티켓에는 맞는 기본 페르소나가 없다. 오류 문구에 "`persona`가
+   필요합니다. 요구를 맡기려면 `kind`를 빼거나 `request`로 두세요"를 적는다. 티켓 파일은 만들지 않는다.
+3. **`title`이 없거나 빈 문자열이면 거절한다.** 보드와 목록이 제목으로 티켓을 보여 주고, 본문에서 지어낼 수 없다.
+4. **`kind` 값 자체는 강제하지 않는다.** §결정 5(요구사항 레이어)의 "`kind`는 값을 강제하지 않는다"는 엔진(`tick.sh` - `tickets.py`)의
+   frontmatter 문법에 대한 말이고 그대로 둔다. 결정 1 - 3은 입구 하나(MCP 도구)가 넣는 기본값과 검사라서 그 문언과 충돌하지 않는다.
+   그 절에 이 관계를 한 줄 덧붙인다.
+5. **안내 세 곳에 같은 내용을 적는다.** (가) `ticket_create` 도구 설명과 스키마 - `fm`에 `title`(필수) - `kind`(`request` | `work` |
+   `feedback`, 기본 `request`) - `persona`(기본 `pm`, `request`가 아니면 필수)를 `properties`로 적고 `fm`의 `required`에 `title`을 넣는다.
+   설명 첫 줄은 "사람이 맡기는 일은 `kind: request`로 만든다 - pm이 쪼개고 qa가 판정한다"이다. (나) `mcp_server.py` `initialize` 응답의
+   `instructions` - 몇 줄로 이 큐가 무엇이고, 일을 맡기는 길이 `ticket_create`(`title`, `kind: request`)이며, 결정 6의 `requires`를 언제
+   쓰는지 적는다. `server/discover` 응답에도 같은 문자열을 싣는다. (다) 매뉴얼 `apps/teams/docs/mcp.md`와 `apps/teams/en/docs/mcp.md`의
+   `ticket_create` 줄과 짧은 절 하나.
+6. **origin은 엔진이 받지 않는다. 대신 원격 커밋을 기준으로 삼는 티켓은 만들기 전에 알린다.** 로컬 통합 브랜치는 origin보다 앞서
+   있는 것이 보통이라 fast-forward로 맞출 수 없고, 자동 병합은 사람이 쓰는 체크아웃에서 충돌을 낼 수 있다. 그래서 `ticket_create`에 선택
+   입력 `requires`(커밋 SHA 문자열 배열)를 더한다. 각 SHA가 로컬 통합 브랜치(`<root>/integration-branch` 첫 줄, 없으면 `master`)의
+   조상인지 프로젝트 체크아웃에서 `git merge-base --is-ancestor`로 본다(fetch 없이, 시간 상한 10초). 하나라도 없으면 티켓을 만들지 않고
+   "로컬 통합 브랜치 `<branch>`에 `<sha>`가 아직 없습니다. 프로젝트 주인이 origin을 로컬 `<branch>`에 병합한 뒤 다시 부르세요"로 거절한다.
+   모두 있으면 fm에 `requires: <sha> <sha>`를 적는다. 도구 설명과 `instructions`에 "원격에서 막 병합된 PR - 커밋을 기준으로 삼으면 그 병합
+   커밋 SHA를 `requires`에 넣는다"를 적는다.
+
+주도성 5 판단: 되묻지 않았다. 사람이 둘째 질문에 "MCP 가이드에 적는다"고 답했고, 거절과 기본값 사이는 화면 접수 폼이 이미 `request`-`pm`을 기본값으로 쓰므로 같은 쪽을 골랐다. 작업 티켓의 페르소나만은 추측할 근거가 없어 거절한다.
+주도성 5 판단: `mcp_tools.py` - `mcp_server.py`는 엔진 디렉터리의 파일이지만 `tick.sh` - `tickets.py`의 디스패치 문법과 상태 규칙은 건드리지 않는다. P489 - P571이 같은 모듈을 같은 방식으로 고쳤으므로 사람 승인 없이 진행한다.
+주도성 5 판단: origin 자동 fetch - 병합은 하지 않는다. §워크트리 다시 채우기가 이미 "origin은 사람 몫"이라고 정했고, 이번 사고의 문제는 동기화가 없는 것보다 조용히 지나간 것이다. `requires`는 그것을 만들 때 드러낸다.
+주도성 5 판단: 알 수 없는 페르소나 이름(오타)의 거절은 이번 범위에서 뺀다. 페르소나가 `personas/` - 스쿼드 - 템플릿 중 어디서 풀리는지가 큐마다 달라 검사가 커진다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P608-1 | `mcp_tools.py` `ticket_create` - 기본값 채움, `defaulted`, 거절 둘, 도구 설명과 스키마(결정 1 - 3, 5가) + 테스트 | developer | - | 발행 |
+| P608-2 | `mcp_tools.py` `ticket_create` - `requires` 입력과 통합 브랜치 조상 검사(결정 6) + 테스트 | developer | - | 발행 |
+| P608-3 | `mcp_server.py` - `initialize` - `server/discover`의 `instructions`(결정 5나) + 테스트, §결정 5 문언 한 줄(결정 4) | developer | - | 발행 |
+| P608-4 | 매뉴얼 - `mcp.md` 한국어와 영어판의 `ticket_create` 줄과 절(결정 5다) | writer | - | 발행 |
+| P608-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P608-1 P608-2 P608-3 P608-4 | 발행 |
+
+P608-1과 P608-2는 같은 함수를 고치지만 서로 없이도 착수할 수 있어 `deps`로 엮지 않는다. 늦게 끝나는 쪽이 rebase에서 합친다.
+
+#### 수용조건
+
+- [ ] 임시 큐에서 `tools/call ticket_create`에 `fm: {"title": "x"}`만 주면 티켓 파일의 fm에 `kind: request`와 `persona: pm`이 있고, 응답에 `defaulted: {"kind": "request", "persona": "pm"}`와 `dispatch` 키가 있다.
+- [ ] `fm: {"title": "x", "kind": "request", "persona": "qa"}`를 주면 fm은 준 그대로이고 응답에 `defaulted`가 없다.
+- [ ] `fm: {"title": "x", "kind": "work"}`를 주면 오류 응답이고 문구에 `persona`가 들어 있으며, `tickets/`에 새 파일이 없다.
+- [ ] `fm: {"kind": "request"}`(제목 없음)를 주면 오류 응답이고 `tickets/`에 새 파일이 없다.
+- [ ] `tools/list`의 `ticket_create` 스키마에서 `fm.properties`에 `title` - `kind` - `persona`가 있고 `fm.required`가 `["title"]`이다. 설명에 `kind: request`가 들어 있다.
+- [ ] 임시 git 저장소 큐에서 통합 브랜치에 있는 커밋 SHA를 `requires`에 주면 티켓이 만들어지고 fm에 `requires:` 줄이 있다. 통합 브랜치에 없는 SHA(다른 브랜치에만 있는 커밋, 또는 없는 SHA)를 주면 오류 응답이고 문구에 브랜치 이름과 그 SHA가 있으며 새 파일이 없다.
+- [ ] `initialize`와 `server/discover` 응답의 `result.instructions`가 문자열이고 `ticket_create` - `kind: request` - `requires`를 포함한다.
+- [ ] `apps/teams/docs/mcp.md`와 `apps/teams/en/docs/mcp.md`의 `ticket_create` 설명에 `title` - `kind` - `persona`의 기본값과 `requires`가 있다.
+- [ ] 고친 엔진 파일이 들어간 `test_*.py`(`grep -l mcp_tools test_*.py` 등)가 `python3 <파일>`로 통과하고, `git diff --stat master~5`에 `tick.sh` - `tickets.py`가 없다.
 
 ### P607. CI 시간을 줄인다 - 느린 테스트를 먼저 배정하고, `test_remote.py`를 나눠 병렬도를 올리고, release가 테스트를 다시 돌지 않는다 (요구 `bc467a51`, 왕복 0회)
 
