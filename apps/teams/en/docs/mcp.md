@@ -730,6 +730,116 @@ it connected, and the time it was last used. If you no longer use a client or se
 recognize, press `Disconnect` on its row. That client's next request is rejected with `401`, and to use
 it again you have to get approval from the start.
 
+### Choosing authentication in a Claude connector
+
+Claude's `Add custom connector` screen has two groups of options below the URL field: `Authentication`
+and `OAuth client`. Most of the time you can leave what Claude picked for you: `Sign in now`
+(`Detected`) and `Use Claude's published identity` (the recommended one). To let organization
+members use it without approval, choose `No sign-in` and enter the `URL with key`.
+
+#### Authentication - when to sign in
+
+| `Authentication` | What goes in the connector's URL field | What you do in the dira app |
+|---|---|---|
+| `Sign in now` | The public MCP URL | Match the confirmation code and press `Approve` for each connection |
+| `Sign in when needed` | The public MCP URL | The same `Approve`, the first time a tool is called |
+| `No sign-in` | The `URL with key` | Create a static token once. There is no approval |
+
+With `Sign in now`, the authorization page opens the moment the connector connects. Approving works
+as in [Checking the code before you approve](#checking-the-code-before-you-approve). With `Sign in
+when needed`, Claude first connects without signing in and fetches the tool list, and the
+authorization page opens the first time a tool is called, because dira asks for sign-in then. Every
+dira tool needs sign-in to run, so the two options differ only in when you approve.
+
+With `No sign-in`, Claude doesn't sign in at all. It gets in with a key in the URL instead. When you
+expand `Connect with a header token` and create a static token, as in [Connecting with a header
+token](#connecting-with-a-header-token), a `URL with key` appears below the token value. Put that URL in the connector's URL field.
+
+```
+https://dira.proofer.tech/t/<tunnel ID>/mcp?key=<static token>
+```
+
+Once you choose `No sign-in`, the `OAuth client` group disappears from the screen. If creating a
+token shows no `URL with key`, you are on a version that doesn't have this feature yet.
+
+On a personal account, instead of putting the key in the URL you can use `Request headers` and add a
+header named `authorization` with the value `Bearer <static token>`. Claude sends the value exactly as
+written, so include `Bearer `. `Request headers` is open only to some organizations, so your screen
+may not have it. For a connector you add to an organization, use the `URL with key` rather than a
+header, because nothing guarantees the header reaches members' requests.
+
+Know three things before you use the `URL with key`.
+
+- **Anyone with this URL can use this Mac's MCP with the owner's rights.** There is no confirmation
+  code and no approval. The URL, key included, is stored in the Claude organization settings and
+  can also stay in the relay server's request records.
+- **The URL is shown only at the moment you create the token.** dira stores only the token's hash, so
+  it can't show it again later.
+- **Once you recreate the token, the old URL gets `401` from that moment.** An old token in a header is
+  rejected too. Claude doesn't let you change the URL or authentication settings of a connector
+  you've added, so remove the connector and add it again with the new URL. For an organization
+  connector, members connect again as well. If you suspect the URL leaked, replace it this way right
+  away.
+
+#### OAuth client - how Claude identifies itself
+
+This group appears only with `Sign in now` and `Sign in when needed`.
+
+| `OAuth client` | What goes in the connector | What you do in the dira app |
+|---|---|---|
+| `Use Claude's published identity` | Nothing | Nothing |
+| `Register automatically` | Nothing | Nothing |
+| `Use your own OAuth client` | A `client_id` and a secret | `Create pre-registered client` |
+
+dira accepts both of the first two. Unless you have a reason to change it, leave `Use Claude's
+published identity`. With `Register automatically`, each connection adds one more client
+registration to dira. Either way, you still approve connections as in the table above.
+
+`Use your own OAuth client` doesn't connect right now. A client made with `Create pre-registered
+client` in the dira app has no registered address for Claude to return to, so you get `invalid
+client or redirect_uri` instead of the authorization page. Until that is fixed, choose one of the
+first two.
+
+#### Personal accounts and organizations
+
+On a personal plan (Free, Pro, Max, Ultra), you add the connector to your own account and connect it
+right away. You start the connection and you approve it.
+
+In a Team or Enterprise organization, an Owner of the organization adds the connector on the
+connectors screen of the Claude organization settings (`claude.ai/admin-settings/connectors`). The
+connector then appears in each member's list of connectors, marked as custom, and each member
+connects it. Who does what depends on `Authentication`.
+
+| | `Sign in now` - `Sign in when needed` | `No sign-in` |
+|---|---|---|
+| Connector URL field | The public MCP URL | The `URL with key` |
+| What a member does | Presses `Connect` and tells the owner the confirmation code on the authorization page | Turns the connector on and uses it |
+| What the owner does | Matches the code in the dira app and presses `Approve`, each time a member connects | Nothing |
+
+If you add an organization connector with `No sign-in` but enter the public MCP URL without a key,
+the connector is added and even the tool list shows, but the moment a member calls a tool it is
+rejected with `401`. The reason reads `sign in, or use the URL with ?key= from dira settings`. Remove
+the connector and add it again with the `URL with key`.
+
+There are two ways to let members in without approval. `No sign-in` with the `URL with key` is open to
+anyone who has the URL. To decide by email address who gets in, keep `Sign in now` and turn on
+[auto-connect](#letting-claude-organization-members-connect-without-approval). Auto-connect signs
+members in for them, so it isn't used with a `No sign-in` connector.
+
+#### Where organization members connect
+
+A member finds the connector the organization added in their Claude connectors list
+(`claude.ai/customize/connectors/yours`). It is marked as custom. If it shows `Connect`, they press
+it. When the authorization page opens, they tell the owner the confirmation code shown there, and
+the connection is done once the owner presses `Approve` in the dira app. After that, they turn the
+connector on from the `+` menu in the chat input and use it.
+
+If a member asks Claude in a chat to connect dira, Claude searches the connector directory and shows
+a card of connectors that might help. That card is a search of the public directory, so a custom
+connector added by the organization never appears there. A message that no matching connector was
+found is normal. Even if Claude answers that you should press the connect button on that card, the
+card has no such button. Go to the connectors list and connect there.
+
 ### Letting Claude organization members connect without approval
 
 If you use a Claude Team or Enterprise organization, you can add the public MCP URL as the
