@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Shell } from "../../doc";
-import { ORIGIN, descriptionOf, docNames, docPath, lastmodOf, pageMetadata, sourceFilesOf, titleOf } from "../../meta";
+import { ORIGIN, datesOf, descriptionOf, docNames, docPath, pageMetadata, titleOf } from "../../meta";
 import { JsonLd } from "../../json-ld";
 import { breadcrumbJsonLd, techArticleJsonLd } from "../../jsonld.ts";
 import { siteLocale } from "../../request-locale";
@@ -140,8 +140,9 @@ export default async function Page({ params }: Params) {
           headline: labels.page,
           description: descriptionOf(source(name, locale)) || t(locale, "siteMeta.description"),
           inLanguage: locale,
-          // sitemap과 같은 값: 한국어 원고의 마지막 커밋 시각(`sitemap.ts`).
-          dateModified: lastmodOf(sourceFilesOf(here)),
+          // sitemap과 같은 값: 한국어 원고의 커밋 시각, 빌드 때 구운 것(`datesOf`).
+          dateModified: datesOf(here).modified,
+          datePublished: datesOf(here).published,
           url: `${ORIGIN}${localePath(locale, here)}`,
         }),
       ]}

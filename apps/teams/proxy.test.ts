@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert";
 import { NextRequest } from "next/server.js";
 import type { RequestInit } from "next/dist/server/web/spec-extension/request.js";
-import { proxy } from "./proxy.ts";
+import { canonicalPath, proxy } from "./proxy.ts";
 
 function req(url: string, init?: RequestInit) {
   return new NextRequest(new URL(url, "http://localhost:7331"), init);
@@ -185,4 +185,18 @@ test("P591 - 터널 서브도메인 Host는 모든 경로를 /t/<id>/...로 rewr
   assert.ok(!other.headers.get("x-middleware-rewrite")?.includes("/t/"));
   const bad = proxy(req("/", { headers: { host: "short.dira.proofer.tech" } }));
   assert.ok(!bad.headers.get("x-middleware-rewrite")?.includes("/t/"));
+});
+
+test("PRF-2072 - 사이트 변형 URL만 정규 URL로 308, 정규 URL과 앱 경로는 그대로", () => {
+  const cases: [string, string | null][] = [
+    ["/docs", "/docs/"], ["/en/docs", "/en/docs/"], ["/docs/install/", "/docs/install"], ["/en/docs/install/", "/en/docs/install"],
+    ["/privacy/", "/privacy"], ["/en/terms/", "/en/terms"], ["/en/", "/en"], ["/docs/install//", "/docs/install"],
+    ["/docs/", null], ["/en/docs/", null], ["/docs/install", null], ["/", null], ["/en", null], ["/privacy", null],
+    ["/p/dira/", null], ["/api/x/", null], ["/market/", null],
+  ];
+  for (const [from, to] of cases) assert.strictEqual(canonicalPath(from), to, from);
+  const res = proxy(req("/docs/install/"));
+  assert.strictEqual(res.status, 308);
+  assert.strictEqual(new URL(res.headers.get("location")!).pathname, "/docs/install");
+  assert.ok(!proxy(req("/docs/install/", { method: "POST" })).headers.get("location"));
 });

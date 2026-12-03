@@ -39,3 +39,4 @@ test("next.config headers - 폰트는 immutable, 이미지는 하루 캐시", as
     assert.strictEqual(cc(s), "public, max-age=86400, stale-while-revalidate=604800", s);
   }
 });
+
