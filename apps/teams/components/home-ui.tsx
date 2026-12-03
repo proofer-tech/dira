@@ -43,7 +43,7 @@
  *  한 마디가 더 뜬다. 상태마다 띠를 따로 세우지 않는 이유는 **답이 끝나는 순간 높이가 안
  *  튀어야** 해서다 — 자동 스크롤이 바닥을 물고 있는 화면에서 24px 점프가 가장 나쁘다(§13). */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import Link from "@/components/link";
 // `Check`은 **패널에서 빠졌다**(§비주얼 §34 ③). import는 남는다 — 같은 파일의 `복사` 버튼이
 // 눌린 뒤 1.2초 동안 그 글리프를 든다(§24 §띠). §34가 *lucide `Check`이 빠진다*고 적은 것은
@@ -1913,18 +1913,44 @@ export function HomeUI({
           </div>
             </>
           ) : (
-            <PaneChat
-              project={project}
-              sessionId={pane.active && paneTabs.some((tb) => tb.id === pane.active && tb.kind === "chat") ? pane.active : null}
-            />
+            (() => {
+              const sid = pane.active && paneTabs.some((tb) => tb.id === pane.active && tb.kind === "chat") ? pane.active : null;
+              return (
+                <PaneChat
+                  project={project}
+                  sessionId={sid}
+                  draft={sid ? (paneDrafts[sid] ?? "") : ""}
+                  onDraft={(v) => sid && setPaneDrafts((d) => ({ ...d, [sid]: v }))}
+                  onPick={() => clickPane(pane, true)}
+                />
+              );
+            })()
           )}
       </>
     );
   };
 
-  const clickPane = (pane: Pane) => {
+  // P601 결정 3 - 칸마다 쓰던 글. 초점 칸은 `text`(하나)를 쓰므로 초점이 옮겨 가는 순간 서로 맞바꾼다.
+  const [paneDrafts, setPaneDrafts] = useState<Record<string, string>>({});
+  const clickPane = (pane: Pane, fromInput = false) => {
     if (layout.focus === pane.id) return;
     const tab = home.tabs.find((tb) => tb.id === pane.active);
+    if (tab?.kind === "chat" && tab.id !== home.current) {
+      const back = home.current;
+      setPaneDrafts((d) => {
+        const { [tab.id]: _taken, ...rest } = d;
+        return back && text ? { ...rest, [back]: text } : rest;
+      });
+      setText(paneDrafts[tab.id] ?? "");
+    }
+    if (fromInput) {
+      setTimeout(() => {
+        const el = input.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }, 0);
+    }
     if (tab) void selectTab(tab);
     else commitLayout(focusPane(layout, pane.id));
   };
@@ -2643,49 +2669,153 @@ function PaneTree({
   );
 }
 
-/** 초점이 아닌 칸의 대화 몸통(§P600 결정 7) - 자기 대화 id로 읽어 그린다. 읽기 전용이다: 입력은 칸을 눌러 초점이 된 뒤
- *  초점 칸의 대화 화면이 받으므로 질문이 다른 칸에 섞이지 않는다. 도는 동안만 2초마다 다시 읽는다. */
-function PaneChat({ project, sessionId }: { project: string; sessionId: string | null }) {
+/** 초점이 아닌 칸의 대화 몸통과 입력칸(§P600 결정 7, §P601). 자기 대화 id로 읽고, 보낸 글은 그 id로만 간다
+ *  (`home.current`와 무관). 초안은 부모가 대화 id별로 들고(`draft`) 초점이 옮겨 가도 남는다. 도는 동안 2초마다 다시 읽는다.
+ *  ponytail: 첨부 칩과 실패 표시는 칸이 초점이 되면(다시 마운트) 사라진다. 글만 지킨다. */
+function PaneChat({
+  project,
+  sessionId,
+  draft,
+  onDraft,
+  onPick,
+}: {
+  project: string;
+  sessionId: string | null;
+  draft: string;
+  onDraft: (v: string) => void;
+  onPick: () => void;
+}) {
   const t = useT();
+  const locale = useLocale();
+  const att = useAttachments(project);
+  const sendCombo = useKeymap().bindings["interject.send"];
   const [view, setView] = useState<{ id: string; turns: Turn[]; partial: string; running: boolean } | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [fail, setFail] = useState<Answer | null>(null);
   const running = view?.id === sessionId && view.running;
+  const load = useCallback(async () => {
+    if (!sessionId) return;
+    const r = await readPaneConversation(project, sessionId);
+    setView({ id: sessionId, turns: r.turns, partial: r.partial, running: r.running });
+    if (r.failed) setFail(r.failed);
+  }, [project, sessionId]);
   useEffect(() => {
     if (!sessionId) return;
     let live = true;
-    const load = async () => {
-      const r = await readPaneConversation(project, sessionId);
-      if (live) setView({ id: sessionId, turns: r.turns, partial: r.partial, running: r.running });
+    const tick = async () => {
+      if (live) await load();
     };
-    void load();
+    void tick();
     if (!running) return () => void (live = false);
-    const timer = setInterval(() => void load(), 2000);
+    const timer = setInterval(() => void tick(), 2000);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [project, sessionId, running]);
+  }, [sessionId, running, load]);
   const mine = view?.id === sessionId ? view : null;
   const shown = mine?.turns.filter((x) => x.role === "question" || x.role === "answer") ?? [];
-  if (!sessionId || !mine || (shown.length === 0 && !mine.partial)) {
-    return (
-      <div className="flex min-h-0 flex-1 items-center justify-center">
-        <EmptyState text={t("home.pane.chatFocus")} />
-      </div>
-    );
-  }
+  const send = async () => {
+    const q = draft.trim();
+    if (!sessionId || !q || starting) return;
+    const paths = att.paths;
+    onDraft("");
+    setStarting(true);
+    setFail(null);
+    // 도는 중이면 참견, 아니면 새 질문이다. 둘 다 이 칸의 대화 id로만 간다.
+    const failed = running
+      ? !(await interjectHome(project, q, paths, locale, sessionId))
+      : await askHome(project, q, paths, locale, undefined, sessionId);
+    setStarting(false);
+    if (failed) {
+      onDraft(q);
+      if (typeof failed === "object") setFail(failed);
+    } else att.reset();
+    await load();
+    // 서버가 막 시작한 답은 첫 읽기에서 아직 안 도는 것으로 보일 수 있다 - 한 번 더 읽어 폴링이 붙게 한다
+    setTimeout(() => void load(), 600);
+  };
   return (
-    <div data-pane-chat={sessionId} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-6 pt-2">
-      {shown.map((x) =>
-        x.role === "question" ? (
-          <div key={x.key} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg bg-secondary px-3 py-2 text-sm">
-            {splitAttachments(x.text).body}
-          </div>
-        ) : (
-          <Prose key={x.key} text={x.text} />
-        ),
+    <>
+      {!sessionId || !mine || (shown.length === 0 && !mine.partial) ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <EmptyState text={t("home.pane.chatFocus")} />
+        </div>
+      ) : (
+        <div data-pane-chat={sessionId} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-2 pt-2">
+          {shown.map((x) =>
+            x.role === "question" ? (
+              <div key={x.key} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg bg-secondary px-3 py-2 text-sm">
+                {splitAttachments(x.text).body}
+              </div>
+            ) : (
+              <Prose key={x.key} text={x.text} />
+            ),
+          )}
+          {mine.partial ? <Prose text={mine.partial} /> : null}
+        </div>
       )}
-      {mine.partial ? <Prose text={mine.partial} /> : null}
-    </div>
+      {sessionId ? (
+        <form
+          data-pane-form={sessionId}
+          className="shrink-0 space-y-2 px-6 pb-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <InputGroup>
+            <InputGroupTextarea
+              aria-label={t(running ? "home.interject" : "home.questionLabel")}
+              placeholder={t(running ? "home.interjectPlaceholder" : "home.askPlaceholder")}
+              className="max-h-32"
+              value={draft}
+              onFocus={onPick}
+              onChange={(e) => onDraft(e.target.value)}
+              onPaste={att.onPaste}
+              onKeyDown={(e) => {
+                const plainEnter =
+                  e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing;
+                if (matchCombo(e.nativeEvent, sendCombo) || plainEnter) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <AttachmentChips att={att} />
+            <InputGroupAddon align="block-end">
+              <AttachmentButton att={att} />
+              <kbd className="ml-auto shrink-0 whitespace-nowrap border px-1 font-mono text-xs text-muted-foreground">
+                {formatCombo(sendCombo)}
+              </kbd>
+              {running ? (
+                <InputGroupButton
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="shrink-0 whitespace-nowrap"
+                  onClick={() => void stopHome(project, sessionId)}
+                >
+                  {t("home.stop")}
+                </InputGroupButton>
+              ) : null}
+              <InputGroupButton
+                type="submit"
+                variant="default"
+                size="xs"
+                aria-disabled={!draft.trim() || starting}
+                className="shrink-0 whitespace-nowrap aria-disabled:opacity-50"
+              >
+                <Send aria-hidden />
+                {starting ? t("home.sending") : t("home.send")}
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+          <AttachmentProblems att={att} />
+          {fail && <Failure fail={fail} />}
+        </form>
+      ) : null}
+    </>
   );
 }
 

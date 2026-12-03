@@ -23,6 +23,7 @@ const {
   toTurns,
   ask,
   startAsk,
+  readConversation,
   stopAsk,
   sayAsk,
   pollHome,
@@ -2952,4 +2953,36 @@ test("buildPrompt: 큐 git 금지 문단이 tickets 쓰기 규칙 뒤, 질문 �
   const para = p.slice(p.lastIndexOf("\n\n", i), p.indexOf("\n## 질문\n\n"));
   assert.ok(para.includes(".dira/") && para.includes("안내하지 않고"));
   assert.equal(questionOf(p), "q");
+});
+
+test("P601 - 대화 id를 주면 그 대화로만 가고 current는 안 바뀐다, 없는 id는 시작하지 않는다", async () => {
+  const project = { id: "p601-target", name: "큐", root: CWD };
+  await withFake("stream", async () => {
+    // 빈 대화는 재사용되므로 각 대화를 `startAsk`로 열어 구분한다. a, b는 끝난 대화, cur는 빈 초점 대화다.
+    const finish = async (id: string) => {
+      for (let i = 0; i < 400 && (await readConversation(project.id, id)).running; i++) await new Promise((r) => setTimeout(r, 25));
+    };
+    await newConversation(project.id);
+    assert.strictEqual(await startAsk(project, "a"), null);
+    const a = (await readHome(project.id)).current!;
+    await finish(a);
+    await newConversation(project.id);
+    assert.strictEqual(await startAsk(project, "b0"), null);
+    const b = (await readHome(project.id)).current!;
+    await finish(b);
+    await newConversation(project.id);
+    const cur = (await readHome(project.id)).current!;
+    assert.strictEqual(new Set([a, b, cur]).size, 3);
+    const bad = await startAsk(project, "질문", undefined, undefined, undefined, "no-such-id");
+    assert.strictEqual(bad?.ok, false);
+    assert.strictEqual(await startAsk(project, "질문", undefined, undefined, undefined, b), null);
+    assert.strictEqual((await readHome(project.id)).current, cur); // 초점 대화는 그대로
+    await finish(b);
+    const before = (await readConversation(project.id, a)).turns.length;
+    assert.ok((await readConversation(project.id, b)).turns.length > before); // b에만 붙었다
+    assert.strictEqual((await readConversation(project.id, a)).turns.length, before);
+    assert.strictEqual((await readConversation(project.id, cur)).turns.length, 0);
+    // 끝난 결과를 칸 읽기가 집어 가서 다음 질문이 busy로 안 막힌다
+    assert.strictEqual(await startAsk(project, "또", undefined, undefined, undefined, b), null);
+  });
 });

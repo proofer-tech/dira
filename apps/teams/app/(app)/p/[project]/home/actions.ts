@@ -45,7 +45,7 @@ import {
   readConversation,
   readHome,
   readScheduleViews,
-  readSessionId,
+  resolveTarget,
   sayAsk,
   setFileTabUnsaved,
   setHomeLayout,
@@ -102,11 +102,13 @@ export async function askHome(
   locale: Locale = DEFAULT_LOCALE,
   /** P558 결정 4 - 지금 왼쪽 표면. 클라이언트 값이라 서버가 여섯 중 하나인지 다시 본다. */
   surface?: string,
+  /** P601 결정 2 - 칸의 대화 id. 생략하면 `home.current`. 이 프로젝트 대화가 아니면 서버가 거절한다. */
+  sessionId?: string,
 ): Promise<Answer | null> {
   try {
     const project = await required(projectId, locale);
     const attached = await verifyAttachments(project, attachments);
-    return await startAsk(project, withAttachments(question, attached), locale, undefined, parseSurface(surface));
+    return await startAsk(project, withAttachments(question, attached), locale, undefined, parseSurface(surface), sessionId);
   } catch (e) {
     // 여기 오는 건 프로젝트 조회와 첨부 경로 판정이 던진 것뿐이다(§24 표에 항이 없다) — `other`다.
     return { ok: false, reason: "other", output: (e as Error).message, sessionId: "", resumed: false };
@@ -125,10 +127,12 @@ export async function interjectHome(
   text: string,
   attachments: string[] = [],
   locale: Locale = DEFAULT_LOCALE,
+  /** P601 결정 2 - 칸의 대화 id. 생략하면 `home.current`. */
+  target?: string,
 ): Promise<boolean> {
   try {
     const project = await required(projectId, locale);
-    const sessionId = await readSessionId(project.id);
+    const sessionId = await resolveTarget(project.id, target);
     if (!sessionId) return false;
     const attached = await verifyAttachments(project, attachments);
     return sayAsk(sessionId, withAttachments(text, attached));
@@ -218,9 +222,9 @@ export async function refreshRefs(
  *  **멈추는 것은 지금 보는 대화 하나다**(§7 §대화마다 따로 돈다 — 대화마다 따로 돌므로 프로젝트
  *  단위로 죽이면 남의 대화까지 밟는다). 그 대화가 곧 `current`라 화면이 값을 안 들고 온다 —
  *  버튼은 보는 대화에만 뜨고, 남의 대화를 멈추는 버튼은 안 만든다(가서 누른다). */
-export async function stopHome(projectId: string): Promise<boolean> {
+export async function stopHome(projectId: string, target?: string): Promise<boolean> {
   try {
-    const sid = await readSessionId((await required(projectId)).id);
+    const sid = await resolveTarget((await required(projectId)).id, target);
     return sid ? stopAsk(sid) : false;
   } catch {
     return false; // 등록이 풀린 프로젝트 — 죽일 것도 말할 것도 없다
@@ -268,7 +272,7 @@ export async function readPaneConversation(projectId: string, sessionId: string)
     await required(projectId);
     return await readConversation(projectId, sessionId);
   } catch {
-    return { turns: [], partial: "", running: false, known: false };
+    return { turns: [], partial: "", running: false, known: false, failed: null };
   }
 }
 

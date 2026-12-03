@@ -454,6 +454,13 @@ export async function readSessionId(projectId: string): Promise<string | null> {
   return (await readHome(projectId)).current;
 }
 
+/** P601 - 칸이 넘긴 대화 id가 이 프로젝트 홈 대화인가. 생략이면 `current`. 아니면 `null`. */
+export async function resolveTarget(projectId: string, target?: string): Promise<string | null> {
+  const home = await readHome(projectId);
+  if (target === undefined) return home.current;
+  return home.conversations.some((c) => c.id === target) ? target : null;
+}
+
 /** 목록 끝에 줄 하나를 붙이고 **오래된 쪽을 상한에서 자른다**(§7 상한 20). 새 줄은 항상 끝이라
  *  앞에서 자르는 것이 곧 "가장 오래된 줄이 빠진다"이고, 방금 연 대화는 잘릴 수 없다. */
 function append(home: Home, row: Conversation): Home {
@@ -1466,7 +1473,9 @@ export async function ask(
     };
   }
 
-  const { sessionId, resumed, persona } = turn ?? (await beginTurn(project.id, q));
+  const begun = turn ?? (await beginTurn(project.id, q));
+  if (!begun) throw new Error("no conversation");
+  const { sessionId, resumed, persona } = begun;
   await wakeSlim(project.root).catch(() => {}); // 비운 체크아웃이면 cwd(repo)를 먼저 채운다(P519)
   // 페르소나 디렉터리·온톨로지 둘 다 워커 스크립트가 옮길 수 있다(`TICKET_PERSONAS`·
   // `TICKET_ONTOLOGY`) — 기본값을 여기 다시 쓰지 않고 `resolveConfig`가 해석한 값을 그대로
@@ -1528,10 +1537,13 @@ async function beginTurn(
   projectId: string,
   question: string,
   persona: string = HOME_PERSONA,
-): Promise<{ sessionId: string; resumed: boolean; persona: string }> {
+  /** P601 결정 2 - 칸이 가리킨 대화 id. 이 프로젝트 대화 목록에 없으면 `null`(파일을 안 건드린다). */
+  target?: string,
+): Promise<{ sessionId: string; resumed: boolean; persona: string } | null> {
   return withHomeLock(async () => {
     const home = await readHome(projectId);
-    const cur = home.conversations.find((c) => c.id === home.current);
+    if (target !== undefined && !home.conversations.some((c) => c.id === target)) return null;
+    const cur = home.conversations.find((c) => c.id === (target ?? home.current));
     // **대화 목록에 없는 `current` = 워커 세션이다**(§7 좌측 패널 — 답 1(b)·2(c)). 그 sid를 그대로
     // 이어붙이고 **파일을 한 바이트도 안 건드린다**: `conversations`에 줄이 생기면 워커 세션이
     // 사람 대화 20을 밀어낸다. 제목도 안 쓴다 — 이 줄의 이름은 큐에 있다(티켓 제목).
@@ -2258,6 +2270,8 @@ export async function startAsk(
   persona: string = HOME_PERSONA,
   /** P558 결정 4 - 지금 왼쪽 표면. 신뢰 경계 값이라 호출부가 `parseSurface`를 거친다. */
   surface?: Surface,
+  /** P601 결정 2 - 보낼 대화 id. 생략하면 `home.current`. 이 프로젝트 대화가 아니면 시작하지 않고 실패를 돌려준다. */
+  target?: string,
 ): Promise<Answer | null> {
   const q = question.trim();
   if (!q) {
@@ -2268,7 +2282,7 @@ export async function startAsk(
   // 자리가 아니라 **파일**이다: 홈이 같은 트랜스크립트에 `--resume`으로 붙으면 한 파일에 두
   // 프로세스가 쓴다. 화면의 잠금은 폼 상태라 새로고침·낡은 탭이면 없는 것과 같다.
   // **여섯 번째 실패를 안 만든다**(§24 5종 그대로 + `other`) — 다음 행동은 이 한 줄이 준다.
-  const cur = await readSessionId(project.id);
+  const cur = target === undefined ? await readSessionId(project.id) : null;
   const held = cur ? (await listWorkerSessions(project)).find((w) => w.id === cur && w.running) : undefined;
   if (held) {
     return {
@@ -2280,7 +2294,8 @@ export async function startAsk(
     };
   }
   // 여기까지가 마지막 `await`다 — 아래 **검사와 등록 사이에는 없다**(머리 주석).
-  const turn = await beginTurn(project.id, q, persona);
+  const turn = await beginTurn(project.id, q, persona, target);
+  if (!turn) return { ok: false, reason: "other", output: `unknown conversation ${target}`, sessionId: "", resumed: false };
   const existing = runs.get(turn.sessionId);
   if (existing) {
     if (existing.result === null) {
@@ -2873,14 +2888,14 @@ export async function pollHome(
   });
 }
 
-/** 초점이 아닌 칸이 자기 대화를 읽는 자리(§P600 결정 7). `current`를 안 건드리고 집어 가는 결과도 안 건드린다
- *  (`dropRun` 없음) - 끝을 집어 가는 것은 초점 칸의 `pollHome` 하나다. `sessionId`는 신뢰 경계 밖이라 목록에 있는
+/** 초점이 아닌 칸이 자기 대화를 읽는 자리(§P600 결정 7). `current`를 안 건드린다.
+ *  끝난 결과는 여기서 집어 가고 실패만 `failed`로 돌려준다(P601 - 칸에서 보낸 답은 `pollHome`이 안 본다). `sessionId`는 신뢰 경계 밖이라 목록에 있는
  *  줄인지만 보고 경로는 `findStream`이 정한다. 눌러서 초점이 되면 그때부터 그 칸은 `pollHome` 경로를 쓴다.
  *  ponytail: 폴링마다 처음부터 전부 읽는다. 대화가 길어 느려지면 offset을 받는다. */
 export async function readConversation(
   projectId: string,
   sessionId: string,
-): Promise<{ turns: Turn[]; partial: string; running: boolean; known: boolean }> {
+): Promise<{ turns: Turn[]; partial: string; running: boolean; known: boolean; failed: Answer | null }> {
   const locale = await readLanguage();
   const { conversations, schedules } = await readHome(projectId);
   const workers = await workerSessionsById(projectId);
@@ -2888,12 +2903,15 @@ export async function readConversation(
     conversations.some((c) => c.id === sessionId) ||
     workers.some((w) => w.id === sessionId) ||
     schedules.some((s) => s.session_id === sessionId);
-  if (!known) return { turns: [], partial: "", running: false, known: false };
+  if (!known) return { turns: [], partial: "", running: false, known: false, failed: null };
   const entry = runs.get(sessionId);
   const running = entry !== undefined && entry.result === null;
+  // P601 - 칸에서 보낸 답은 초점 폴링이 집어 가지 않는다. 끝난 결과를 여기서 집어 가야 다음 질문이 busy로 안 막힌다.
+  const failed = entry?.result && !entry.result.ok ? entry.result : null;
+  if (entry?.result) dropRun(entry);
   const workerRow = workers.find((w) => w.id === sessionId);
   const root = workerRow ? (await getProject(projectId))?.root : undefined;
   const stream = await findStream(sessionId, workerRow && root ? { hash: workerRow.stem, root } : undefined);
   const turns = stream ? toTurns((await tailEvents(stream.file, 0, stream.fmt, locale)).events) : [];
-  return { turns, partial: running ? (entry?.live.partial ?? "") : "", running, known: true };
+  return { turns, partial: running ? (entry?.live.partial ?? "") : "", running, known: true, failed };
 }
