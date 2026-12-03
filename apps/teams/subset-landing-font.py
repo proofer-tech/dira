@@ -66,6 +66,11 @@ def main():
     font = TTFont(SRC)
     s.populate(unicodes=want)
     s.subset(font)
+    # 서브셋은 `head` bbox를 남은 글리프로 다시 잰다. 그 값이 바뀌면 하강부 바닥 한 줄의
+    # 안티에일리어싱이 1단계씩 갈렸다. 통합본 값을 그대로 둔다.
+    for k in ("xMin", "yMin", "xMax", "yMax"):
+        setattr(font["head"], k, getattr(full["head"], k))
+    font.recalcBBoxes = False
     font.flavor = "woff2"
     font.save(OUT)
     got = set(TTFont(OUT).getBestCmap())
