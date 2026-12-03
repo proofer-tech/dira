@@ -27,14 +27,19 @@ CI_SKIP = {}
 # 표에 없는 파일은 그 뒤에 알파벳 순서로 간다. 결과 출력 순서는 배정 순서와 무관하게 알파벳이다.
 # ponytail: 고정 표라 낡으면 순서만 나빠진다. 어긋나면 CI 끝 표로 다시 옮기거나 실행 기록 캐시로 바꾼다.
 EST = {
-    "test_remote.py": 498.3,
     "test_cooldown.py": 125.9,
     "test_limit.py": 116.4,
+    "test_remote_tools.py": 105.9,
     "test_migrate.py": 105.4,
     "test_bg_grace.py": 103.6,
     "test_reuse.py": 91.3,
+    "test_remote_core.py": 88.0,
+    "test_remote_resident.py": 86.5,
     "test_polling.py": 77.2,
+    "test_remote_wake.py": 74.9,
+    "test_remote_workspace.py": 72.5,
     "test_unassign.py": 71.5,
+    "test_remote_watch.py": 61.6,
     "test_plan_nudge.py": 55.7,
     "test_mcp_server.py": 53.4,
     "test_tunnel.py": 51.1,
