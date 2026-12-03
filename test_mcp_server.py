@@ -38,6 +38,14 @@ NEED = {"projects", "queue_list", "dispatch", "dryrun", "reap", "unassign", "tic
         "ticket_create", "ticket_append", "ticket_done", "interject", "graph_query", "env_list", "env_create",
         "env_replace", "env_delete", "engine_exec", "dispatch_now"}
 assert NEED <= names, NEED - names
+# instructions: initialize(새 버전과 옛 버전)와 server/discover
+INS = set()
+for v in ("2025-06-18", "2025-11-25", "2099-01-01"):
+    INS.add(rpc([dict(INIT, params={"protocolVersion": v, "capabilities": {}})])[0]["result"]["instructions"])
+INS.add(rpc([{"jsonrpc": "2.0", "id": 5, "method": "server/discover", "params": {}}])[0]["result"]["instructions"])
+assert len(INS) == 1, INS
+INS_TEXT = INS.pop()
+assert all(k in INS_TEXT for k in ("ticket_create", "kind: request", "requires")), INS_TEXT
 assert rpc([{"jsonrpc": "2.0", "id": 3, "method": "zzz"}])[0]["error"]["code"] == -32601
 
 
@@ -212,6 +220,9 @@ try:
     assert post({"Authorization": "Bearer nope"}) == 401
     assert post({**good, "Origin": "http://evil.example"}) == 403
     assert post({**good, "Origin": "http://localhost:3000"}) == 200
+    hreq = urllib.request.Request(url, json.dumps(INIT).encode(), headers=good, method="POST")
+    hres = json.loads(urllib.request.urlopen(hreq, timeout=30).read())
+    assert hres["result"]["instructions"] == INS_TEXT, hres
 finally:
     srv.kill()
 
@@ -346,7 +357,7 @@ mcp_src = open(os.path.join(HERE, "mcp_tools.py")).read()
 assert "LIST_TIMEOUT, CALL_TIMEOUT = 20, 300" in mcp_src
 
 # P571-1: 이전 규격 응답 불변 + 2026-07-28 경로
-assert out[0]["result"] == {"protocolVersion": "2025-06-18", "capabilities": {"tools": {"listChanged": True},
+assert {k: v for k, v in out[0]["result"].items() if k != "instructions"} == {"protocolVersion": "2025-06-18", "capabilities": {"tools": {"listChanged": True},
                                              "resources": {"subscribe": True, "listChanged": True}},
                             "serverInfo": {"name": "dira-engine", "version": "1"}}, out[0]
 assert set(out[1]["result"]) == {"tools"}, "이전 규격 tools/list에 새 키가 붙으면 안 된다"

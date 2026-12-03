@@ -27,6 +27,10 @@ OLD_VERSIONS = ("2025-06-18", "2025-11-25")  # initialize 협상 대상
 STATELESS = "2026-07-28"
 SUPPORTED = (STATELESS,) + OLD_VERSIONS
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
+INSTRUCTIONS = (
+    "dira 파일 티켓 큐 서버입니다. 상태는 큐의 파일이 전부입니다. 사람이 맡기는 일은 ticket_create에 title과 "
+    "kind: request로 만듭니다(persona 기본값은 pm이고, 빠진 kind와 persona는 서버가 채워 defaulted로 알립니다). "
+    "원격에서 막 병합된 커밋을 기준으로 삼는 일이면 그 SHA를 requires에 넣습니다.")
 CAPS = {"tools": {}, "resources": {}}  # 이전 규격 HTTP. stdio는 CAPS_STDIO
 CAPS_STDIO = {"tools": {"listChanged": True}, "resources": {"subscribe": True, "listChanged": True}}
 TASKS_EXT = "io.modelcontextprotocol/tasks"
@@ -67,14 +71,16 @@ def handle(msg):
     if method == "initialize":
         want = p.get("protocolVersion") if isinstance(p, dict) else None
         return reply(i, {"protocolVersion": want if want in OLD_VERSIONS else PROTOCOL,
-                         "capabilities": CAPS_STDIO if STDIO else CAPS, "serverInfo": SERVER_INFO})
+                         "capabilities": CAPS_STDIO if STDIO else CAPS, "serverInfo": SERVER_INFO,
+                         "instructions": INSTRUCTIONS})
     if ver is None and method != "server/discover":
         return handle_old(i, method, p)
     if ver is not None and ver != STATELESS:
         return reply(i, error={"code": -32022, "message": "Unsupported protocol version: %s" % ver,
                                "data": {"supported": list(SUPPORTED)}})
     r = handle_old(i, method, p) if method != "server/discover" else reply(i, {
-        "supportedVersions": list(SUPPORTED), "capabilities": CAPS_NEW, "serverInfo": SERVER_INFO})
+        "supportedVersions": list(SUPPORTED), "capabilities": CAPS_NEW, "serverInfo": SERVER_INFO,
+        "instructions": INSTRUCTIONS})
     if "result" in r:
         r["result"].setdefault("resultType", "complete")
         r["result"].setdefault("_meta", {})["serverInfo"] = SERVER_INFO
