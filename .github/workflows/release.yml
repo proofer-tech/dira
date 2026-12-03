@@ -1,8 +1,9 @@
 # master에 앱 코드가 들어오면 버전을 올리고 릴리스까지 자동으로 간다 (요구 2026-08-01).
 #
-# **이 파일은 docs/DESIGN.md §CI C3(「굽지 않는다」)를 뒤집는다.** C3의 근거는 편의가 아니라
-# 「서명·공증은 사람 맥의 인증서로 한다 · 시크릿은 레포에 들어가지 않는다」(§배포)였다.
-# 뒤집는 대가는 **인증서가 GitHub Actions 시크릿으로 올라가는 것**이다 — 레포 파일에는
+# **릴리스는 CI 성공에 걸려 있다**(docs/DESIGN.md §P607). push가 아니라 `workflow_run: CI`가
+# 트리거라서 테스트를 여기서 다시 돌지 않는다. 대가는 커밋부터 릴리스까지가 CI 시간만큼
+# 길어지는 것이다. 서명·공증은 원래 사람 맥의 인증서로 하고 시크릿은 레포에 들어가지
+# 않는 것이 약속(§배포)이었다. 여기서 굽는 대가는 **인증서가 GitHub Actions 시크릿으로 올라가는 것**이다 — 레포 파일에는
 # 여전히 안 들어가지만, 사람 맥 밖으로 나가는 것은 맞다. 아래 5개가 없으면 릴리스는
 # `release.sh`의 선행 확인에서 **bump 전에** 멈추고 무엇이 없는지 찍는다(조용히 안 멈춘다).
 #
@@ -17,10 +18,12 @@
 name: release
 
 on:
-  # **매 master 커밋마다다** — path 필터 없다(요구 2026-08-01). 대가를 알고 고른 값이다:
-  # 스펙·README만 고친 커밋도 patch를 올리고 받는 사람에게 내용이 같은 버전이 내려간다.
-  # 줄이려면 여기에 `paths: ['apps/**', 'tick.sh', 'tickets.py', 'templates/**']`를 넣으면 된다.
-  push:
+  # **매 master 커밋마다다** - path 필터 없다(요구 2026-08-01). CI(ci.yml)가 master push에서
+  # 성공으로 끝나야 돈다. 스펙·README만 고친 커밋도 patch를 올리고 받는 사람에게 내용이 같은
+  # 버전이 내려간다. 줄이려면 CI 쪽이 아니라 잡 `if`에 변경 파일 판정을 넣는다.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [master]
   workflow_dispatch:
     inputs:
@@ -37,13 +40,17 @@ concurrency:
 jobs:
   release:
     # 사람이 자기 맥에서 `pnpm release minor`를 치면 release.sh 5번이 **사람 자격으로** master를
-    # 민다 — 아래 GITHUB_TOKEN 예외는 CI가 민 push에만 걸려서, 이게 없으면 러너가 그 위에
-    # patch를 한 번 더 얹는다(v0.2.0 뒤에 v0.2.1이 서고 뒤엣것의 릴리즈 노트는 빈 구간이다).
+    # 민다 - 그 push도 CI를 부르고 CI가 성공하면 이 워크플로가 깨어난다. 이 판정이 없으면
+    # 러너가 그 위에 patch를 한 번 더 얹는다(v0.2.0 뒤에 v0.2.1이 서고 뒤엣것의 릴리즈 노트는 빈 구간이다).
     # 판정 문자열은 release.sh가 만드는 커밋 제목 `release v<x.y.z>` 하나뿐이다(§릴리스 R4-1).
-    # startsWith(...) 하나만 쓰는 것이 오답이다 — workflow_dispatch에는 head_commit이 아예 없어서
-    # 손으로 내는 minor·major의 판정이 GHA의 null 처리에 매달리고, 막히면 낼 자리가 사라진다.
-    # 첫 항(`!= 'push'`)이 앞에 있으면 dispatch는 거기서 끝나 startsWith에 닿지 않는다.
-    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'release v')
+    # (가) workflow_dispatch는 workflow_run 컨텍스트가 통째로 null이라 (나)의 어느 항도 안 닿고
+    # 여기서 끝난다. (나)는 CI가 성공한 master push 회차만 통과시키고, `github.event.workflow_run.head_commit`이
+    # 있는 회차에서만 startsWith가 평가된다(or의 앞 항이 참이면 뒤는 평가되지 않는다).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      !startsWith(github.event.workflow_run.head_commit.message, 'release v'))
     runs-on: macos-latest
     permissions:
       contents: write
@@ -54,10 +61,23 @@ jobs:
           ref: master
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v6
+      # CI가 도는 사이 master가 더 앞서 갔으면 이 회차는 낡은 커밋의 CI다. 더 새 커밋의 CI가
+      # 뒤이어 이 워크플로를 부르므로 여기서는 성공으로 끝낸다. 뒤 단계는 `if: steps.sha.outputs.stale != 'true'`.
+      - name: CI가 본 커밋이 master 끝인지 확인한다
+        id: sha
+        if: github.event_name == 'workflow_run'
+        run: |
+          if [ "$(git rev-parse HEAD)" != "${{ github.event.workflow_run.head_sha }}" ]; then
+            echo "더 새 master가 있다 - 이 회차는 건너뛴다(더 새 커밋의 CI가 릴리스를 부른다)."
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.sha.outputs.stale != 'true'
+        uses: pnpm/action-setup@v6
         with:
           version: 11
-      - uses: actions/setup-node@v7
+      - if: steps.sha.outputs.stale != 'true'
+        uses: actions/setup-node@v7
         with:
           node-version: 25
 
@@ -65,6 +85,7 @@ jobs:
       # sign-preflight.sh와 sign-dmg.sh가 `security find-identity`로 찾는다(CSC_LINK만 주면
       # 그 둘은 못 본다). set-key-partition-list를 빼면 codesign이 errSecInternalComponent로 죽는다.
       - name: 인증서를 임시 키체인에 넣는다
+        if: steps.sha.outputs.stale != 'true'
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -86,17 +107,11 @@ jobs:
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '" ')
           ./apps/desktop/sign-preflight.sh
 
-      - run: pnpm install
+      - if: steps.sha.outputs.stale != 'true'
+        run: pnpm install
         working-directory: apps/teams
-      - run: pnpm install
-        working-directory: apps/desktop
-
-      # ci.yml과 겹치지만 여기서 다시 돈다. 두 워크플로는 서로를 기다리지 않아서, 이게 없으면
-      # ci.yml이 빨간 것과 무관하게 남의 맥으로 나가는 `.dmg`가 구워진다. 초 단위라 아깝지 않다.
-      - run: python3 test_generic.py && python3 test_reap_manual.py && python3 test_claim_race.py && python3 test_feed_stall.py && python3 test_inbox.py
-      - run: pnpm test
-        working-directory: apps/teams
-      - run: pnpm test
+      - if: steps.sha.outputs.stale != 'true'
+        run: pnpm install
         working-directory: apps/desktop
 
       # GA4 자격값을 번들에 넣는다 (§0-11 §자격값). **레포 파일에는 안 들어간다** — 시크릿에서
@@ -107,6 +122,7 @@ jobs:
       # 열리는 자산이 나가지만, 자격값이 없는 앱은 통계를 안 보낼 뿐 정상 동작한다(§0-11).
       # 값 둘을 실제로 올리는 것은 사람이 한다. 올라오면 다음 릴리스부터 실린다.
       - name: GA4 자격값
+        if: steps.sha.outputs.stale != 'true'
         working-directory: apps/desktop
         env:
           GA_MEASUREMENT_ID: ${{ secrets.GA_MEASUREMENT_ID }}
@@ -122,11 +138,11 @@ jobs:
 
       # release.sh가 커밋·태그·push를 한다. 저자가 없으면 git commit이 거기서 죽는다.
       #
-      # **되먹임이 없는 이유가 여기 걸려 있다.** bump 커밋은 `apps/desktop/package.json`만
-      # 건드리는데 그건 위 paths에 걸린다 — 그런데도 릴리스가 릴리스를 부르지 않는 것은
-      # `GITHUB_TOKEN`으로 나간 push가 워크플로를 다시 트리거하지 않기 때문이다. PAT로 바꾸면
+      # **되먹임이 없는 이유가 여기 걸려 있다.** bump 커밋은 master에 push되지만
+      # `GITHUB_TOKEN`으로 나간 push는 CI를 부르지 않아 release가 다시 깨어나지 않는다. PAT로 바꾸면
       # 그 규칙이 사라지고 무한 릴리스가 된다.
       - name: 릴리스
+        if: steps.sha.outputs.stale != 'true'
         working-directory: apps/desktop
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
