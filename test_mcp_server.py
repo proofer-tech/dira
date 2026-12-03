@@ -559,10 +559,10 @@ def tu(h):
 
 
 # 3: 핸들 반환, 미선언이면 기존 결과
-r = tool5("ticket_create", hash="7a5c0001", fm={"title": "h", "kind": "work"}, body="## Goal\nx")
+r = tool5("ticket_create", hash="7a5c0001", fm={"title": "h", "kind": "work", "persona": "developer"}, body="## Goal\nx")
 assert r["resultType"] == "task" and r["task"]["taskId"] == tu("7a5c0001") and r["task"]["status"] == "working", r
 assert "7a5c0001" in r["_meta"]["io.modelcontextprotocol/model-immediate-response"], r
-r = tool5("ticket_create", UNDECL, hash="7a5c0002", fm={"title": "h", "kind": "work"}, body="## Goal\nx")
+r = tool5("ticket_create", UNDECL, hash="7a5c0002", fm={"title": "h", "kind": "work", "persona": "developer"}, body="## Goal\nx")
 assert r["resultType"] == "complete" and "task" not in r and r["content"][0]["type"] == "text", r
 assert tool5("ticket_create", hash="7a5c0002")["isError"] is True  # 실패는 핸들 없이 오류
 assert tool5("ticket_create", UNDECL, hash="7a5c0004", fm={"title": "h"}, body="x")["resultType"] == "complete"
@@ -654,3 +654,23 @@ diff = subprocess.run(["git", "diff", "master", "--", "tickets.py"], cwd=HERE, c
                       text=True).stdout
 assert diff == "", "tickets.py가 바뀌었다"
 print("OK")
+
+
+# P608-1: ticket_create 기본값 - 거절 - 스키마
+r, err = call("ticket_create", hash="608a0001", fm={"title": "x"})
+assert not err and r["defaulted"] == {"kind": "request", "persona": "pm"} and "dispatch" in r, (r, err)
+txt = open(os.path.join(root, "tickets", "608a0001.md"), encoding="utf-8").read()
+assert "kind: request" in txt and "persona: pm" in txt, txt
+r, err = call("ticket_create", hash="608a0002", fm={"title": "x", "kind": "request", "persona": "qa"})
+assert not err and "defaulted" not in r and "persona: qa" in open(r["path"], encoding="utf-8").read(), (r, err)
+n = len(os.listdir(os.path.join(root, "tickets")))
+r, err = call("ticket_create", hash="608a0003", fm={"title": "x", "kind": "work"})
+assert err and "persona" in r["error"], (r, err)
+r, err = call("ticket_create", hash="608a0004", fm={"kind": "request"})
+assert err, (r, err)
+assert len(os.listdir(os.path.join(root, "tickets"))) == n, "거절은 파일을 만들지 않는다"
+sch = next(t for t in out[1]["result"]["tools"] if t["name"] == "ticket_create")
+fmp = sch["inputSchema"]["properties"]["fm"]
+assert {"title", "kind", "persona"} <= set(fmp["properties"]) and fmp["required"] == ["title"], fmp
+assert "kind: request" in sch["description"], sch["description"]
+print("P608-1 ok")

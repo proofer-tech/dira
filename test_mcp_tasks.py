@@ -101,7 +101,7 @@ assert [x["status"] for x in two["tasks"]] == ["working", "completed"], two
 # 4. ticket_create 결과 content에 resource_link (stdio 서버)
 env = dict(os.environ, TICKET_LOCAL=os.path.join(tmp, "local"))
 req = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ticket_create", "arguments": {
-    "root": root, "hash": "7777eeee", "fm": {"title": "t", "kind": "work"}, "body": "## Goal\nx"}}}
+    "root": root, "hash": "7777eeee", "fm": {"title": "t", "kind": "work", "persona": "developer"}, "body": "## Goal\nx"}}}
 p = subprocess.run([sys.executable, os.path.join(HERE, "mcp_server.py")], input=json.dumps(req) + "\n",
                    capture_output=True, text=True, env=env, timeout=60)
 res = json.loads(p.stdout)["result"]

@@ -148,6 +148,15 @@ def t_ticket_create(a):
     h = a.get("hash") or fm.get("ticket") or uuid.uuid4().hex[:8]
     if stems(root, h):
         raise ToolError("이미 있는 티켓입니다: " + h)
+    if not str(fm.get("title") or "").strip():
+        raise ToolError("title이 필요합니다. 보드와 목록이 제목으로 티켓을 보여 줍니다")
+    defaulted = {}  # P608 결정 1 - 3: 화면 접수 폼과 같은 기본값(request-pm)
+    if not str(fm.get("kind") or "").strip():
+        fm["kind"] = defaulted["kind"] = "request"
+    if not str(fm.get("persona") or "").strip():
+        if str(fm["kind"]).strip() != "request":
+            raise ToolError("persona가 필요합니다. 요구를 맡기려면 kind를 빼거나 request로 두세요")
+        fm["persona"] = defaulted["persona"] = "pm"
     fm["ticket"] = h
     req = a.get("requires")
     if req:
@@ -164,6 +173,8 @@ def t_ticket_create(a):
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n" + body.rstrip("\n") + "\n")
     res = {"hash": h, "path": path}
+    if defaulted:
+        res["defaulted"] = defaulted
     if str(fm.get("kind", "")).strip() == "request":
         try:  # 즉시 디스패치는 최적화다(P489 결정 3). 실패해도 티켓 생성은 성공이다
             res["dispatch"] = dispatch_run(root, "request", hash=h)
@@ -1076,9 +1087,17 @@ TOOLS = {
     "ticket_wait": ("since 상태에서 바뀔 때까지(기본 50초, 상한 300) 기다려 {changed, ...작업 상태}",
                     _s("", {**H, "uri": STR, "since": STR, "timeout_s": {"type": "number"}}), t_ticket_wait),
     "ticket_read": ("티켓 본문 전문", _s("", H, ["hash"]), t_ticket_read),
-    "ticket_create": ("새 티켓 파일 만들기. 이미 있으면 실패. 원격에서 막 병합된 PR - 커밋을 기준으로 삼으면 그 병합 커밋 SHA를 "
+    "ticket_create": ("사람이 맡기는 일은 kind: request로 만든다 - pm이 쪼개고 qa가 판정한다. "
+                      "새 티켓 파일 만들기. 이미 있으면 실패. kind가 없으면 request, request에 persona가 없으면 pm을 "
+                      "채우고 응답 defaulted에 알린다. request가 아닌데 persona가 없거나 title이 비면 거절한다. "
+                      "원격에서 막 병합된 PR - 커밋을 기준으로 삼으면 그 병합 커밋 SHA를 "
                       "requires에 넣는다: 로컬 통합 브랜치에 없으면 티켓을 만들지 않고 알린다(엔진은 origin을 받지 않는다)",
-                      _s("", {"hash": STR, "fm": {"type": "object"}, "body": STR,
+                      _s("", {"hash": STR, "body": STR, "fm": _o({
+                          "title": {"type": "string", "description": "티켓 제목(필수)"},
+                          "kind": {"type": "string", "enum": ["request", "work", "feedback"],
+                                   "description": "기본 request"},
+                          "persona": {"type": "string",
+                                      "description": "기본 pm. kind가 request가 아니면 필수"}}, ["title"]),
                               "requires": {"type": "array", "items": STR,
                                            "description": "기준 커밋 SHA(16진수 7-40자). 로컬 통합 브랜치의 조상이 아니면 거절"}}),
                       t_ticket_create),
