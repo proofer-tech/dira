@@ -113,6 +113,35 @@ def check_line(k, v):
     return s
 
 
+def _integration_branch(root):
+    try:
+        with open(os.path.join(root, "integration-branch"), encoding="utf-8") as f:
+            first = f.readline().strip()
+    except FileNotFoundError:
+        first = ""
+    return first if re.fullmatch(r"[A-Za-z0-9._/-]+", first) and not first.startswith("-") else "master"
+
+
+def _check_requires(root, req):
+    """requires의 각 SHA가 로컬 통합 브랜치의 조상인지 본다(P608 결정 6). fetch 안 함."""
+    if not isinstance(req, list) or not all(isinstance(x, str) for x in req):
+        raise ToolError("requires는 커밋 SHA 문자열 배열이어야 합니다")
+    for x in req:
+        if not re.fullmatch(r"[0-9a-f]{7,40}", x):
+            raise ToolError("requires 값이 커밋 SHA(16진수 7-40자)가 아닙니다: %r" % (x,))
+    branch = _integration_branch(root)
+    proj = os.path.dirname(root)
+    for x in req:
+        try:
+            rc = run(["git", "-C", proj, "merge-base", "--is-ancestor", x, branch], root, timeout=10)["rc"]
+        except ToolError:
+            rc = 1
+        if rc != 0:
+            raise ToolError("로컬 통합 브랜치 %s에 %s가 아직 없습니다. 프로젝트 주인이 origin을 로컬 %s에 병합한 뒤 다시 부르세요"
+                            % (branch, x, branch))
+    return req
+
+
 def t_ticket_create(a):
     root = get_root(a)
     fm = dict(a.get("fm") or {})
@@ -120,6 +149,9 @@ def t_ticket_create(a):
     if stems(root, h):
         raise ToolError("이미 있는 티켓입니다: " + h)
     fm["ticket"] = h
+    req = a.get("requires")
+    if req:
+        fm["requires"] = " ".join(_check_requires(root, req))
     lines = ["---"]
     for k, v in fm.items():
         if not re.match(r"[A-Za-z_][A-Za-z0-9_]*\Z", str(k)):
@@ -1044,8 +1076,12 @@ TOOLS = {
     "ticket_wait": ("since 상태에서 바뀔 때까지(기본 50초, 상한 300) 기다려 {changed, ...작업 상태}",
                     _s("", {**H, "uri": STR, "since": STR, "timeout_s": {"type": "number"}}), t_ticket_wait),
     "ticket_read": ("티켓 본문 전문", _s("", H, ["hash"]), t_ticket_read),
-    "ticket_create": ("새 티켓 파일 만들기. 이미 있으면 실패",
-                      _s("", {"hash": STR, "fm": {"type": "object"}, "body": STR}), t_ticket_create),
+    "ticket_create": ("새 티켓 파일 만들기. 이미 있으면 실패. 원격에서 막 병합된 PR - 커밋을 기준으로 삼으면 그 병합 커밋 SHA를 "
+                      "requires에 넣는다: 로컬 통합 브랜치에 없으면 티켓을 만들지 않고 알린다(엔진은 origin을 받지 않는다)",
+                      _s("", {"hash": STR, "fm": {"type": "object"}, "body": STR,
+                              "requires": {"type": "array", "items": STR,
+                                           "description": "기준 커밋 SHA(16진수 7-40자). 로컬 통합 브랜치의 조상이 아니면 거절"}}),
+                      t_ticket_create),
     "ticket_append": ("현재 파일명을 다시 찾아 끝에 절을 더한다. 0개-2개 이상이면 실패",
                       _s("", {**H, "text": STR}, ["hash", "text"]), t_ticket_append),
     "ticket_done": ("`.wip`을 `.done`으로 rename", _s("", H, ["hash"]), t_ticket_done),
