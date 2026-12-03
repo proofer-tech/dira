@@ -25,7 +25,7 @@ Common operations are named tools.
 | `unassign` | Releases a ticket. Arguments `hash` and `force` |
 | `ticket_find` | Finds a ticket's path by hash (`tickets.py find`) |
 | `ticket_read` | Reads a ticket's full body |
-| `ticket_create` | Creates a new `<8-char hash>.md` from frontmatter and body. Fails if the hash exists |
+| `ticket_create` | Creates a new `<8-char hash>.md` from frontmatter and body. `title` is required in `fm`. A missing `kind` becomes `request`, and a `request` without `persona` gets `pm`; the response reports what was filled in `defaulted`. When `kind` is not `request`, `persona` is required. To build on a remote commit, put its SHA in `requires`. Fails if the hash exists. See [Handing work over](#handing-work-over-ticket-create) |
 | `ticket_append` | Looks up the hash's current filename again and appends a section. Fails on zero or two-plus files |
 | `ticket_done` | Renames `.wip` to `.done`. No other rename |
 | `interject` | Sends one interjection line to a running session, by the same path as the screen's interject |
@@ -61,6 +61,54 @@ The `timeout` limit defaults to 600 seconds.
 
 For example, to claim a ticket by hand with `handclaim`, set `program` to `tickets.py` and `args` to
 `["handclaim", "<ticket path>"]`. When the engine gains a subcommand, it is reachable this way too.
+
+### Handing work over - `ticket_create`
+
+An outside agent hands work to this queue with `ticket_create`. Create work a person is asking for as
+`kind: request`. pm splits the request into work tickets, and qa judges the result when the work is
+done. The three keys in `fm` are handled like this.
+
+| Key | Required | When left out |
+|---|---|---|
+| `title` | Yes | The ticket is refused and not created. An empty string is refused too |
+| `kind` | No | Filled with `request` |
+| `persona` | Only when `kind` is not `request` | Filled with `pm` if `kind` is `request`; refused otherwise |
+
+When keys are filled in, the response carries `defaulted`, holding only the keys that were filled.
+Call it with just `title` and you get `"defaulted": {"kind": "request", "persona": "pm"}`. A ticket
+whose `kind` is `request` is dispatched right after it is created, and the result is in the
+response's `dispatch`. If every worker is busy, it is assigned on cron's next tick.
+
+To create a `work` or `feedback` ticket directly, put the persona that should take it in `persona`.
+Without it, no ticket is created and you get the error "`persona`가 필요합니다. 요구를 맡기려면
+`kind`를 빼거나 `request`로 두세요" ("`persona` is required. To hand over a request, leave out
+`kind` or set it to `request`"). If you don't know who should take it, leave out `kind` and let pm
+handle it.
+
+#### Building on a commit just merged on the remote
+
+The engine does not fetch origin. Sessions start from the project's local integration branch, and
+merging origin into that branch is the project owner's job. So if the work builds on a PR that was
+just merged on GitHub, put that merge commit's SHA in the `requires` array. `requires` is not inside
+`fm`; it is an argument next to `fm`.
+
+```json
+{"fm": {"title": "Rework the settings screen to match the mockup board"}, "body": "...", "requires": ["3f2a9c1"]}
+```
+
+`ticket_create` checks that each SHA is on the local integration branch. It does not fetch. If all
+of them are there, it writes `requires:` into the frontmatter and creates the ticket. If any is
+missing, no ticket is created and the call is refused like this.
+
+```text
+로컬 통합 브랜치 main에 3f2a9c1가 아직 없습니다. 프로젝트 주인이 origin을 로컬 main에 병합한 뒤 다시 부르세요
+```
+
+That reads "Local integration branch main doesn't have 3f2a9c1 yet. Call again after the project
+owner merges origin into local main." The agent cannot clear this refusal itself. Ask the project
+owner to merge origin into the local integration branch, then call again with the same arguments
+once the merge is done. If you create the ticket without `requires`, the session starts from code
+that doesn't have that commit.
 
 ### Reading the ontology
 

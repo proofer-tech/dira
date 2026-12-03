@@ -23,7 +23,7 @@ MCP를 지원하는 클라이언트(Claude Code, Claude Desktop, Cursor 등)에�
 | `unassign` | 티켓 할당을 풉니다. 인자는 `hash`, `force` |
 | `ticket_find` | 해시로 티켓 경로를 찾습니다(`tickets.py find`) |
 | `ticket_read` | 티켓 본문 전문을 읽습니다 |
-| `ticket_create` | frontmatter와 본문으로 새 `<8자 해시>.md`를 만듭니다. 같은 해시가 있으면 실패합니다 |
+| `ticket_create` | frontmatter와 본문으로 새 `<8자 해시>.md`를 만듭니다. `fm`에 `title`은 꼭 넣고, `kind`를 빼면 `request`로, `request`에서 `persona`를 빼면 `pm`으로 채워 응답의 `defaulted`에 알립니다. `kind`가 `request`가 아니면 `persona`가 필요합니다. 원격 커밋을 기준으로 삼으면 그 SHA를 `requires`에 넣습니다. 같은 해시가 있으면 실패합니다. 아래 [일을 맡기기](#일을-맡기기-ticket-create) |
 | `ticket_append` | 그 해시의 현재 파일명을 다시 찾아 끝에 절을 더합니다. 파일이 0개거나 2개 이상이면 실패합니다 |
 | `ticket_done` | `.wip`을 `.done`으로 바꿉니다. 다른 rename은 하지 않습니다 |
 | `interject` | 진행 중인 세션에 참견 한 줄을 보냅니다. 화면의 참견과 같은 길로 갑니다 |
@@ -59,6 +59,46 @@ MCP를 지원하는 클라이언트(Claude Code, Claude Desktop, Cursor 등)에�
 
 예를 들어 손으로 티켓을 가져가는 `handclaim`은 `program`을 `tickets.py`로, `args`를
 `["handclaim", "<티켓 경로>"]`로 줍니다. 엔진에 서브커맨드가 늘면 이 경로로 같이 닿습니다.
+
+### 일을 맡기기 - `ticket_create`
+
+외부 에이전트가 이 큐에 일을 넘길 때는 `ticket_create`를 부릅니다. 사람이 맡기는 일은 `kind: request`로
+만드세요. pm이 그 요구를 작업 티켓으로 쪼개고 작업이 끝나면 qa가 판정합니다. `fm`에 넣는 키 셋은 이렇게
+다룹니다.
+
+| 키 | 필수 | 빼면 |
+|---|---|---|
+| `title` | 예 | 티켓을 만들지 않고 거절합니다. 빈 문자열도 거절합니다 |
+| `kind` | 아니요 | `request`로 채웁니다 |
+| `persona` | `kind`가 `request`가 아닐 때만 | `kind`가 `request`면 `pm`으로 채우고, 아니면 거절합니다 |
+
+키를 채운 경우에는 응답에 `defaulted`가 붙습니다. 그 안에는 채운 키만 들어 있습니다. `title`만 넣고 부르면
+`"defaulted": {"kind": "request", "persona": "pm"}`가 옵니다. `kind`가 `request`인 티켓은 만들자마자 디스패치를
+시도하고 그 결과를 응답의 `dispatch`에 싣습니다. 워커가 모두 바쁘면 cron의 다음 틱에 배정됩니다.
+
+`work`나 `feedback` 티켓을 직접 만들려면 맡을 페르소나를 `persona`에 적어야 합니다. 빠지면 티켓을 만들지
+않고 "`persona`가 필요합니다. 요구를 맡기려면 `kind`를 빼거나 `request`로 두세요"라는 오류를 돌려줍니다. 누구에게
+줄지 모르겠으면 `kind`를 빼서 pm에게 맡기세요.
+
+#### 원격에서 막 병합된 커밋을 기준으로 삼을 때
+
+엔진은 origin을 받아 오지 않습니다. 세션은 프로젝트의 로컬 통합 브랜치에서 출발하며 origin을 그 브랜치에
+병합하는 일은 프로젝트 주인이 합니다. 그래서 GitHub에서 방금 병합된 PR을 기준으로 삼는 일이면 그 병합 커밋의
+SHA를 `requires` 배열에 넣습니다. `requires`는 `fm` 바깥에 `fm`과 같은 층위로 둡니다.
+
+```json
+{"fm": {"title": "시안 보드대로 설정 화면을 고친다"}, "body": "...", "requires": ["3f2a9c1"]}
+```
+
+`ticket_create`는 SHA마다 로컬 통합 브랜치에 들어 있는지 확인합니다. fetch는 하지 않습니다. 모두 들어 있으면
+frontmatter에 `requires:`를 적고 티켓을 만듭니다. 하나라도 없으면 티켓을 만들지 않고 이렇게 거절합니다.
+
+```text
+로컬 통합 브랜치 main에 3f2a9c1가 아직 없습니다. 프로젝트 주인이 origin을 로컬 main에 병합한 뒤 다시 부르세요
+```
+
+이 거절은 에이전트가 풀 수 없습니다. 프로젝트 주인에게 origin을 로컬 통합 브랜치에 병합해 달라고 전하세요.
+병합이 끝나면 같은 인자로 다시 부릅니다. `requires`를 빼고 만들면 세션은 그 커밋이 없는 코드에서 일을 시작합니다.
 
 ### 온톨로지 읽기
 
