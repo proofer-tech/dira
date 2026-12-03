@@ -143,7 +143,9 @@ export function registerShutdownHandlers(): void {
   const gh = globalThis as unknown as { __diraPtyShutdownRegistered?: boolean };
   if (gh.__diraPtyShutdownRegistered) return;
   gh.__diraPtyShutdownRegistered = true;
-  const shutdown = () => {
+  const shutdown = (signal: string) => {
+    // P609: 어느 신호로 죽었는지 server-exit.log의 stderr 꼬리에 남긴다.
+    process.stderr.write(`[dira] ${signal}을 받아 종료합니다\n`);
     killAllPtys();
     process.exit(0);
   };
