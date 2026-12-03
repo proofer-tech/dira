@@ -542,27 +542,36 @@ class Subdomain(unittest.TestCase):
     def tearDown(self):
         self.local.shutdown()
 
+    def test_ensure_rewrites_old_domain(self):
+        # P610: 옛 도메인 판별 코드의 테스트라 옛 주소가 남는다
+        tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://tA.dira.proofer.tech"})
+        tunnel.write_json(tunnel.tunnel_file("mcp"), {"tunnel_id": "tM", "agent_token": "m", "public_url": "https://dira.proofer.tech/t/tM"})
+        a, m = tunnel.ensure_tunnel("app", "app"), tunnel.ensure_tunnel("mcp", "1")
+        self.assertEqual((a["public_url"], a["tunnel_id"], a["agent_token"]), ("https://tA.dira.im", "tA", "a"))
+        self.assertEqual((m["public_url"], m["tunnel_id"], m["agent_token"]), ("https://dira.im/t/tM", "tM", "m"))
+        self.assertEqual(tunnel.read_json(tunnel.tunnel_file("mcp"))["public_url"], "https://dira.im/t/tM")
+
     def test_ensure_rewrites_app_only(self):
         tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://r/t/tA"})
         t = tunnel.ensure_tunnel("app", "app")
-        self.assertEqual((t["public_url"], t["agent_token"]), ("https://tA.dira.proofer.tech", "a"))
-        self.assertEqual(tunnel.read_json(tunnel.tunnel_file("app"))["public_url"], "https://tA.dira.proofer.tech")
+        self.assertEqual((t["public_url"], t["agent_token"]), ("https://tA.dira.im", "a"))
+        self.assertEqual(tunnel.read_json(tunnel.tunnel_file("app"))["public_url"], "https://tA.dira.im")
         tunnel.write_json(tunnel.tunnel_file("mcp"), {"tunnel_id": "tM", "agent_token": "a", "public_url": "https://r/t/tM"})
         self.assertEqual(tunnel.ensure_tunnel("mcp", "1")["public_url"], "https://r/t/tM")
 
     def test_cookie_path(self):
-        self.assertIn("Path=/;", tunnel.cookie_str("https://tA.dira.proofer.tech", "x", 5))
+        self.assertIn("Path=/;", tunnel.cookie_str("https://tA.dira.im", "x", 5))
         self.assertIn("Path=/t/tM/;", tunnel.cookie_str("https://r/t/tM", "x", 5))
 
     def test_308_for_old_html_get(self):
-        tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://tA.dira.proofer.tech", "target": "app"})
+        tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://tA.dira.im", "target": "app"})
         r = req("/p/x/board", method="GET", headers={"Accept": "text/html", "X-Dira-Public-Url": "https://r/t/tA"})
         out = tunnel.forward("app", "app", r)
-        self.assertEqual((out["status"], out["headers"]["Location"]), (308, "https://tA.dira.proofer.tech/p/x/board?a=1"))
+        self.assertEqual((out["status"], out["headers"]["Location"]), (308, "https://tA.dira.im/p/x/board?a=1"))
         self.assertEqual(Local.seen, [])
         # JSON 요청과 서브도메인 꼴 요청은 전달(게이트는 쿠키 없음 401)
         for h in ({"Accept": "application/json", "X-Dira-Public-Url": "https://r/t/tA"},
-                  {"Accept": "text/html", "X-Dira-Public-Url": "https://tA.dira.proofer.tech"}):
+                  {"Accept": "text/html", "X-Dira-Public-Url": "https://tA.dira.im"}):
             self.assertNotEqual(tunnel.forward("app", "app", req("/p/x", method="GET", headers=h))["status"], 308)
 
     def test_mcp_unchanged(self):

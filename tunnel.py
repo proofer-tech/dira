@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dira tunnel - 로컬 HTTP 서버를 dira.proofer.tech 중계로 외부에 연다 (P584-3).
+"""dira tunnel - 로컬 HTTP 서버를 dira.im 중계로 외부에 연다 (P584-3).
 
   dira tunnel <port>        전경. 공개 URL을 찍고 Ctrl-C까지 돈다
   dira tunnel mcp           대상 = ~/.config/dira/run/mcp.json 의 url
@@ -7,7 +7,7 @@
   dira tunnel down <이름>   중계의 터널을 지우고 로컬 파일을 지운다
   dira tunnel status        JSON 한 줄
 
-중계 주소는 env DIRA_RELAY_URL(기본 https://dira.proofer.tech). python3 표준 라이브러리만.
+중계 주소는 env DIRA_RELAY_URL(기본 https://dira.im). python3 표준 라이브러리만.
 """
 import base64
 import contextlib
@@ -34,7 +34,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
-DEFAULT_RELAY = "https://dira.proofer.tech"
+DEFAULT_RELAY = "https://dira.im"
 HOP = {"host", "connection", "transfer-encoding", "content-length", "keep-alive"}
 
 
@@ -1060,8 +1060,13 @@ def ensure_tunnel(name, target):
         d = json.loads(body)
         t = {k: d[k] for k in ("tunnel_id", "agent_token", "public_url")}
     t["target"] = target
+    # P610: 저장된 옛 공개 주소(dira.proofer.tech 또는 그 서브도메인)는 dira.im의 같은 꼴로 고쳐 쓴다
+    pu = t.get("public_url", "")
+    host = pu.split("/")[2] if pu.count("/") >= 2 else ""
+    if host == "dira.proofer.tech" or host.endswith(".dira.proofer.tech"):
+        t["public_url"] = pu.replace("dira.proofer.tech", "dira.im", 1)
     if name == "app" and "/t/" in t.get("public_url", ""):
-        t["public_url"] = "https://%s.dira.proofer.tech" % t["tunnel_id"]  # P591: 앱은 서브도메인 꼴
+        t["public_url"] = "https://%s.dira.im" % t["tunnel_id"]  # P591: 앱은 서브도메인 꼴
     write_json(tunnel_file(name), t)
     return t
 
