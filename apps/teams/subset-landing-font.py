@@ -57,7 +57,9 @@ def main():
     opts.name_IDs = ["*"]
     opts.name_languages = ["*"]
     opts.notdef_outline = True
-    opts.glyph_names = False
+    # 글리프 이름(post 포맷 2)을 지운 서브셋은 같은 외곽선인데도 크롬에서 안티에일리어싱이 갈렸다
+    # (통합본 전체를 이름 없이 다시 쓴 것만으로 차이가 났고, 이름을 남기면 0이었다).
+    opts.glyph_names = True
     opts.hinting = True
     opts.legacy_kern = True
     s = subset.Subsetter(opts)
