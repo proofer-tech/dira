@@ -9075,12 +9075,12 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P605-1 | 엔진 - `tunnel.py`에 표준 라이브러리 JWT 서명 검증(RS256 - ES256, 결정 6) 함수 + `test_tunnel.py` RFC 7515 예제 시험 | developer | - | 발행 예정 |
-| P605-2 | 엔진 - jwt-bearer 갈래, 키 받기 - 캐시, `jti`, `ema.json`, `kind: "ema"` grant와 게이트 재확인, 메타데이터(결정 2 - 3 - 4) + 시험 | developer | P605-1 | 발행 예정 |
-| P605-3 | 엔진 - 빠른 관리자 설정: `ema_issuer:manage` 인가, `ema_setup` 승인 파일, `dts_` 토큰, 설정 끝점, `iss` 리다이렉트(결정 5) + 시험 | developer | - | 발행 예정 |
-| P605-4 | 앱 - `ema_setup` 승인 카드와 설정 `Claude 자동 연결` 소절(`ema.json` 읽기 - 쓰기) + 테스트 | developer | - | 발행 예정 |
-| P605-5 | 매뉴얼 - `docs/mcp.md`(ko - en) `외부에서 쓰기`에 Claude 조직 자동 연결 절 | writer | - | 발행 예정 |
-| P605-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P605-2 P605-3 P605-4 | 발행 예정 |
+| P605-1 | 엔진 - `tunnel.py`에 표준 라이브러리 JWT 서명 검증(RS256 - ES256, 결정 6) 함수 + `test_tunnel.py` RFC 7515 예제 시험 | developer | - | 발행 `c32321c9` |
+| P605-2 | 엔진 - jwt-bearer 갈래, 키 받기 - 캐시, `jti`, `ema.json`, `kind: "ema"` grant와 게이트 재확인, 메타데이터(결정 2 - 3 - 4) + 시험 | developer | P605-1 | 발행 `6e19ab0e` |
+| P605-3 | 엔진 - 빠른 관리자 설정: `ema_issuer:manage` 인가, `ema_setup` 승인 파일, `dts_` 토큰, 설정 끝점, `iss` 리다이렉트(결정 5) + 시험 | developer | - | 발행 `717cb486` |
+| P605-4 | 앱 - `ema_setup` 승인 카드와 설정 `Claude 자동 연결` 소절(`ema.json` 읽기 - 쓰기) + 테스트 | developer | - | 발행 `6d915259` |
+| P605-5 | 매뉴얼 - `docs/mcp.md`(ko - en) `외부에서 쓰기`에 Claude 조직 자동 연결 절 | writer | - | 발행 `c81660e2` |
+| P605-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P605-2 P605-3 P605-4 | 발행 `dd4b36a1` |
 
 #### 수용조건
 
