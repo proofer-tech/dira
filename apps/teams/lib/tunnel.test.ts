@@ -125,3 +125,33 @@ test("P591: startTunnel(app)이 자식 환경에 DIRA_APP_PORT를 넣는다", as
     if (prev === undefined) delete process.env.DIRA_TUNNEL_PY; else process.env.DIRA_TUNNEL_PY = prev;
   }
 });
+
+test("P605-4: ema_setup 승인 파일은 kind로 구별되고 승인은 지금 MCP 카드처럼 decision을 쓴다", () => {
+  const now = Date.now();
+  put("pending/ema001.json", { kind: "ema_setup", client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata", client_name: "Claude", redirect_uri: "https://claude.ai/api/mcp/auth_callback", confirm: "ZZ99", created_at: new Date(now).toISOString() });
+  const c = T.listPending(dir, now).find((x) => x.id === "ema001");
+  assert.deepStrictEqual([c?.kind, c?.confirm], ["ema_setup", "ZZ99"]);
+  assert.strictEqual(T.decidePending("ema001", "approve", dir), true);
+  assert.strictEqual(JSON.parse(readFileSync(path.join(dir, "pending/ema001.json"), "utf8")).decision, "approve");
+});
+
+test("P605-4: ema.json 읽기 - 쓰기는 0600이고 다른 칸을 유지하며 정규식 밖 발급자는 거절한다", () => {
+  const f = path.join(dir, "ema.json");
+  assert.deepStrictEqual(T.readEma(dir), { issuer: "", emails: [] });
+  assert.strictEqual(T.setEmaIssuer("https://evil.example/issuers/abc", dir), false);
+  assert.strictEqual(T.setEmaIssuer("https://identity.anthropic.com/issuers/a/b", dir), false);
+  put("ema.json", { issuer: "", emails: [], set_at: "", extra: 1 });
+  assert.strictEqual(T.setEmaIssuer("https://identity.anthropic.com/issuers/abc_1", dir), true);
+  assert.strictEqual(T.addEmaEmail(" A@Example.com ", dir), true);
+  assert.strictEqual(T.addEmaEmail("a@example.com", dir), true); // 중복 무시
+  assert.strictEqual(T.addEmaEmail("not-an-email", dir), false);
+  let j = JSON.parse(readFileSync(f, "utf8"));
+  assert.deepStrictEqual([j.issuer, j.emails, j.extra], ["https://identity.anthropic.com/issuers/abc_1", ["a@example.com"], 1]);
+  assert.ok(j.set_at);
+  assert.strictEqual(statSync(f).mode & 0o777, 0o600);
+  assert.strictEqual(T.removeEmaEmail("A@example.com", dir), true);
+  assert.strictEqual(T.removeEmaEmail("a@example.com", dir), false);
+  assert.strictEqual(T.setEmaIssuer("", dir), true);
+  j = JSON.parse(readFileSync(f, "utf8"));
+  assert.deepStrictEqual([j.issuer, j.emails], ["", []]);
+});

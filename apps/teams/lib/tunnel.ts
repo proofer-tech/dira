@@ -18,10 +18,11 @@ export type RemoteView = { on: boolean; mcpUrl: string | null; staticToken: bool
 export type PendingCard = {
   id: string; clientName: string; host: string; confirm: string; createdAt: string;
   /** P585: `kind: "guest"` 승인 파일이면 손님 카드다. `clientName`은 손님이 적은 이름, `project`는 `next`의 `/p/<id>`. */
-  kind: "mcp" | "guest"; project: string;
+  kind: "mcp" | "guest" | "ema_setup"; project: string;
 };
 export type GuestInfo = { name: string; project: string; scope: "view" | "edit" };
 export type GrantRow = { grantId: string; clientName: string; createdAt: string; lastUsedAt: string; guest: GuestInfo | null };
+export type EmaView = { issuer: string; emails: string[] };
 export type HostingView = { on: boolean; publicUrl: string | null };
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -100,7 +101,7 @@ export function listPending(dir = tunnelDir(), now = Date.now(), hroot?: string)
         ? cleanGuestName(String(rec.guest_name ?? ""))
         : typeof rec.client_name === "string" && rec.client_name ? rec.client_name : String(rec.client_id ?? ""),
       host: hostOf(rec.redirect_uri),
-      kind: guest ? "guest" : "mcp",
+      kind: guest ? "guest" : rec.kind === "ema_setup" ? "ema_setup" : "mcp",
       project: guest && SAFE_ID.test(String(rec.project ?? "")) ? String(rec.project) : "",
       confirm,
       createdAt: typeof rec.created_at === "string" ? rec.created_at : "",
@@ -257,4 +258,54 @@ export function stopTunnel(dir = tunnelDir(), target: "mcp" | "app" = "mcp") {
     child.on("error", () => {});
     child.unref();
   } else rmSync(path.join(dir, `${target}.json`), { force: true });
+}
+
+/** P605-4 Claude 자동 연결: `ema.json` `{issuer, emails, set_at}`(0600). tunnel.py가 같은 파일을 게이트마다 읽는다.
+ *  쓸 때는 읽은 객체를 펼쳐 다른 칸을 유지한다. 신뢰 경계: 발급자는 정규식, 주소는 `EMAIL_RE`로 서버에서 거른다. */
+export const EMA_ISSUER_RE = /^https:\/\/identity\.anthropic\.com\/issuers\/[A-Za-z0-9_-]{1,100}$/;
+const EMAIL_RE = /^[^\s@,;<>"]{1,64}@[^\s@,;<>"]{1,255}$/;
+
+const readEmaRaw = (dir: string): Record<string, unknown> => {
+  const rec = readJson(path.join(dir, "ema.json"));
+  return rec && typeof rec === "object" && !Array.isArray(rec) ? (rec as Record<string, unknown>) : {};
+};
+
+export function readEma(dir = tunnelDir()): EmaView {
+  const r = readEmaRaw(dir);
+  return {
+    issuer: typeof r.issuer === "string" ? r.issuer : "",
+    emails: Array.isArray(r.emails) ? r.emails.filter((e): e is string => typeof e === "string") : [],
+  };
+}
+
+const writeEma = (dir: string, patch: Record<string, unknown>) => {
+  const r = readEmaRaw(dir);
+  const v = readEma(dir);
+  atomicWrite(path.join(dir, "ema.json"), JSON.stringify({ set_at: "", ...r, issuer: v.issuer, emails: v.emails, ...patch }));
+};
+
+/** 발급자 저장(빈 문자열 = 지우기). 정규식 밖이면 false. */
+export function setEmaIssuer(issuer: string, dir = tunnelDir()): boolean {
+  const v = issuer.trim();
+  if (v !== "" && !EMA_ISSUER_RE.test(v)) return false;
+  writeEma(dir, { issuer: v, set_at: new Date().toISOString() });
+  return true;
+}
+
+/** 허용 이메일 추가: 소문자로 맞추고 중복은 무시(true). 모양이 틀리면 false. */
+export function addEmaEmail(email: string, dir = tunnelDir()): boolean {
+  const e = email.trim().toLowerCase();
+  if (!EMAIL_RE.test(e)) return false;
+  const v = readEma(dir);
+  if (!v.emails.some((x) => x.toLowerCase() === e)) writeEma(dir, { emails: [...v.emails, e] });
+  return true;
+}
+
+export function removeEmaEmail(email: string, dir = tunnelDir()): boolean {
+  const e = email.trim().toLowerCase();
+  const v = readEma(dir);
+  const next = v.emails.filter((x) => x.toLowerCase() !== e);
+  if (next.length === v.emails.length) return false;
+  writeEma(dir, { emails: next });
+  return true;
 }

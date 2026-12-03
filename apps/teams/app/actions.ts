@@ -7,8 +7,8 @@
  *  검증은 `lib/projects.ts`에 있고 여기서 다시 하지 않는다 — 실패 문구도 거기 있다. 이 파일이
  *  하는 일은 Error를 **직렬화 가능한 결과로 바꾸는 것**뿐이다(클라이언트로 Error는 못 넘어간다). */
 import {
-  claudeCodeCommand, createPrereg, createStaticToken, decidePending, listGrants, listPending, readHosting, readRemote,
-  revokeGrant, setGuestScope, startTunnel, stopTunnel,
+  addEmaEmail, claudeCodeCommand, createPrereg, createStaticToken, decidePending, listGrants, listPending, readEma, readHosting, readRemote,
+  removeEmaEmail, revokeGrant, setEmaIssuer, setGuestScope, startTunnel, stopTunnel,
 } from "@/lib/tunnel";
 import { headers } from "next/headers";
 import { guestFromHeaders } from "@/lib/guest";
@@ -712,7 +712,7 @@ export async function readMcpAction(): Promise<{ status: McpStatus; stdio: strin
 /** P584-5 외부 접속. 화면에 나가는 값은 서버가 `lib/tunnel.ts`로 읽은 것뿐이다(파일 모양은 P584 §값). */
 export async function readRemoteAction() {
   const r = readRemote();
-  return { ...r, claudeCode: r.mcpUrl ? claudeCodeCommand(r.mcpUrl) : null, pending: listPending(), grants: listGrants() };
+  return { ...r, claudeCode: r.mcpUrl ? claudeCodeCommand(r.mcpUrl) : null, pending: listPending(), grants: listGrants(), ema: readEma() };
 }
 /** 호스트만 부를 수 있다. 손님 판정의 1차는 `proxy.ts`(`guest-scope.ts` 표)이고, 이 가드는 표가 새도 설정 쓰기가 안 열리게 하는 2차다. */
 async function ownerOnly() {
@@ -731,6 +731,11 @@ export async function decideMcpAction(
 ): Promise<boolean> {
   await ownerOnly();
   return decidePending(id, decision, undefined, guest);
+}
+/** P605-4: `ema.json` 변경. 화면이 넘긴 값은 lib가 다시 검사한다. */
+export async function emaAction(op: "issuer" | "add" | "remove", value: string): Promise<boolean> {
+  await ownerOnly();
+  return op === "issuer" ? setEmaIssuer(value) : op === "add" ? addEmaEmail(value) : removeEmaEmail(value);
 }
 export async function revokeGrantAction(grantId: string): Promise<boolean> {
   await ownerOnly();

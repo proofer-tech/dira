@@ -52,6 +52,7 @@ import {
   setGuestScopeAction,
   revokeGrantAction,
   setRemoteAction,
+  emaAction,
   readEmergencyStopAction,
   enableEmergencyStopAction,
   disableEmergencyStopAction,
@@ -458,7 +459,7 @@ function AnalyticsSection({ className }: { className?: string }) {
 }
 
 /** 승인 카드 하나. P584 MCP 카드와 P585 손님 카드(`kind: "guest"`)를 같이 그린다 - 손님 카드만 이름 고치기와 범위 고르기가 붙는다. */
-function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host: string; confirm: string; kind: "mcp" | "guest"; project: string }; onDone: () => void }) {
+function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host: string; confirm: string; kind: "mcp" | "guest" | "ema_setup"; project: string }; onDone: () => void }) {
   const t = useT();
   const [name, setName] = useState(c.clientName);
   const [scope, setScope] = useState<"view" | "edit">("view");
@@ -466,7 +467,7 @@ function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host:
   return (
     <div data-setting={guest ? "guest.approve" : "mcp.approve"} className="space-y-2 rounded-md border border-primary/40 bg-muted/50 p-3">
       <p className="text-sm font-medium">
-        {guest ? `${t("settings.guest.approve.title")} - ${c.clientName} (${c.confirm})` : t("settings.mcp.approve.title")}
+        {guest ? `${t("settings.guest.approve.title")} - ${c.clientName} (${c.confirm})` : t(c.kind === "ema_setup" ? "settings.mcp.approve.ema.title" : "settings.mcp.approve.title")}
       </p>
       {guest ? (
         <>
@@ -500,6 +501,7 @@ function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host:
         </>
       ) : (
         <>
+          {c.kind === "ema_setup" && <p className="text-sm">{t("settings.mcp.approve.ema.body")}</p>}
           <p className="text-sm">
             {c.clientName}
             {c.host && <span className="text-muted-foreground"> ({c.host})</span>}
@@ -516,6 +518,43 @@ function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host:
         <Button size="sm" variant="outline" onClick={() => void decideMcpAction(c.id, "deny").then(onDone)}>
           {t("settings.mcp.approve.deny")}
         </Button>
+      </div>
+    </div>
+  );
+}
+
+/** P605-4 `Claude 자동 연결` 소절: 발급자 한 줄과 허용 이메일 목록. 모든 변경은 `emaAction` 한 길로 `ema.json`에 간다. */
+function EmaSection({ ema, refresh }: { ema: { issuer: string; emails: string[] }; refresh: () => void }) {
+  const t = useT();
+  const [issuer, setIssuer] = useState("");
+  const [email, setEmail] = useState("");
+  const [bad, setBad] = useState(false);
+  const run = (op: "issuer" | "add" | "remove", v: string, after?: () => void) =>
+    void emaAction(op, v).then((ok) => { setBad(!ok && op === "issuer"); if (ok) after?.(); refresh(); });
+  const input = "h-8 grow rounded-md border bg-background px-2 text-sm";
+  return (
+    <div className="space-y-2" data-setting="mcp.ema">
+      <p className="text-sm font-medium">{t("settings.mcp.ema.title")}</p>
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span data-setting="mcp.ema.issuer" className="break-all">{ema.issuer || t("settings.mcp.ema.none")}</span>
+        {ema.issuer && <Button size="sm" variant="outline" onClick={() => run("issuer", "")}>{t("settings.mcp.ema.clear")}</Button>}
+      </div>
+      <div className="flex gap-2">
+        <input value={issuer} onChange={(e) => setIssuer(e.target.value)} placeholder={t("settings.mcp.ema.issuer")} aria-label={t("settings.mcp.ema.issuer")} className={input} />
+        <Button size="sm" variant="outline" disabled={!issuer.trim()} onClick={() => run("issuer", issuer, () => setIssuer(""))}>{t("settings.mcp.ema.save")}</Button>
+      </div>
+      {bad && <p className="text-xs text-destructive">{t("settings.mcp.ema.invalid")}</p>}
+      <p className="text-xs text-muted-foreground">{t("settings.mcp.ema.emails")}</p>
+      {ema.emails.length === 0 && <p className="text-xs text-muted-foreground">{t("settings.mcp.ema.emailsEmpty")}</p>}
+      {ema.emails.map((e) => (
+        <div key={e} className="flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-sm">
+          <span className="break-all">{e}</span>
+          <Button size="sm" variant="outline" onClick={() => run("remove", e)}>{t("settings.mcp.ema.remove")}</Button>
+        </div>
+      ))}
+      <div className="flex gap-2">
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("settings.mcp.ema.emails")} aria-label={t("settings.mcp.ema.emails")} className={input} />
+        <Button size="sm" variant="outline" disabled={!email.trim()} onClick={() => run("add", email, () => setEmail(""))}>{t("settings.mcp.ema.add")}</Button>
       </div>
     </div>
   );
@@ -752,6 +791,7 @@ function McpSection({ className }: { className?: string }) {
                   </Button>
                 </div>
               ))}
+              <EmaSection ema={remote.ema} refresh={refresh} />
               <details>
                 <summary className="cursor-pointer text-xs text-muted-foreground">{t("settings.mcp.prereg.make")}</summary>
                 <div className="space-y-2 pt-2">
