@@ -260,9 +260,10 @@ test("layoutGraph: 1,000 이하는 옛 식과 같은 좌표, 초과는 옛 식�
     const mean = a12.reduce((s, p, i) => s + Math.hypot(p.x - b12[i].x, p.y - b12[i].y), 0) / 1200;
     console.log(`1200 mean diff ${mean}`);
     assert.ok(mean < 1, `mean=${mean}`);
-    const t0 = Date.now();
+    const c0 = process.cpuUsage(); // 병렬로 도는 다른 시험에 흔들리지 않게 CPU 시간으로 잰다
     layoutGraph(3000, ringEdges(3000), { seed: 1 });
-    const ms = Date.now() - t0;
+    const c1 = process.cpuUsage(c0);
+    const ms = Math.round((c1.user + c1.system) / 1000);
     console.log(`3000 nodes: ${ms} ms`);
     assert.ok(ms < 3000, `${ms} ms`);
   });
