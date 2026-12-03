@@ -694,11 +694,11 @@ and the page waits for your approval. At the same time the dira app raises the r
 - A system notification `MCP connection request - <client name> (<confirmation code>)`. Clicking it
   opens the `MCP` section of settings.
 - A card at the very top of the `MCP` section. It has the client name, the host of the address it
-  will return to, the confirmation code, and `Approve` and `Reject` buttons.
+  will return to, the confirmation code, and `Approve` and `Deny` buttons.
 
 **First check that the confirmation code on the card matches the one on the browser's authorization
 page.** If they match, press `Approve`. The authorization page returns to the client and the
-connection is done. If the codes differ, or you didn't start a connection, press `Reject`. It may be a
+connection is done. If the codes differ, or you didn't start a connection, press `Deny`. It may be a
 request sent by someone else who knows the public URL. If you press nothing within 5 minutes, the
 request expires and the authorization page shows an expiry notice. Then start the connection again
 from the client.
@@ -729,6 +729,84 @@ The connected apps list in the `MCP` section shows each client you approved, wit
 it connected, and the time it was last used. If you no longer use a client or see one you don't
 recognize, press `Disconnect` on its row. That client's next request is rejected with `401`, and to use
 it again you have to get approval from the start.
+
+### Letting Claude organization members connect without approval
+
+If you use a Claude Team or Enterprise organization, you can add the public MCP URL as the
+organization's custom connector and turn on auto-connect. Members on your allow list then connect
+without the authorization page and without approval in the app. You, the owner, approve once, when
+you set it up.
+
+Check the conditions first.
+
+- The Claude organization has to be on a Team or Enterprise plan. Individual plans don't have
+  auto-connect.
+- `External access` has to be on for this Mac. The `Claude auto-connect` subsection of the settings
+  `MCP` section only appears while external access is on.
+- If the allowed email list is empty, nobody connects automatically. Even after an issuer is
+  registered, you have to add at least one address.
+- A member who connects automatically gets the same rights as a client you approved. They can use
+  every MCP tool you can. Only add addresses of people you trust.
+
+#### 1. Adding it as a custom connector
+
+On the connectors screen of your Claude organization settings, add a custom connector and put the
+public MCP URL in the URL field. Don't write any headers or tokens.
+
+```
+https://dira.proofer.tech/t/<tunnel ID>/mcp
+```
+
+#### 2. Turning on auto-connect
+
+Open the connector you added and find the `Auto-connect` row. In that row, choose `Claude-issued` as
+the issuer and press `Connect`. The dira authorization page opens in the browser with a four-character
+confirmation code.
+
+#### 3. Approving in the dira app
+
+At the same time, a `Claude auto-connect setup request` card appears at the top of the dira settings
+`MCP` section. It reads:
+
+> If you approve, members of this Claude organization on the allow list below connect without approval. The current organization is replaced.
+
+As in [Checking the code before you approve](#checking-the-code-before-you-approve), check that the
+code on the card matches the code on the browser page, then press `Approve`. Claude registers the
+organization's issuer with dira, and that issuer URL appears in the `Claude auto-connect`
+subsection. If another organization was registered, the new one replaces it. If you didn't start the
+request, press `Deny`.
+
+#### 4. Adding allowed emails
+
+In the allowed email list of the `Claude auto-connect` subsection, enter the Claude account address
+of a member who may connect and press `Add`. Add one line per person. Case doesn't matter, but the
+whole address has to match.
+
+From now on, that member connects as soon as they use the connector in Claude. A member not on the
+list is refused, and the reason reads `email not allowed in dira settings`. To let that member in,
+add their address. `Test connection` on the Claude connector screen tells you whether an address on
+the allow list connects.
+
+#### 5. Disconnecting
+
+- **One person** - press `Delete` on that address's row in the allowed email list.
+- **The whole organization** - press `Clear` next to the registered issuer URL. The subsection then
+  shows that no organization is registered.
+
+Either way, that member's next request is rejected with `401`. It doesn't wait for the token to
+expire.
+
+#### Entering the issuer URL yourself
+
+You can also skip steps 2 and 3 and enter the issuer URL directly, if you already know your
+organization's issuer URL. Paste it into the input in the `Claude auto-connect` subsection and press
+`Save`. No approval card appears this way.
+
+```
+https://identity.anthropic.com/issuers/<issuer ID>
+```
+
+An address of any other shape isn't saved. After saving, continue from step 4.
 
 ### Opening another local server - `dira tunnel`
 
