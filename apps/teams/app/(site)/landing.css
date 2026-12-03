@@ -129,7 +129,9 @@ h1, h2, h3, h4, h5, h6, li, p { overflow-wrap: break-word; }
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
   /* 본문도 같은 처리다 — 얼굴을 앞에 세우고 종전 스택을 폴백으로 그대로 남긴다.
      `--mono`는 무수정이다(P149 규칙 ⑧ — 등폭 Geist Mono에 워드마크와 앱 캡처가 걸려 있다). */
-  --sans: "Wanted Sans Variable", -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+  /* 웹폰트 바로 뒤에 글자 폭을 맞춘 대체 폰트 얼굴을 세운다(PRF-2109, 얼굴은 `landing-font.css`).
+     폰트가 도착해 바뀌는 순간 히어로 줄바꿈이 그대로다. `local()`이 안 잡히면 종전 스택이 그린다. */
+  --sans: "Wanted Sans Variable", "Wanted Sans Fallback", "Wanted Sans Fallback Roboto", "Wanted Sans Fallback KR Apple", "Wanted Sans Fallback KR Win", "Wanted Sans Fallback KR Android", -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Segoe UI", sans-serif;
   --maxw: 1080px;
   /* 앱 셸 헤더(`ShellHeader`의 `h-12`)와 값을 맞춘다 — P382-1, §비주얼 §77 §바꾸는 값 ①. */
   --nav: 48px;

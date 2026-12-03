@@ -117,10 +117,12 @@ test("split 범위 ∪ 통합본 범위가 통합본 cmap과 정확히 같고, �
  *  카피의 글자가 전부 들어 있어야 한 파일 안에서 커닝이 통합본과 같다. 카피에 새 글자가 들어와
  *  둘째 테스트가 깨지면 `python3 apps/teams/subset-landing-font.py`를 다시 돌린다. */
 const landingCss = readFileSync("app/(site)/landing-font.css", "utf8");
-const landingFace = [...landingCss.matchAll(/@font-face\s*{([^}]*)}/g)].map((m) => m[1]);
+const landingFaces = [...landingCss.matchAll(/@font-face\s*{([^}]*)}/g)].map((m) => m[1]);
+const landingFace = landingFaces.filter((f) => /font-family:\s*"Wanted Sans Variable"/.test(f));
 
 test("랜딩 서브셋 범위는 파일 cmap과 정확히 같고 landing.tsx만 문다", () => {
   assert.strictEqual(landingFace.length, 1);
+  assert.match(landingFaces[0], /"Wanted Sans Variable"/, "subset-landing-font.py는 첫 얼굴의 범위만 고친다");
   const cmap = [...woff2Cmap(`${FONTS}/WantedSansVariable.landing.woff2`)].sort((a, b) => a - b);
   const rs = rangeOf(landingFace[0]);
   const inRange: number[] = [];
@@ -137,4 +139,27 @@ test("랜딩 카피(landing.* ko·en)의 글자가 서브셋에 다 있다", asy
   const text = [ko, en].flatMap((d) => Object.entries(d).filter(([k]) => k.startsWith("landing.")).map(([, v]) => v)).join("");
   const missing = [...new Set(text)].filter((ch) => full.has(ch.codePointAt(0)!) && !sub.has(ch.codePointAt(0)!));
   assert.deepStrictEqual(missing, [], "subset-landing-font.py 를 다시 돌린다");
+});
+
+/** PRF-2110 — 랜딩 대체 폰트 얼굴(PRF-2109 스펙). 웹폰트 도착 전 화면이 도착 후와 줄 수가 같으려면
+ *  `--sans`에서 웹폰트 바로 뒤에 보정 얼굴이 서야 하고, 값은 스펙과 글자 단위로 같아야 한다. */
+test("랜딩 --sans는 웹폰트 뒤에 보정 대체 얼굴을 세우고 얼굴 값은 PRF-2109 스펙과 같다", () => {
+  const sans = readFileSync("app/(site)/landing.css", "utf8").match(/--sans:([^;]*);/)![1].trim();
+  assert.strictEqual(sans, '"Wanted Sans Variable", "Wanted Sans Fallback", "Wanted Sans Fallback Roboto", "Wanted Sans Fallback KR Apple", "Wanted Sans Fallback KR Win", "Wanted Sans Fallback KR Android", -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Segoe UI", sans-serif');
+  const norm = (f: string) => f.replace(/\s+/g, " ").trim();
+  const KR = "unicode-range: U+1100-11FF, U+3130-318F, U+AC00-D7A3; ";
+  const spec = [
+    'font-family: "Wanted Sans Fallback"; font-weight: 400 549; src: local("Arial"), local("ArialMT"); size-adjust: 104.6%; ascent-override: 91.0%; descent-override: 23.1%; line-gap-override: 0%;',
+    'font-family: "Wanted Sans Fallback"; font-weight: 550 1000; src: local("Arial Bold"), local("Arial-BoldMT"); size-adjust: 103.5%; ascent-override: 92.0%; descent-override: 23.3%; line-gap-override: 0%;',
+    `font-family: "Wanted Sans Fallback KR Win"; font-weight: 400 549; src: local("Malgun Gothic"), local("MalgunGothic"); ${KR}size-adjust: 86.4%; ascent-override: 110.2%; descent-override: 27.9%; line-gap-override: 0%;`,
+    `font-family: "Wanted Sans Fallback KR Win"; font-weight: 550 1000; src: local("Malgun Gothic Bold"), local("MalgunGothicBold"); ${KR}size-adjust: 86.4%; ascent-override: 110.2%; descent-override: 27.9%; line-gap-override: 0%;`,
+  ];
+  const faces = landingFaces.map(norm);
+  for (const s of spec) assert.ok(faces.includes(s), s);
+  // 스택의 대체 패밀리마다 레귤러, 볼드 두 얼굴이 있고, 한글 얼굴은 한글 범위만 맡는다.
+  for (const fam of ["Wanted Sans Fallback", "Wanted Sans Fallback Roboto", "Wanted Sans Fallback KR Apple", "Wanted Sans Fallback KR Win", "Wanted Sans Fallback KR Android"]) {
+    const mine = faces.filter((f) => f.startsWith(`font-family: "${fam}";`));
+    assert.deepStrictEqual(mine.map((f) => f.match(/font-weight: ([^;]*);/)![1]), ["400 549", "550 1000"], fam);
+    for (const f of mine) assert.strictEqual(f.includes(KR), fam.includes(" KR "), fam);
+  }
 });

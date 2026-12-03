@@ -75,7 +75,8 @@ def main():
     font.save(OUT)
     got = set(TTFont(OUT).getBestCmap())
     css = open(CSS, encoding="utf-8").read()
-    css = re.sub(r"unicode-range:[^;]*;", f"unicode-range: {ranges(got)};", css)
+    # 첫 얼굴(원티드산스)만 고친다. 뒤의 대체 폰트 얼굴(PRF-2110)은 한글 범위를 따로 가진다.
+    css = re.sub(r"unicode-range:[^;]*;", f"unicode-range: {ranges(got)};", css, count=1)
     open(CSS, "w", encoding="utf-8").write(css)
     print(f"{len(got)} chars, {os.path.getsize(OUT)} B -> {os.path.relpath(OUT, TEAMS)}")
 
