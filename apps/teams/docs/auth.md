@@ -1,3 +1,7 @@
+---
+title: "인증: Claude Code 장기 토큰 설정"
+description: "디라(dira) 워커가 쓰는 Claude Code 장기 토큰을 브라우저로 발급해 넣는 법입니다. Codex 같은 다른 CLI 워커의 인증도 함께 다룹니다."
+---
 # 인증
 
 디라(dira) 워커가 쓰는 장기 토큰은 Claude 전용입니다. 엔진이 `codex` 같은 다른 CLI인 워커는 토큰 파일을

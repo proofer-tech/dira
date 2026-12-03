@@ -1,3 +1,7 @@
+---
+title: "Troubleshooting: from symptom to cause"
+description: "When dira gets stuck, start from the symptom and work back to the cause: tickets missing from the board, tickets nobody takes, sessions that die at once."
+---
 # Troubleshooting
 
 This chapter goes from the symptom down to the cause. Someone who is stuck arrives holding

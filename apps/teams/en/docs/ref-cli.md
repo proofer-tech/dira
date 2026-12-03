@@ -1,3 +1,7 @@
+---
+title: "CLI reference: worker scripts and tickets.py"
+description: "dira commands come in two layers: the worker script you run and the tickets.py helper it calls. Every command is listed with its arguments and exit codes."
+---
 # CLI
 
 Two layers. The worker script is the entry point a person calls, and `tickets.py` is a helper that

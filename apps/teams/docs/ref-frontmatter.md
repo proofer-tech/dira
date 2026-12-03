@@ -1,3 +1,7 @@
+---
+title: "티켓 frontmatter 필드 레퍼런스"
+description: "디라(dira) 티켓 머리말의 frontmatter 필드 레퍼런스입니다. 사람이 쓰는 필드와 엔진이 쓰는 필드를 나누고, 미리 채우면 안 되는 값을 표시했습니다."
+---
 # frontmatter 필드
 
 디라(dira) 티켓에서 사람이 쓰는 필드는 디스패처와 엔진이 쓰는 필드와 구분됩니다([티켓이 지나는 상태](/docs/states)가

@@ -1,3 +1,7 @@
+---
+title: "Workers: scripts that start Claude Code sessions"
+description: "A dira worker is a shell script that wakes every 30 seconds, takes one open ticket and starts a Claude Code session on it. Learn to read the worker screen."
+---
 # Workers
 
 **A worker is a shell script that wakes up every 30 seconds, scans the queue, takes one open

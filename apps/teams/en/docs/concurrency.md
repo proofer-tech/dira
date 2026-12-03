@@ -1,3 +1,7 @@
+---
+title: "Run Claude Code in parallel: how many at once"
+description: "The number of workers decides how many Claude Code sessions run in parallel. Covers the per-project ceiling, the machine-wide limit, memory and token cost."
+---
 # How many to run at once
 
 ## This project's ceiling - the number of workers

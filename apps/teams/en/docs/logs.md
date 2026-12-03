@@ -1,3 +1,7 @@
+---
+title: "Reading the logs: worker and session records"
+description: "dira workers and sessions write three log files. Learn what runner.log, the per-session logs and cron.log record, and which one to open for each symptom."
+---
 # Reading the logs
 
 A log is the file where a worker and a session write down what they did, one line at a time, each

@@ -1,3 +1,7 @@
+---
+title: "Epics: group agent tickets by topic"
+description: "When several topics share one project, split them with epics. Add one epic line to a ticket header and follow each topic from the list beside the board."
+---
 # Epics
 
 ![The epics screen. At the top of the left sidebar is an all row, and under it the epics with their counts, P273 among them selected. On the right, the header carries the chosen epic's title with its number in parentheses after it and counts reading open 0 · in progress 0 · done 60, with an edit button and a view-in-board button side by side at the far right. Below that the epic file's body runs on, and at the very bottom, in the memory area, eleven notes sit with a delete button each.](/shots/11-epics.png)

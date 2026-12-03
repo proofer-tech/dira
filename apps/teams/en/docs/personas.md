@@ -1,3 +1,7 @@
+---
+title: "Personas: role prompts for Claude Code agents"
+description: "A persona is the role document at the front of every Claude Code session prompt. It sets who does the work, like pm, developer or QA. Edit it in the app."
+---
 # Personas
 
 A session receives more than the ticket. The first thing in its prompt is **who is doing this

@@ -1,3 +1,7 @@
+---
+title: "Worker environment variables reference"
+description: "The environment variables that override tick.sh defaults in a dira worker file, each with its default and purpose, plus where secrets like API tokens go."
+---
 # Worker environment variables
 
 Set a value in the worker file **before** it sources `tick.sh` and it overrides the default. The
