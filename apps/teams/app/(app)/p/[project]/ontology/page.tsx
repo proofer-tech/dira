@@ -38,6 +38,7 @@ import { t, type Locale } from "@/lib/i18n";
 import { buildVault } from "@/lib/markdown-wikilinks";
 import type { FrontmatterCandidates } from "@/lib/markdown-frontmatter-rows";
 import { fmScalar, isDiraFormat, needsMigration, nodeViewLink, parseCitations, parseTypeProperties, type OntologyMetrics } from "@/lib/ontology";
+import { capGraph } from "@/lib/ontology-graph";
 import { readMany, loadMetrics, loadObjectTitles, loadOntologyGraph } from "@/lib/ontology-load";
 import { OntologyMigrationStart } from "@/components/projects-ui";
 import { OntologyMap } from "@/components/ontology-map";
@@ -439,6 +440,7 @@ async function MapSection({
   if (!loaded) {
     return <p className="text-sm text-muted-foreground">{sidebarOff ? t(locale, "ontology.picker.collapsed") : t(locale, "ontology.picker.expanded")}</p>;
   }
+  const capped = capGraph(loaded.graph);
   return (
     <div className="space-y-2">
       {loaded.read < loaded.total && (
@@ -446,7 +448,7 @@ async function MapSection({
           {t(locale, "ontology.map.partial").replace("{n}", String(loaded.total)).replace("{m}", String(loaded.read))}
         </p>
       )}
-      <OntologyMap graph={loaded.graph} projectId={projectId} sidebarOff={sidebarOff} />
+      <OntologyMap graph={capped.graph} total={capped.total} projectId={projectId} sidebarOff={sidebarOff} />
     </div>
   );
 }

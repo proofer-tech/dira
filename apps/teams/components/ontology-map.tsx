@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { useT } from "@/components/language-provider";
 import { useTrackedRouter } from "@/lib/route-pending";
-import { ALPHA_STOP, DRAG_ALPHA, capGraph, initialLayout, nextAlpha, stepLayout, type GraphNode, type OntologyGraph, type Point } from "@/lib/ontology-graph";
+import { ALPHA_STOP, DRAG_ALPHA, initialLayout, nextAlpha, stepLayout, type GraphNode, type OntologyGraph, type Point } from "@/lib/ontology-graph";
 
 const PALETTE = ["blue", "orange", "teal", "pink", "yellow", "violet", "green", "sky"];
 const MIN_K = 0.25;
@@ -104,11 +104,10 @@ function LegendItem({
   );
 }
 
-export function OntologyMap({ graph: fullGraph, projectId, sidebarOff }: { graph: OntologyGraph; projectId: string; sidebarOff: boolean }) {
+export function OntologyMap({ graph, total, projectId, sidebarOff }: { graph: OntologyGraph; total: number; projectId: string; sidebarOff: boolean }) {
   const t = useT();
   const router = useTrackedRouter();
-  // 2,000개 초과는 차수 높은 순으로 자른다(P603 결정 6) - 이후 모든 곳이 자른 그래프만 본다.
-  const { graph, total } = useMemo(() => capGraph(fullGraph), [fullGraph]);
+  // 2,000개 초과는 서버가 차수 높은 순으로 잘라 보낸다(P603 결정 6) - total은 자르기 전 노드 수다.
   const { nodes, edges, flat, legend } = graph;
 
   const typeColor = useMemo(() => {
