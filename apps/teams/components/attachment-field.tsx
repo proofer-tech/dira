@@ -256,7 +256,7 @@ export function AttachmentButton({ att, locked }: { att: Attachments; locked?: b
       />
       <InputGroupButton
         aria-disabled={off}
-        className="aria-disabled:opacity-50"
+        className="shrink-0 whitespace-nowrap aria-disabled:opacity-50"
         onClick={() => {
           if (!off) picker.current?.click();
         }}

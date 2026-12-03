@@ -1811,7 +1811,7 @@ export function HomeUI({
                     이유로 답 `1.(a-2)`가 걷어냈다. `Label` 낱말은 화면에서 빠지고 `sr-only`
                     하나로 남는다(새 i18n 키 0개 — 기존 `home.personaLabel`을 그대로 쓴다). */}
                 {personaLocked ? (
-                  <span className="text-xs text-muted-foreground">
+                  <span className="min-w-0 truncate whitespace-nowrap text-xs text-muted-foreground" title={personaChoice}>
                     <span className="sr-only">{t("home.personaLabel")}</span>
                     {personaChoice}
                   </span>
@@ -1826,8 +1826,8 @@ export function HomeUI({
                         if (typeof v === "string" && v) void (async () => apply(await clearHome(project, v)))();
                       }}
                     >
-                      <SelectTrigger id="home-persona" size="sm" className="text-xs">
-                        <SelectValue>{personaChoice}</SelectValue>
+                      <SelectTrigger id="home-persona" size="sm" className="min-w-0 text-xs" title={personaChoice}>
+                        <SelectValue className="min-w-0"><span className="truncate">{personaChoice}</span></SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {personas.map((p) => (
@@ -1854,7 +1854,7 @@ export function HomeUI({
                 ) : null}
                 {/* `bg-muted`를 깔지 않는다 — `--muted-foreground`가 라이트 4.34로 AA 미달이다(§21).
                     `ml-auto`가 여기 걸려서 1차 버튼이 줄의 가장 오른쪽이다(§4-3). */}
-                <kbd className="ml-auto border px-1 font-mono text-xs text-muted-foreground">
+                <kbd className="ml-auto shrink-0 whitespace-nowrap border px-1 font-mono text-xs text-muted-foreground">
                   {formatCombo(sendCombo)}
                 </kbd>
                 {/* **`disabled`가 아니라 `aria-disabled`다**(§21 실측 — `InputGroup`의 흐림이
@@ -1867,7 +1867,7 @@ export function HomeUI({
                   // `readOnly`(워커 세션)·`pendingSchedule`은 무수정 — 걸 자식이 없다. 잠기는
                   // 셋째 문은 `starting`(자기 요청이 나가 있는 동안)이다 — §24 §입력 form 표.
                   aria-disabled={empty || readOnly || pendingSchedule !== null || starting}
-                  className="aria-disabled:opacity-50"
+                  className="shrink-0 whitespace-nowrap aria-disabled:opacity-50"
                 >
                   <Send aria-hidden />
                   {starting ? t("home.sending") : t("home.send")}
@@ -2338,11 +2338,12 @@ function WorkerNote({ project, worker }: { project: string; worker: WorkerSessio
  *  셋째 값 — 위 `<WorkerNote>`와 한 자리를 다투지 않는다(대화 · 워커 세션이 배타적이다).
  *  라벨 없이 가운뎃점으로 잇는다(`엔진:` · `모델:`을 안 쓴다 — §0-9). **모델을 모르면 그 칸이
  *  빠진다**(`claude · <세션 id>` 둘로) — `filter(Boolean)`이 그 판정이다. 세션 id는 안 자른다
- *  (식별자다 — `break-words`가 좁은 창에서 하이픈으로 접는다, `truncate`가 아니다). */
+ *  (식별자다) - 좁으면 말줄임으로 자르고 `title`이 전체를 보인다. */
 function SessionInfo({ sessionId, model }: { sessionId: string; model?: string }) {
+  const info = ["claude", model, sessionId].filter(Boolean).join(" · ");
   return (
-    <span className="min-w-0 break-words font-mono text-xs text-muted-foreground">
-      {["claude", model, sessionId].filter(Boolean).join(" · ")}
+    <span className="min-w-0 truncate whitespace-nowrap font-mono text-xs text-muted-foreground" title={info}>
+      {info}
     </span>
   );
 }
