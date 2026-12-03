@@ -791,14 +791,22 @@ This group appears only with `Sign in now` and `Sign in when needed`.
 | `Register automatically` | Nothing | Nothing |
 | `Use your own OAuth client` | A `client_id` and a secret | `Create pre-registered client` |
 
-dira accepts both of the first two. Unless you have a reason to change it, leave `Use Claude's
-published identity`. With `Register automatically`, each connection adds one more client
-registration to dira. Either way, you still approve connections as in the table above.
+dira accepts all three. Unless you have a reason to change it, leave `Use Claude's published
+identity`. With `Register automatically`, each connection adds one more client registration to dira.
+Whichever you choose, you still approve connections as in the table above.
 
-`Use your own OAuth client` doesn't connect right now. A client made with `Create pre-registered
-client` in the dira app has no registered address for Claude to return to, so you get `invalid
-client or redirect_uri` instead of the authorization page. Until that is fixed, choose one of the
-first two.
+Before you choose `Use your own OAuth client`, create the client in the dira app.
+
+1. In the dira app's settings, under the connected apps list in the `MCP` section, press
+   `Create pre-registered client` and enter a name. This name shows up on the approval card later.
+2. When the `client_id` and secret appear, copy both right away. **The secret is shown only once, at
+   the moment you create it.** dira stores only a hash of the secret, so it can't show it again. If
+   you missed it, create a new client.
+3. In the Claude connector, choose `Use your own OAuth client`, enter the `client_id` and secret in
+   the fields below it, then add the connector and connect.
+4. An approval request with the name from step 1 appears in the dira app. Check the code as in
+   [Checking the code before you approve](#checking-the-code-before-you-approve) and press
+   `Approve`, and the connection is done.
 
 #### Personal accounts and organizations
 
