@@ -9050,11 +9050,11 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P608-1 | `mcp_tools.py` `ticket_create` - 기본값 채움, `defaulted`, 거절 둘, 도구 설명과 스키마(결정 1 - 3, 5가) + 테스트 | developer | - | 발행 |
-| P608-2 | `mcp_tools.py` `ticket_create` - `requires` 입력과 통합 브랜치 조상 검사(결정 6) + 테스트 | developer | - | 발행 |
-| P608-3 | `mcp_server.py` - `initialize` - `server/discover`의 `instructions`(결정 5나) + 테스트, §결정 5 문언 한 줄(결정 4) | developer | - | 발행 |
-| P608-4 | 매뉴얼 - `mcp.md` 한국어와 영어판의 `ticket_create` 줄과 절(결정 5다) | writer | - | 발행 |
-| P608-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P608-1 P608-2 P608-3 P608-4 | 발행 |
+| P608-1 | `mcp_tools.py` `ticket_create` - 기본값 채움, `defaulted`, 거절 둘, 도구 설명과 스키마(결정 1 - 3, 5가) + 테스트 | developer | - | 발행 `b68b020c` |
+| P608-2 | `mcp_tools.py` `ticket_create` - `requires` 입력과 통합 브랜치 조상 검사(결정 6) + 테스트 | developer | - | 발행 `eb11092e` |
+| P608-3 | `mcp_server.py` - `initialize` - `server/discover`의 `instructions`(결정 5나) + 테스트, §결정 5 문언 한 줄(결정 4) | developer | - | 발행 `2e733f8e` |
+| P608-4 | 매뉴얼 - `mcp.md` 한국어와 영어판의 `ticket_create` 줄과 절(결정 5다) | writer | - | 발행 `698e153e` |
+| P608-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P608-1 P608-2 P608-3 P608-4 | 발행 `7fcb2ae5` |
 
 P608-1과 P608-2는 같은 함수를 고치지만 서로 없이도 착수할 수 있어 `deps`로 엮지 않는다. 늦게 끝나는 쪽이 rebase에서 합친다.
 
