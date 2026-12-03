@@ -184,6 +184,114 @@ def allowed_redirect(u):
     x = urlsplit(u)
     return not x.username and not x.password and not x.fragment and "@" not in x.netloc
 
+# --- JWT 서명 검증 (RS256 - ES256, 표준 라이브러리만) ---
+_P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+_A = _P - 3
+_B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+_G = (0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+      0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5)
+_SHA256_DI = bytes.fromhex("3031300d060960864801650304020105000420")
+
+
+def _b64u(s):
+    if not isinstance(s, str) or not re.fullmatch(r"[A-Za-z0-9_-]*", s):
+        raise ValueError("bad base64url")
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _int(s):
+    return int.from_bytes(_b64u(s), "big")
+
+
+def _ec_add(p, q):
+    if p is None:
+        return q
+    if q is None:
+        return p
+    if p[0] == q[0]:
+        if (p[1] + q[1]) % _P == 0:
+            return None
+        l = (3 * p[0] * p[0] + _A) * pow(2 * p[1], -1, _P) % _P
+    else:
+        l = (q[1] - p[1]) * pow(q[0] - p[0], -1, _P) % _P
+    x = (l * l - p[0] - q[0]) % _P
+    return (x, (l * (p[0] - x) - p[1]) % _P)
+
+
+def _ec_mul(k, p):
+    r = None
+    while k:
+        if k & 1:
+            r = _ec_add(r, p)
+        p = _ec_add(p, p)
+        k >>= 1
+    return r
+
+
+def _rs256_ok(jwk, msg, sig):
+    n, e = _int(jwk["n"]), _int(jwk["e"])
+    k = (n.bit_length() + 7) // 8
+    if n.bit_length() < 2048 or e < 3 or e % 2 == 0 or len(sig) != k:
+        return False
+    s = int.from_bytes(sig, "big")
+    if s >= n:
+        return False
+    em = pow(s, e, n).to_bytes(k, "big")
+    t = _SHA256_DI + hashlib.sha256(msg).digest()
+    return hmac.compare_digest(em, b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t)
+
+
+def _es256_ok(jwk, msg, sig):
+    if jwk.get("crv") != "P-256" or len(sig) != 64:
+        return False
+    qx, qy = _int(jwk["x"]), _int(jwk["y"])
+    r, s = int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big")
+    if not (0 < r < _N and 0 < s < _N and 0 <= qx < _P and 0 <= qy < _P):
+        return False
+    if (qy * qy - qx * qx * qx - _A * qx - _B) % _P:
+        return False
+    z = int.from_bytes(hashlib.sha256(msg).digest(), "big")
+    w = pow(s, -1, _N)
+    pt = _ec_add(_ec_mul(z * w % _N, _G), _ec_mul(r * w % _N, (qx, qy)))
+    return pt is not None and pt[0] % _N == r
+
+
+def verify_jwt(token, jwks):
+    """서명이 맞으면 (헤더, 클레임)을 돌려주고 아니면 ValueError. 만료 - iss - aud는 부른 쪽이 본다."""
+    try:
+        h64, c64, s64 = token.split(".")
+        header, claims, sig = json.loads(_b64u(h64)), json.loads(_b64u(c64)), _b64u(s64)
+        keys = jwks["keys"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ValueError("malformed jwt")
+    if not isinstance(header, dict) or not isinstance(claims, dict) or not isinstance(keys, list):
+        raise ValueError("malformed jwt")
+    alg = header.get("alg")
+    kty = {"RS256": "RSA", "ES256": "EC"}.get(alg)
+    if kty is None:
+        raise ValueError("unsupported alg")
+    # jku - jwk - x5u 헤더는 읽지 않는다. 키는 인자로 받은 JWKS에서만 고른다
+    keys = [k for k in keys if isinstance(k, dict)]
+    if "kid" in header:
+        keys = [k for k in keys if k.get("kid") == header["kid"]]
+    elif len(keys) != 1:
+        keys = []
+    if len(keys) != 1:
+        raise ValueError("no matching key")
+    jwk = keys[0]
+    if jwk.get("kty") != kty or jwk.get("alg", alg) != alg or jwk.get("use", "sig") != "sig":
+        raise ValueError("key does not fit alg")
+    msg = (h64 + "." + c64).encode("ascii")
+    try:
+        ok = (_rs256_ok if alg == "RS256" else _es256_ok)(jwk, msg, sig)
+    except (KeyError, TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise ValueError("bad signature")
+    return header, claims
+
+
 
 def _loop_key(u):
     # RFC 8252 7.3: http 루프백이면 포트를 뺀 (스킴, 호스트, 경로, 쿼리), 아니면 None

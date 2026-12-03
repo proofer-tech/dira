@@ -519,5 +519,88 @@ class AppPort(unittest.TestCase):
             self.assertIn("tunnel app: replaced by pid 424242", f.read())
 
 
+# --- verify_jwt: RFC 7515 부록 A.2 (RS256), A.3 (ES256) ---
+H_RS = "eyJhbGciOiJSUzI1NiJ9"
+H_ES = "eyJhbGciOiJFUzI1NiJ9"
+P_RFC = "eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
+RS_SIG = ("cC4hiUPoj9Eetdgtv3hF80EGrhuB__dzERat0XF9g2VtQgr9PJbu3XOiZj5RZmh7"
+          "AAuHIm4Bh-0Qc_lF5YKt_O8W2Fp5jujGbds9uJdbF9CUAr7t1dnZcAcQjbKBYNX4"
+          "BAynRFdiuB--f_nZLgrnbyTyWzO75vRK5h6xBArLIARNPvkSjtQBMHlb1L07Qe7K"
+          "0GarZRmB_eSN9383LcOLn6_dO--xi12jzDwusC-eOkHWEsqtFZESc6BfI7noOPqv"
+          "hJ1phCnvWh6IeYI2w9QOYEUipUTI8np6LbgGY9Fs98rqVt5AXLIhWkWywlVmtVrB"
+          "p0igcN_IoypGlUPQGe77Rw")
+ES_SIG = "DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqPP3-Kg6NU1Q"
+RSA_JWK = {"kty": "RSA", "e": "AQAB", "n": (
+    "ofgWCuLjybRlzo0tZWJjNiuSfb4p4fAkd_wWJcyQoTbji9k0l8W26mPddx"
+    "HmfHQp-Vaw-4qPCJrcS2mJPMEzP1Pt0Bm4d4QlL-yRT-SFd2lZS-pCgNMs"
+    "D1W_YpRPEwOWvG6b32690r2jZ47soMZo9wGzjb_7OMg0LOL-bSf63kpaSH"
+    "SXndS5z5rexMdbBYUsLA9e-KXBdQOS-UTo7WTBEMa2R2CapHg665xsmtdV"
+    "MTBQY4uDZlxvb3qCo5ZwKh9kG4LT6_I5IhlJH7aGhyxXFvUK-DWNmoudF8"
+    "NAco9_h9iaGNj8q2ethFkMLs91kzk2PAcDTW9gb54h4FRWyuXpoQ")}
+EC_JWK = {"kty": "EC", "crv": "P-256", "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+          "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}
+
+
+def _b(o):
+    return base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip("=")
+
+
+class JwtTest(unittest.TestCase):
+    rs = H_RS + "." + P_RFC + "." + RS_SIG
+    es = H_ES + "." + P_RFC + "." + ES_SIG
+
+    def bad(self, tok, keys):
+        with self.assertRaises(ValueError):
+            tunnel.verify_jwt(tok, {"keys": keys})
+
+    def test_rfc_examples(self):
+        h, c = tunnel.verify_jwt(self.rs, {"keys": [RSA_JWK]})
+        self.assertEqual((h["alg"], c["iss"]), ("RS256", "joe"))
+        h, c = tunnel.verify_jwt(self.es, {"keys": [EC_JWK]})
+        self.assertEqual((h["alg"], c["exp"]), ("ES256", 1300819380))
+
+    def test_kid_picks_key(self):
+        tok = _b({"alg": "ES256", "kid": "b"}) + "." + P_RFC + "." + ES_SIG
+        self.bad(tok, [dict(EC_JWK, kid="a")])  # 서명 아님 이전에 키가 없다
+        self.bad(tok, [EC_JWK])  # kid 없는 키 집합
+        self.bad(self.es, [EC_JWK, dict(EC_JWK, kid="a")])  # 헤더에 kid 없고 키 여럿
+
+    def test_flipped_signature_byte(self):
+        for tok, k in ((self.rs, RSA_JWK), (self.es, EC_JWK)):
+            raw = bytearray(tunnel._b64u(tok.split(".")[2]))
+            raw[5] ^= 1
+            sig = base64.urlsafe_b64encode(bytes(raw)).decode().rstrip("=")
+            self.bad(".".join(tok.split(".")[:2] + [sig]), [k])
+
+    def test_alg_rejects(self):
+        for alg in ("none", "HS256", "RS384", None):
+            h = {"alg": alg} if alg else {}
+            self.bad(_b(h) + "." + P_RFC + "." + RS_SIG, [RSA_JWK])
+        self.bad(_b({"alg": "none"}) + "." + P_RFC + ".", [RSA_JWK])
+        self.bad(H_ES + "." + P_RFC + "." + RS_SIG, [RSA_JWK])  # RSA 키에 ES256
+        self.bad(H_RS + "." + P_RFC + "." + RS_SIG, [EC_JWK])  # EC 키에 RS256
+        self.bad(H_RS + "." + P_RFC + "." + ES_SIG, [RSA_JWK])
+
+    def test_embedded_key_headers_ignored(self):
+        h = {"alg": "ES256", "jwk": EC_JWK, "jku": "http://x/k", "x5u": "http://x/c"}
+        self.bad(_b(h) + "." + P_RFC + "." + ES_SIG, [dict(EC_JWK, x=RSA_JWK["n"][:43])])
+
+    def test_ecdsa_r_s_range(self):
+        n = tunnel._N
+        z, big = b"\0" * 32, n.to_bytes(32, "big")
+        one = (1).to_bytes(32, "big")
+        for r, s in ((z, one), (one, z), (big, one), (one, big), (b"\xff" * 32, one)):
+            sig = base64.urlsafe_b64encode(r + s).decode().rstrip("=")
+            self.bad(H_ES + "." + P_RFC + "." + sig, [EC_JWK])
+        self.bad(self.es, [dict(EC_JWK, y=EC_JWK["x"])])  # 곡선 밖 점
+
+    def test_malformed(self):
+        for tok in ("", "a.b", "a.b.c.d", "!.!.!", self.es + "x"):
+            self.bad(tok, [EC_JWK])
+        for jwks in (None, {}, {"keys": "x"}):
+            with self.assertRaises(ValueError):
+                tunnel.verify_jwt(self.es, jwks)
+
+
 if __name__ == "__main__":
     unittest.main()
