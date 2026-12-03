@@ -98,6 +98,10 @@ DEFAULT_APP_PORT = "7331"
 REDIRECT_RE = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d{1,5})?(/|$)")
 CLAUDE_CB = "https://claude.ai/api/mcp/auth_callback"  # 허용 redirect 목록은 상수 하나. 늘리는 것은 한 줄
 CONFIRM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 헷갈리는 0 O 1 I 제외
+EMA_SCOPE, EMA_CLIENT = "ema_issuer:manage", "https://claude.ai/oauth/mcp-oauth-client-metadata"
+EMA_ISSUER_RE = re.compile(r"^https://identity\.anthropic\.com/issuers/[A-Za-z0-9_-]{1,100}$")
+SETUP_TTL = 300
+SETUP_TOKENS = {}  # sha256(dts_ 토큰) -> expires. 메모리라 재기동하면 비는 것을 받아들인다(수명 300초)
 CODES = {}    # sha256(code) -> {client_id, redirect_uri, challenge, expires, resource}
 RESULTS = {}  # request_id -> {status, redirect, cookie}
 LOCK = threading.RLock()
@@ -106,11 +110,13 @@ PAGE = {
     "ko": {"title": "MCP 연결 요청", "who": "%s 이(가) 연결을 요청했습니다", "confirm": "확인 문자",
            "do": "dira 앱에서 승인하세요", "denied": "거절되었습니다.", "expired": "요청이 만료되었습니다. 다시 시도하세요.",
            "ok": "승인되었습니다. 이동합니다.",
+           "s_title": "Claude 자동 연결 설정 요청", "s_who": "Claude 조직이 자동 연결 설정을 요청합니다",
            "g_title": "손님 접속 요청", "g_who": "%s 님이 접속을 요청했습니다", "g_name": "이름 (1 - 40자)",
            "g_go": "접속 요청", "g_noproj": "호스트가 보낸 프로젝트 링크로 들어오세요."},
     "en": {"title": "MCP connection request", "who": "%s is requesting access", "confirm": "Confirmation code",
            "do": "Approve it in the dira app", "denied": "Denied.", "expired": "The request expired. Try again.",
            "ok": "Approved. Redirecting.",
+           "s_title": "Claude auto-connect setup request", "s_who": "A Claude organization requests auto-connect setup",
            "g_title": "Guest access request", "g_who": "%s is requesting access", "g_name": "Your name (1 - 40 chars)",
            "g_go": "Request access", "g_noproj": "Open the project link the host sent you."},
 }
@@ -410,10 +416,12 @@ STYLE = (":root{--bg:oklch(1 0 0);--fg:oklch(.145 0 0);--pr:oklch(.205 0 0);--pr
 LOGO = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='#3E89F7' fill-rule='evenodd' aria-hidden=true><path d='M2 0H10A2 2 0 0 1 12 2V6H30A2 2 0 0 1 32 8V30A2 2 0 0 1 30 32H2A2 2 0 0 1 0 30V2A2 2 0 0 1 2 0ZM10 10H22A2 2 0 0 1 24 12V14A4 4 0 0 0 24 22V24A2 2 0 0 1 22 26H10A2 2 0 0 1 8 24V22A4 4 0 0 0 8 14V12A2 2 0 0 1 10 10Z'/></svg>"
 
 
-def page(req, status, text, extra="", guest=False):
+def page(req, status, text, extra="", guest=False, setup=False):
     t = dict(PAGE[lang_of(req)])
     if guest:
         t["title"] = t["g_title"]
+    if setup:
+        t["title"] = t["s_title"]
     body = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>%s</title>"
             "<style>%s</style><body><main class=card><div class=brand>%s dira</div><h1>%s</h1>%s</main></body>"
             % (html.escape(t["title"]), STYLE, LOGO, html.escape(t["title"]), text + extra))
@@ -453,10 +461,11 @@ def start_request(req, t, client_id, client_name, redirect, extra, guest=False):
               "if(j.status=='denied'||j.status=='expired')s.className='st bad';"
               "if(j.redirect)location.href=j.redirect;})},2000)</script>"
               % (json.dumps({"approved": tx["ok"], "denied": tx["denied"], "expired": tx["expired"]}), json.dumps(poll)))
-    who = tx["g_who"] if guest else tx["who"]
+    setup = extra.get("kind") == "ema_setup"
+    who = tx["s_who"] if setup else tx["g_who"] if guest else tx["who"]
     text = ("<p>%s</p><p>%s:<b class=code>%s</b></p><p id=s class=st>%s</p>"
-            % (html.escape(who % client_name), html.escape(tx["confirm"]), confirm, html.escape(tx["do"])))
-    return page(req, 200, text, script, guest)
+            % (html.escape(who if setup else who % client_name), html.escape(tx["confirm"]), confirm, html.escape(tx["do"])))
+    return page(req, 200, text, script, guest, setup)
 
 
 def status_of(req, t, rid):
@@ -494,11 +503,13 @@ def status_of(req, t, rid):
     else:
         sep = "&" if "?" in pj["redirect_uri"] else "?"
         q = {"state": pj["state"]} if pj.get("state") else {}
+        q["iss"] = t["public_url"]  # RFC 9207
         if dec == "deny":
             RESULTS[rid] = {"status": "denied", "redirect": pj["redirect_uri"] + sep + urlencode(dict(q, error="access_denied"))}
         else:
-            CODES[sha(pj["code"])] = {"client_id": pj["client_id"], "redirect_uri": pj["redirect_uri"], "tunnel": t["name"],
-                                      "challenge": pj["code_challenge"], "expires": now() + CODE_TTL}
+            CODES[sha(pj["code"])] = {"client_id": pj["client_id"], "redirect_uri": pj["redirect_uri"], "tunnel": t["name"], "issuer": t["public_url"],
+                                      "challenge": pj["code_challenge"], "expires": now() + CODE_TTL,
+                                      "setup": pj.get("kind") == "ema_setup"}
             RESULTS[rid] = {"status": "approved", "redirect": pj["redirect_uri"] + sep + urlencode(dict(q, code=pj["code"]))}
     if len(RESULTS) > 200:
         RESULTS.pop(next(iter(RESULTS)))
@@ -537,7 +548,7 @@ def authorize(req, t, q):
 
     def err(code):
         sep = "&" if "?" in ru else "?"
-        return out(302, b"", {"Location": ru + sep + urlencode(dict({"state": state} if state else {}, error=code))})
+        return out(302, b"", {"Location": ru + sep + urlencode(dict({"state": state} if state else {}, error=code, iss=t["public_url"]))})
     if g("response_type") != "code":
         return err("unsupported_response_type")
     ch = g("code_challenge")
@@ -545,8 +556,12 @@ def authorize(req, t, q):
         return err("invalid_request")
     if g("resource") and g("resource").rstrip("/") != t["public_url"] + "/mcp":
         return err("invalid_target")
-    return start_request(req, t, c["client_id"], c.get("client_name") or c["client_id"], ru,
-                         {"code_challenge": ch, "state": state})
+    extra = {"code_challenge": ch, "state": state}
+    if EMA_SCOPE in g("scope").split():
+        if c["client_id"] != EMA_CLIENT or ru != CLAUDE_CB:
+            return err("invalid_scope")
+        extra["kind"] = "ema_setup"
+    return start_request(req, t, c["client_id"], c.get("client_name") or c["client_id"], ru, extra)
 
 
 def token_endpoint(req, form):
@@ -563,6 +578,12 @@ def token_endpoint(req, form):
               and hmac.compare_digest(base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode(), e["challenge"]))
         if not ok:
             return out(400, {"error": "invalid_grant"})
+        if e.get("setup"):  # 빠른 관리자 설정: MCP 게이트를 못 지나는 단기 토큰
+            a = rand("dts_")
+            with LOCK:
+                SETUP_TOKENS[sha(a)] = now() + SETUP_TTL
+            return out(200, {"access_token": a, "token_type": "Bearer", "expires_in": SETUP_TTL, "scope": EMA_SCOPE,
+                             "ema_setup_endpoint": "%s/oauth/ema/trusted-issuer" % e["issuer"]})
         g = {"grant_id": str(uuid.uuid4()), "client_id": c["client_id"], "tunnel": e["tunnel"],
              "created_at": now(), "last_used_at": now()}
         a, r = mint(g)
@@ -582,6 +603,28 @@ def token_endpoint(req, form):
     else:
         return out(400, {"error": "unsupported_grant_type"})
     return out(200, {"access_token": a, "token_type": "Bearer", "expires_in": ACCESS_TTL, "refresh_token": r})
+
+
+def ema_setup_put(req, body):
+    mm = re.match(r"^Bearer (\S+)$", hget(req, "authorization"), re.I)
+    with LOCK:
+        for k in [k for k, v in SETUP_TOKENS.items() if v <= now()]:
+            del SETUP_TOKENS[k]
+        ok = bool(mm) and SETUP_TOKENS.pop(sha(mm.group(1)), None) is not None  # 한 번 쓰면 버린다
+    if not ok:
+        return out(401, {"error": "invalid_token"})
+    try:
+        v = json.loads(body).get("ema_issuer")
+    except (ValueError, AttributeError):
+        v = None
+    if not isinstance(v, str) or not EMA_ISSUER_RE.fullmatch(v):
+        return out(400, {"error": "invalid_request"})
+    p = os.path.join(cfg(), "tunnel", "ema.json")
+    cur = read_json(p)
+    cur = cur if isinstance(cur, dict) else {}
+    emails = cur.get("emails")
+    write_json(p, dict(cur, issuer=v, emails=emails if isinstance(emails, list) else [], set_at=now()))
+    return out(200, {})
 
 
 def register(req, body):
@@ -671,7 +714,7 @@ def gate(name, req):
     path, method = req.get("path", "/"), req.get("method", "GET").upper()
     cors = {"Access-Control-Allow-Origin": "*"}
     if method == "OPTIONS" and (path.startswith("/oauth/") or path.startswith("/.well-known/")):
-        return out(204, b"", dict(cors, **{"Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "*"}))
+        return out(204, b"", dict(cors, **{"Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS", "Access-Control-Allow-Headers": "*"}))
     m = re.fullmatch(r"/\.well-known/oauth-(protected-resource|authorization-server)/t/([^/]+)(/mcp)?", path)
     if m and method == "GET" and m.group(2) == t["tunnel_id"]:
         return out(200, metadata("resource" if m.group(1) == "protected-resource" else "as", t), cors)
@@ -681,6 +724,8 @@ def gate(name, req):
         return register(req, body)
     if path == "/oauth/authorize" and method == "GET":
         return authorize(req, t, q)
+    if path == "/oauth/ema/trusted-issuer" and method == "PUT":
+        return dict_cors(ema_setup_put(req, body))
     if path == "/oauth/status" and method == "GET":
         return status_of(req, t, (q.get("rid") or [""])[0])
     if path in ("/oauth/token", "/oauth/revoke") and method == "POST":

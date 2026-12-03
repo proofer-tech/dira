@@ -247,6 +247,85 @@ class OAuth(unittest.TestCase):
             self.assertEqual(res[0], 302)
             self.assertIn("error=invalid_request", res[1]["Location"])
 
+    def seed_cimd(self, cid):
+        row = {"client_id": cid, "client_name": "Claude", "redirect_uris": [tunnel.CLAUDE_CB], "kind": "cimd", "fetched_at": tunnel.now()}
+        tunnel.update(lambda d: d["clients"].append(row))
+
+    def setup_q(self, cid, **kw):
+        v, ch = self.pkce()
+        q = dict(client_id=cid, redirect_uri=tunnel.CLAUDE_CB, response_type="code", code_challenge=ch,
+                 code_challenge_method="S256", state="st1", scope="ema_issuer:manage")
+        q.update(kw)
+        return v, self.g("/oauth/authorize", query=urlencode(q))
+
+    def test_ema_setup_flow(self):
+        cid = tunnel.EMA_CLIENT
+        self.seed_cimd(cid)
+        # 다른 client_id는 invalid_scope, iss가 붙는다
+        other = "https://other.example/c"
+        self.seed_cimd(other)
+        res = self.setup_q(other)[1]
+        loc = parse_qs(urlsplit(res[1]["Location"]).query)
+        self.assertEqual((res[0], loc["error"], loc["iss"], loc["state"]), (302, ["invalid_scope"], [self.PUB], ["st1"]))
+        # redirect_uri가 다르면 invalid_scope (같은 등록이라도 문자열 전체 일치)
+        self.assertEqual(self.setup_q(cid, redirect_uri=tunnel.CLAUDE_CB + "/")[0:2][1][0], 400)
+        # 올바른 요청: 확인 문자 화면 + ema_setup 승인 파일, ko/en 문구
+        v, res = self.setup_q(cid)
+        self.assertEqual(res[0], 200)
+        self.assertIn(b"A Claude organization requests auto-connect setup", res[2])
+        rec = self.decide("approve")
+        self.assertEqual(rec["kind"], "ema_setup")
+        os.unlink(os.path.join(self.home, ".config", "dira", "tunnel", "pending", rec["request_id"] + ".json"))
+        # 한국어 화면
+        r = {"method": "GET", "path": "/oauth/authorize", "headers": {"Accept-Language": "ko"}, "body_b64": "",
+             "query": urlencode(dict(client_id=cid, redirect_uri=tunnel.CLAUDE_CB, response_type="code", code_challenge=self.pkce()[1],
+                                     code_challenge_method="S256", scope="mcp ema_issuer:manage"))}
+        self.assertIn("Claude 조직이 자동 연결 설정을 요청합니다".encode(), tunnel.gate("mcp", r)[2])
+        rec = self.decide("approve")
+        st = self.j(self.g("/oauth/status", query="rid=" + rec["request_id"]))
+        q = parse_qs(urlsplit(st["redirect"]).query)
+        self.assertEqual(q["iss"], [self.PUB])
+        res = self.g("/oauth/token", "POST", body=urlencode(dict(grant_type="authorization_code", client_id=cid, code=q["code"][0],
+                     redirect_uri=tunnel.CLAUDE_CB, code_verifier=self.pkce()[0])).encode())
+        tok = self.j(res)
+        self.assertEqual((res[0], tok["expires_in"], tok["scope"], tok["ema_setup_endpoint"]),
+                         (200, 300, "ema_issuer:manage", self.PUB + "/oauth/ema/trusted-issuer"))
+        self.assertTrue(tok["access_token"].startswith("dts_"))
+        self.assertNotIn("refresh_token", tok)
+        a = tok["access_token"]
+        # MCP 게이트를 못 지난다
+        call = json.dumps({"method": "tools/call"}).encode()
+        self.assertEqual(self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer " + a})[0], 401)
+        # 설정 끝점: 정규식 밖은 400, 400이어도 토큰은 소모, 새 토큰으로 200
+        ep = lambda tk, iss: self.g("/oauth/ema/trusted-issuer", "PUT", body=json.dumps({"ema_issuer": iss}).encode(),
+                                    headers={"Authorization": "Bearer " + tk})
+        good = "https://identity.anthropic.com/issuers/abc"
+        p = os.path.join(self.home, ".config", "dira", "tunnel", "ema.json")
+        tunnel.write_json(p, {"issuer": "old", "emails": ["a@example.com"], "set_at": 1})
+        a2 = "dts_" + "z" * 20
+        tunnel.SETUP_TOKENS[tunnel.sha(a2)] = tunnel.now() + 300
+        self.assertEqual(ep(a2, "https://evil.example/issuers/abc")[0], 400)
+        self.assertEqual(ep(a2, good)[0], 401)
+        tunnel.SETUP_TOKENS[tunnel.sha(a2)] = tunnel.now() + 300
+        self.assertEqual(ep(a2, good + "/x")[0], 400)
+        tunnel.SETUP_TOKENS[tunnel.sha(a2)] = tunnel.now() + 300
+        self.assertEqual(ep("nope", good)[0], 401)
+        res = ep(a, good)
+        self.assertEqual((res[0], self.j(res)), (200, {}))
+        e = json.load(open(p))
+        self.assertEqual((e["issuer"], e["emails"]), (good, ["a@example.com"]))
+        self.assertEqual(oct(os.stat(p).st_mode & 0o777), "0o600")
+        self.assertEqual(ep(a, good)[0], 401)
+
+    def test_ema_scope_absent_unchanged_and_denied_iss(self):
+        cid = self.j(self.register())["client_id"]
+        v, ch = self.pkce()
+        self.authorize(cid, ch)
+        rec = self.decide("deny")
+        self.assertNotIn("kind", rec)
+        st = self.j(self.g("/oauth/status", query="rid=" + rec["request_id"]))
+        self.assertEqual(parse_qs(urlsplit(st["redirect"]).query)["iss"], [self.PUB])
+
     def test_redirect_rejected(self):
         for bad in ("https://evil.example/cb", "http://example.com/cb", "http://localhost.evil.com/cb", "http://localhost/cb#f", "http://user@localhost:1/cb"):
             self.assertEqual(self.register([bad])[0], 400)
