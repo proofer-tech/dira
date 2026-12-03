@@ -9000,6 +9000,64 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P604. Claude Code가 `claude mcp login`으로 외부 접속 MCP에 붙는다 - 루프백 리다이렉트는 포트를 빼고 비교한다 (요구 `4954cc7c`, 왕복 0회)
+
+사람 요구(2026-12-03): *"MCP 연결 요청 invalid client or redirect_uri 요구사항으로 올려주세요"*. Windows PowerShell에서
+`claude mcp login dira`를 실행하자 인가 화면이 `invalid client or redirect_uri`를 냈다. 승인 카드가 뜨기 전, 인가 요청을
+받는 첫 검사에서 거절된 것이다.
+
+#### 현재 - 2026-12-03 코드와 문서 실측
+
+- Claude Code는 CIMD 클라이언트다. `client_id`가 `https://claude.ai/oauth/claude-code-client-metadata`이고, 그 문서는
+  리다이렉트 주소를 포트 없이 등록한다: `"redirect_uris":["http://localhost/callback","http://127.0.0.1/callback"]`
+  (2026-12-03 `curl`로 확인). 실제 인가 요청의 `redirect_uri`는 `http://localhost:<그때 연 포트>/callback`이다.
+- `tunnel.py` `allowed_redirect`는 `REDIRECT_RE`(`^http://(localhost|127\.0\.0\.1):\d{1,5}(/|$)`)와 `x.port is not None`으로
+  포트를 요구한다. 그래서 `client_of`가 CIMD 문서 전체를 무효로 보고 `None`을 돌려준다.
+- 그 검사를 통과하더라도 `authorize`가 `ru not in c["redirect_uris"]`로 문자열 전체를 비교하므로, 포트가 붙은 실제 주소는
+  등록된 주소와 같지 않다.
+- RFC 8252 §7.3은 루프백 IP 리다이렉트를 비교할 때 포트를 무시하라고 정한다. 네이티브 클라이언트는 그때그때 빈 포트를 연다.
+- P584 수용조건 중 Claude Code 줄(`claude mcp add --transport http dira <공개 MCP URL>`로 추가한 Claude Code에서도 같은
+  승인 한 번으로 도구가 불린다)이 이 결함 때문에 실패한다. `test_tunnel.py` `test_redirect_rejected`는 `http://localhost/cb`가 등록에서 거절되는
+  것을 확인하고 있어 이 결함을 굳히고 있다.
+- 토큰 교환(`/oauth/token`)은 인가 때 받은 실제 `redirect_uri`와 교환 요청의 `redirect_uri`를 문자열로 비교한다. 둘 다 포트가
+  붙은 같은 주소이므로 이 비교는 바꾸지 않는다.
+
+#### 결정
+
+1. **루프백 리다이렉트는 포트 없이도 등록할 수 있다.** `allowed_redirect`는 `http://localhost/...` - `http://127.0.0.1/...`처럼
+   포트가 없는 루프백 주소도 받는다. 사용자 정보 - 조각 - `@` 금지, 500자 상한, `https://claude.ai/api/mcp/auth_callback`
+   허용은 그대로다. 루프백이 아닌 `http` 주소와 그 밖의 `https` 주소는 지금처럼 거절한다.
+2. **인가 요청의 `redirect_uri`는 등록된 주소와 이렇게 비교한다.** 문자열이 같으면 통과한다. 같지 않으면, 요청 주소와 등록
+   주소가 둘 다 `http` 루프백(`localhost` - `127.0.0.1`)일 때만 포트를 뺀 나머지(스킴 - 호스트 - 경로 - 쿼리)가 같으면 통과한다.
+   호스트는 바꿔 끼우지 않는다 - `localhost`로 등록한 주소는 `127.0.0.1` 요청과 맞지 않는다. 비교는 함수 하나
+   (`redirect_matches(요청, 등록 목록)`)로 모으고 `authorize`가 그것을 부른다.
+3. 동적 등록(`/oauth/register`)과 사전 등록 클라이언트도 결정 1 - 2를 똑같이 따른다. 승인 파일 - 승인 카드 - 코드 - 토큰에는
+   요청에 실제로 온 주소(포트 포함)가 들어간다.
+4. 고친 엔진이 사람의 머신에 들어가도 이미 떠 있는 `dira tunnel mcp`는 옛 코드로 돈다. 설정 `외부 접속`을 껐다 켜거나 앱을
+   다시 띄우면 새 코드로 뜬다. 이 사실을 `## 결과`에 적는 것까지가 developer 몫이고, 매뉴얼은 고치지 않는다.
+5. `tunnel.py` - `test_tunnel.py` 두 파일만 고친다. `tickets.py` - `tick.sh` - `dispatch.py` - `mcp_server.py` - 앱 코드는 안 고친다.
+
+주도성 5 판단: 엔진 파일 `tunnel.py`를 고치지만 사람 승인을 기다리지 않는다. P584 결정 6처럼 큐 상태 규칙과 서브커맨드를 바꾸지 않고, 고치는 것은 P584 §값 `OAuth - redirect` 행이 이미 허용한 루프백 주소를 RFC 8252대로 비교하는 일뿐이다.
+주도성 5 판단: 포트 무시는 루프백 `http` 주소에만 적용하고 호스트 교차(`localhost` - `127.0.0.1`)는 허용하지 않는다. RFC 8252 §7.3이 요구하는 것은 포트 무시뿐이고, Claude Code는 두 호스트를 다 등록하므로 교차를 허용할 필요가 없다.
+주도성 5 판단: P584 §값 `OAuth - redirect` 행은 고치지 않고 이 블록이 그 행을 보완한다. 행을 고치면 P584 수용조건의 판정 근거가 바뀐다.
+주도성 5 판단: writer 티켓은 내지 않았다. 사람이 하는 일(`claude mcp add` 뒤 앱에서 `승인`)은 P584 매뉴얼에 이미 있고, 바뀌는 것은 그 길이 실제로 통하게 되는 것뿐이다. 임시 우회(헤더 토큰)는 P584 매뉴얼에 이미 있다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P604-1 | 엔진 - `tunnel.py` 포트 없는 루프백 등록 허용과 `redirect_matches`(결정 1 - 2 - 3) + `test_tunnel.py` | developer | - | 발행 예정 |
+| P604-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P604-1 | 발행 예정 |
+
+#### 수용조건
+
+- [ ] `python3 test_tunnel.py`가 통과한다. 그 안에 아래 경우가 시험으로 있다.
+- [ ] 등록 목록이 `["http://localhost/callback","http://127.0.0.1/callback"]`인 클라이언트(동적 등록 또는 가짜 CIMD)로 `redirect_uri=http://localhost:47163/callback` 인가 요청을 보내면 `400`이 아니라 승인 대기 화면이 오고, 승인 뒤 `Location`이 `http://localhost:47163/callback?...code=...`이다. 그 코드를 같은 `redirect_uri`로 교환하면 토큰이 나온다.
+- [ ] 같은 클라이언트로 `http://localhost:47163/other`(경로가 다름), `http://evil.example:47163/callback`, `https://localhost:47163/callback`을 보내면 셋 다 `400 invalid client or redirect_uri`다.
+- [ ] `localhost`만 등록한 클라이언트가 `http://127.0.0.1:47163/callback`을 보내면 `400`이다.
+- [ ] `/oauth/register`가 `http://localhost/cb`를 받아 `201`이고, `https://evil.example/cb` - `http://user@localhost:1/cb` - `http://example.com/cb`는 지금처럼 `400`이다.
+- [ ] 포트를 붙여 등록한 클라이언트(`http://localhost:5555/cb`)는 지금처럼 그 문자열로 인가가 통과한다.
+- [ ] 외부 접속을 켠 머신에서 `claude mcp add --transport http dira <공개 MCP URL>` 뒤 `claude mcp login dira`(또는 첫 도구 호출)를 하면 인가 화면에 확인 문자가 뜨고, dira 앱에서 `승인`을 누르면 Claude Code에서 `projects` 도구가 불린다.
+- [ ] `git diff --stat master`에 `tunnel.py` - `test_tunnel.py` 말고는 엔진 파일이 없다.
+
 ### P603. 온톨로지 화면이 트리와 편집기부터 그리고, 지도와 경보는 준비되는 대로 뒤따라 그린다 (요구 `d8fdb449`, 왕복 0회)
 
 사람 요구(2026-12-03): *"슬슬 온톨로지 불러오는게 너무 느려지기 시작했어요. 애초에 컨텍스트 큰 곳은 처음부터 느리고.
