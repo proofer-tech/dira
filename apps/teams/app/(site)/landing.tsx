@@ -4,30 +4,42 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "@/components/link";
 import Typed from "typed.js";
 import { Pause, Play, TriangleAlert } from "lucide-react";
+import dynamic from "next/dynamic";
 import { registerProject, type CreateState, type RegisterState } from "@/app/actions";
-import { ConfigTable, CreateDialog, CreateForm } from "@/components/projects-ui";
-import { MarketDialog } from "@/components/market-ui";
 import { CopyCommand } from "@/components/copy-command";
-import { PickPath } from "@/components/path-picker";
-import { SettingsDialog, type AuthView } from "@/components/settings-dialog";
+import type { AuthView } from "@/components/settings-dialog";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useLocale, useT } from "@/components/language-provider";
 import { localePath, wrap } from "@/lib/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { slugify } from "@/lib/urls";
 
 import "./fonts.css";
+
+// PRF-2094 감사 8번 - 아래는 풀 모드(로컬 앱)에서만 그려지는 것들이다. 정적 import면 랜딩-only
+// 공개 랜딩도 그 코드(cmdk·base-ui 다이얼로그·마켓·설정)를 첫 로드에 받는다. `dynamic`은 그릴 때만
+// 청크를 받으니 랜딩-only는 안 받고, 풀 모드는 SSR이 그대로라 화면이 같다.
+const MarketDialog = dynamic(() => import("@/components/market-ui").then((m) => m.MarketDialog));
+const SettingsDialog = dynamic(() => import("@/components/settings-dialog").then((m) => m.SettingsDialog));
+const CreateDialog = dynamic(() => import("@/components/projects-ui").then((m) => m.CreateDialog));
+const CreateForm = dynamic(() => import("@/components/projects-ui").then((m) => m.CreateForm));
+const ConfigTable = dynamic(() => import("@/components/projects-ui").then((m) => m.ConfigTable));
+const PickPath = dynamic(() => import("@/components/path-picker").then((m) => m.PickPath));
+const Dialog = dynamic(() => import("@/components/ui/dialog").then((m) => m.Dialog));
+const DialogContent = dynamic(() => import("@/components/ui/dialog").then((m) => m.DialogContent));
+const DialogDescription = dynamic(() => import("@/components/ui/dialog").then((m) => m.DialogDescription));
+const DialogHeader = dynamic(() => import("@/components/ui/dialog").then((m) => m.DialogHeader));
+const DialogTitle = dynamic(() => import("@/components/ui/dialog").then((m) => m.DialogTitle));
+// `(list)/page.tsx`(서버)가 직접 import하는 클라이언트 컴포넌트는 그려지든 안 그려지든 그 페이지 첫 로드
+// 청크에 묶인다. 그래서 풀 모드 전용인 넷은 여기서 `dynamic`으로 감싸 내보내고 page.tsx는 이것을 문다.
+export const ProjectRows = dynamic(() => import("@/components/projects-ui").then((m) => m.ProjectRows));
+export const EmergencyBanner = dynamic(() => import("@/components/emergency-banner").then((m) => m.EmergencyBanner));
+export const DesktopFindBar = dynamic(() => import("@/components/find-bar").then((m) => m.DesktopFindBar));
+export const UpdateToast = dynamic(() => import("@/components/update-toast").then((m) => m.UpdateToast));
 // `landing.css`는 `globals.css` 머리의 분할 `@import`가 `landing` 레이어로 싣는다
 // (§비주얼 §46 ①) — 여기서 또 물면 레이어 밖에 중복으로 실려 그 처방이 무효가 된다.
 
