@@ -14,6 +14,7 @@
  *  URL 파라미터도 만들지 않는다 — 동시에 열릴 수 없고, 상태는 어느 쪽이든 서버가 준 같은
  *  props에서 온다(§0-4). 트리거를 JSX로 받지 않고 두 값 중 하나로 받는 이유는 부르는 쪽이
  *  **서버 컴포넌트**라서다: 넘길 수 있는 것은 값이고, 모양은 두 가지뿐이다. */
+import { keyUrl } from "@/lib/key-url";
 import { openProjectRows } from "@/lib/guest";
 import { CopyCommand } from "@/components/copy-command";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
@@ -768,6 +769,9 @@ function McpSection({ className }: { className?: string }) {
                         {t("settings.mcp.remote.tokenOnce")}. {t("settings.mcp.remote.tokenUse")}
                       </p>
                       <CopyCommand cmd={shown.token} />
+                      <p className="text-xs text-muted-foreground">{t("settings.mcp.remote.keyUrl")}</p>
+                      <CopyCommand cmd={keyUrl(remote.mcpUrl, shown.token)} />
+                      <p className="text-xs text-muted-foreground">{t("settings.mcp.remote.keyUrlHint")}</p>
                     </>
                   )}
                 </div>
