@@ -2615,7 +2615,7 @@ function PaneTree({
   return (
     <div ref={box} className={cn("flex min-h-0 min-w-0 flex-1", row ? "flex-row" : "flex-col")}>
       {node.children.map((c, i) => (
-        <div key={c.id} className="flex min-h-0 min-w-0" style={{ flexGrow: node.ratios[i], flexBasis: 0 }}>
+        <div key={c.id} className={cn("flex min-h-0 min-w-0", !row && "flex-col")} style={{ flexGrow: node.ratios[i], flexBasis: 0 }}>
           {i > 0 && (
             <div
               role="separator"
@@ -2648,7 +2648,7 @@ function PaneTree({
               onDoubleClick={() => onEqualize(node.id)}
             />
           )}
-          <div className="flex min-h-0 min-w-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
             <PaneTree
               node={c}
               focus={focus}
@@ -2880,7 +2880,7 @@ function PaneBox({
         dnd.drop(pane, z);
       }}
       data-pane-focused={focused || undefined}
-      className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", focused && "ring-1 ring-inset ring-primary/50")}
+      className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", focused && "ring-1 ring-inset ring-primary/50")}
       onPointerDownCapture={onPick}
     >
       {children(size)}
