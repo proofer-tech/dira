@@ -112,3 +112,29 @@ test("split 범위 ∪ 통합본 범위가 통합본 cmap과 정확히 같고, �
   );
   assert.strictEqual(gap.length, 103);
 });
+
+/** 랜딩 서브셋(`landing-font.css`): 범위가 파일 cmap과 같아야 범위 밖 글자를 split이 맡고, 랜딩
+ *  카피의 글자가 전부 들어 있어야 한 파일 안에서 커닝이 통합본과 같다. 카피에 새 글자가 들어와
+ *  둘째 테스트가 깨지면 `python3 apps/teams/subset-landing-font.py`를 다시 돌린다. */
+const landingCss = readFileSync("app/(site)/landing-font.css", "utf8");
+const landingFace = [...landingCss.matchAll(/@font-face\s*{([^}]*)}/g)].map((m) => m[1]);
+
+test("랜딩 서브셋 범위는 파일 cmap과 정확히 같고 landing.tsx만 문다", () => {
+  assert.strictEqual(landingFace.length, 1);
+  const cmap = [...woff2Cmap(`${FONTS}/WantedSansVariable.landing.woff2`)].sort((a, b) => a - b);
+  const rs = rangeOf(landingFace[0]);
+  const inRange: number[] = [];
+  for (const [a, b] of rs) for (let c = a; c <= b; c++) inRange.push(c);
+  assert.deepStrictEqual(inRange, cmap);
+  assert.match(readFileSync("app/(site)/landing.tsx", "utf8"), /import "\.\/fonts\.css";\nimport "\.\/landing-font\.css";/);
+  assert.doesNotMatch(readFileSync("app/(site)/doc.tsx", "utf8"), /landing-font/);
+});
+
+test("랜딩 카피(landing.* ko·en)의 글자가 서브셋에 다 있다", async () => {
+  const { ko, en } = await import("./lib/i18n.ts");
+  const full = woff2Cmap(`${FONTS}/WantedSansVariable.woff2`);
+  const sub = woff2Cmap(`${FONTS}/WantedSansVariable.landing.woff2`);
+  const text = [ko, en].flatMap((d) => Object.entries(d).filter(([k]) => k.startsWith("landing.")).map(([, v]) => v)).join("");
+  const missing = [...new Set(text)].filter((ch) => full.has(ch.codePointAt(0)!) && !sub.has(ch.codePointAt(0)!));
+  assert.deepStrictEqual(missing, [], "subset-landing-font.py 를 다시 돌린다");
+});

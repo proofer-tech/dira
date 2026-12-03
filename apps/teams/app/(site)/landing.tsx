@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { slugify } from "@/lib/urls";
 
 import "./fonts.css";
+import "./landing-font.css";
 
 // PRF-2094 감사 8번 - 아래는 풀 모드(로컬 앱)에서만 그려지는 것들이다. 정적 import면 랜딩-only
 // 공개 랜딩도 그 코드(cmdk·base-ui 다이얼로그·마켓·설정)를 첫 로드에 받는다. `dynamic`은 그릴 때만
