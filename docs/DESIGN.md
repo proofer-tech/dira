@@ -9000,6 +9000,103 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P605. Claude 조직의 자동 연결로 멤버가 승인 없이 dira 외부 접속 MCP에 붙는다 - Claude 발급 신원 주장을 받는다 (요구 `cacae966`, 왕복 0회)
+
+사람 요구(2026-12-03): *"우리 MCP도 자동연결할 수 없을까요?"* 첨부 화면은 Claude 조직 설정 `커넥터`의 `커넥터 9개가 자동
+연결을 지원합니다 ... 멤버가 커넥터에 별도로 로그인하지 않고도 안전하게 연결할 수 있도록 설정하세요.` 카드와 `자동 연결 설정`
+버튼이다.
+
+#### 현재 - 2026-12-03 코드와 문서 실측
+
+- Claude 문서 `Enterprise Managed Auth for connectors`(claude.com/docs/connectors/building/enterprise-managed-auth)가 자동
+  연결의 규격이다. Claude가 서명한 JWT(ID-JAG, `typ: oauth-id-jag+jwt`)를 커넥터의 토큰 끝점에
+  `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`로 보내고, 인가 서버가 검증한 뒤 액세스 토큰을 돌려준다. 사람은
+  인가 화면도 승인도 거치지 않는다.
+- 발급자는 둘이다. Claude 발급(`https://identity.anthropic.com/issuers/<issuer-id>`, Claude 조직마다 다르다)과 IdP 발급(지금은
+  Okta뿐)이다. Claude 발급은 SSO - 검증 도메인 - IdP가 없는 Team 조직에서도 된다.
+- 요구 조건: Team 또는 Enterprise 요금제, MCP 인가(보호 자원 메타데이터), Claude를 CIMD로 등록(DCR은 안 된다), 인증 없는
+  서버는 대상이 아니다. 디렉터리에서 `Auto-connect` 표시를 받는 것은 Verified 등재뿐이지만, 문서의 시험 절차는 서버를 조직의
+  커스텀 커넥터로 추가하고 그 커넥터의 `Auto-connect` 행에서 `Set up`을 누르는 길이다.
+- 선택 사항인 빠른 관리자 설정(express admin setup)은 `ema_issuer:manage` 스코프로 인가를 한 번 받고, 토큰 응답의
+  `ema_setup_endpoint`에 `PUT {"ema_issuer": ...}`를 보내 발급자를 등록한다. 버튼은 메타데이터 `scopes_supported`에 그 스코프가
+  있고 `token_endpoint_auth_methods_supported`에 `none`이 있을 때 뜬다.
+- `tunnel.py`(P584)는 이미 OAuth 2.1 인가 서버다. 메타데이터 `grant_types_supported`는 `["authorization_code","refresh_token"]`,
+  `client_id_metadata_document_supported: true`, `token_endpoint_auth_methods_supported`에 `none`이 있다. `scopes_supported`와
+  `authorization_response_iss_parameter_supported`는 없다. `token_endpoint`는 두 갈래 밖이면 `unsupported_grant_type`이다.
+- dira 외부 접속은 한 사람의 머신 하나에 묶인 단일 테넌트다. 멤버 계정이라는 개념이 없고, 지금 MCP grant는 주인이 앱에서
+  `승인`한 클라이언트에게만 나간다(P585 손님은 MCP를 못 쓴다).
+
+#### 결정
+
+1. **된다. Claude 발급 방식만 받는다.** IdP 발급(Okta)은 범위 밖이다. 디렉터리 등재와 Verified 심사도 범위 밖이다 - 주인이
+   공개 MCP URL을 Claude 조직의 커스텀 커넥터로 넣고 그 커넥터의 `Auto-connect` 행을 쓴다.
+2. **누가 붙는가는 주인이 정한다.** 자동 연결 설정은 `~/.config/dira/tunnel/ema.json`(0600)
+   `{issuer, emails, set_at}` 한 파일이다. `issuer`는 신뢰하는 Claude 발급자 하나, `emails`는 붙어도 되는 Claude 계정 주소
+   목록이다. 목록이 비어 있으면 아무도 안 붙는다. 붙은 멤버가 받는 권한은 지금 MCP grant와 같다(주인 권한).
+3. **jwt-bearer 갈래.** `token_endpoint`가 `urn:ietf:params:oauth:grant-type:jwt-bearer`를 받고 문서 §Validate의 검사를
+   순서대로 한다 - 아래 값 표. 통과하면 `dto_` 액세스 토큰(`expires_in` 3600)을 주고 refresh 토큰은 주지 않는다.
+4. **취소는 즉시 걸린다.** 자동 연결 grant는 `kind: "ema"`와 `email`을 가진다. 게이트가 그 토큰을 받을 때마다 `ema.json`을
+   읽어 `issuer`가 grant의 것과 같고 `email`이 목록에 있을 때만 통과시킨다. 앱이 주소를 지우거나 발급자를 지우면 그 다음
+   호출부터 401이다. grant는 (발급자, 주소)마다 하나만 두고 교환 때마다 토큰을 갈아 끼운다 - 파일이 자라지 않는다.
+5. **빠른 관리자 설정을 지원한다 - 승인은 지금의 dira 앱 승인 카드다.** Claude가 `scope=ema_issuer:manage`로 인가를 열면
+   P584와 같은 확인 문자 화면이 뜨고, 앱에는 `kind: "ema_setup"` 승인 파일로 다른 문구의 카드가 뜬다. 주인이 `승인`하면
+   발급자 등록이 열리고, Claude가 보낸 발급자가 `ema.json`의 `issuer`를 덮어쓴다. 수동 경로(발급자 URL 붙여 넣기)도 앱 설정에 둔다.
+6. **JWT 서명 검증은 표준 라이브러리로 한다.** 엔진은 의존성 0이라 RS256(PKCS#1 v1.5, `pow`)과 ES256(P-256 ECDSA)을
+   `tunnel.py` 안에 직접 구현하고, RFC 7515 부록 A.2(RS256) - A.3(ES256) 예제와 위조 서명 거절을 시험으로 고정한다. 문서의
+   "직접 구현하지 말라" 경고와 충돌하지만 제약(의존성 0)이 우선한다.
+7. 엔진은 `tunnel.py` - `test_tunnel.py`만 고친다. `tickets.py` - `tick.sh` - `dispatch.py` - `mcp_server.py` - `mcp_tools.py`는
+   안 고친다. 고친 엔진이 들어가도 떠 있는 `dira tunnel mcp`는 옛 코드로 돌고, `외부 접속`을 껐다 켜면 새 코드로 뜬다(P604 결정 4).
+
+#### 값
+
+| 항목 | 값 |
+|---|---|
+| 메타데이터 추가 | `grant_types_supported`에 `urn:ietf:params:oauth:grant-type:jwt-bearer`, `scopes_supported: ["mcp","ema_issuer:manage"]`, `authorization_response_iss_parameter_supported: true`. `issuer`는 바꾸지 않는다(바뀌면 등록이 끊긴다) |
+| 교환 요청 | `POST <issuer>/oauth/token` 폼 - `grant_type` - `assertion` - `client_id` - (`scope`) - (`resource`). 클라이언트 인증은 지금 `auth_client` 그대로 |
+| 검사 순서 | (1) `ema.json`이 없거나 `issuer`가 비면 `invalid_grant` (2) 헤더 `alg`이 `ES256` - `RS256`이 아니면 `invalid_grant`(`none` - `HS*` 포함) (3) `iss`가 `ema.json` `issuer`와 문자열 전체로 같다 - 키를 받기 전에 본다 (4) `<iss>/.well-known/openid-configuration`의 `issuer`가 `iss`와 같고 그 `jwks_uri`의 키 중 `kid`가 맞는 것으로 서명이 맞다. 헤더의 `jku` - `jwk` - `x5u`는 무시한다 (5) `typ`이 `oauth-id-jag+jwt` (6) `aud`가 이 터널의 `issuer`(문자열 또는 원소 하나인 배열) (7) 클레임 `client_id`가 요청의 `client_id`와 같다 (8) `sub`가 있다 (9) `exp`가 안 지났고 `iat`가 미래가 아니다, 허용 오차 60초 (10) `jti`가 있고 처음 본 값이다 (11) `resource`가 있으면 공개 MCP URL과 같다(끝 `/` - 호스트 대소문자 무시) - 아니면 `invalid_target` (12) `email`이 `ema.json` `emails`에 대소문자 무시 전체 일치로 있다 - 아니면 `access_denied`, `error_description`에 `email not allowed in dira settings` |
+| 오류 응답 | 400 JSON `{error, error_description}`. 검사 (11)은 `invalid_target`, (12)는 `access_denied`, 나머지는 `invalid_grant` |
+| 키 캐시 | 발급자별 메모리 캐시. `Cache-Control: max-age`를 따르되 상한 86400초, 헤더가 없으면 3600초. 모르는 `kid`면 한 번 다시 받는다(발급자당 60초에 한 번까지). 받기는 `urllib`, 시간 상한 5초, 리다이렉트 안 따른다 |
+| `jti` 기억 | 메모리 사전 `{(iss, jti): exp}`, `LOCK` 아래. `exp`+60초가 지나면 지운다. 프로세스가 다시 뜨면 비는 것은 받아들인다(주장 수명 45초) |
+| 토큰 응답 | `{"access_token": "dto_...", "token_type": "Bearer", "expires_in": 3600}` - `refresh_token` 없음 |
+| grant 모양 | `{grant_id, kind: "ema", issuer, email, client_id, tunnel, created_at, last_used_at, access_hash, access_expires_at}`. (issuer, email)이 같은 grant가 있으면 그것을 갈아 끼운다 |
+| 설정 인가 | `GET <issuer>/oauth/authorize?...&scope=ema_issuer:manage` - `client_id`가 `https://claude.ai/oauth/mcp-oauth-client-metadata`이고 `redirect_uri`가 `https://claude.ai/api/mcp/auth_callback`과 문자열 전체로 같을 때만 받는다. 아니면 `invalid_scope`. 스코프에 `ema_issuer:manage`가 없는 인가는 지금처럼 스코프를 무시한다 |
+| 설정 승인 파일 | `pending/<id>.json`에 `kind: "ema_setup"`를 더한다. 나머지 칸은 지금 MCP 승인 파일과 같다. 인가 화면 문구 - ko `Claude 조직이 자동 연결 설정을 요청합니다` / en `A Claude organization requests auto-connect setup` |
+| 설정 토큰 | 승인 뒤 코드 교환 응답 `{"access_token": "dts_...", "token_type": "Bearer", "expires_in": 300, "scope": "ema_issuer:manage", "ema_setup_endpoint": "<issuer>/oauth/ema/trusted-issuer"}`, refresh 없음. `dts_` 토큰은 MCP 게이트를 못 지나고, 설정 끝점에서 한 번 쓰면 버린다 |
+| 설정 끝점 | `PUT <issuer>/oauth/ema/trusted-issuer`, `Authorization: Bearer dts_...`, 본문 `{"ema_issuer": "..."}`. 값이 `^https://identity\.anthropic\.com/issuers/[A-Za-z0-9_-]{1,100}$`가 아니면 400 `invalid_request`. 맞으면 `ema.json`의 `issuer`를 덮고 `set_at`을 쓴다(`emails`는 유지) - 200 `{}`. 토큰이 없거나 틀리거나 썼으면 401 `invalid_token` |
+| `iss` 리다이렉트 | 인가 결과로 `redirect_uri`에 돌려보내는 모든 리다이렉트(승인 - 거절 - 오류)에 `iss=<issuer>`를 붙인다(RFC 9207) |
+| 앱 - 승인 카드 | `kind: "ema_setup"` 카드 제목 ko `Claude 자동 연결 설정 요청` / en `Claude auto-connect setup request`, 본문 ko `승인하면 이 Claude 조직에서 아래 허용 목록에 있는 멤버는 승인 없이 연결됩니다. 지금 등록된 조직은 대체됩니다.` / en `If you approve, members of this Claude organization on the allow list below connect without approval. The current organization is replaced.` 확인 문자 - `승인` - `거절`은 지금 카드와 같다 |
+| 앱 - 설정 절 | 설정 `MCP` 절 `외부 접속` 아래, 외부 접속이 켜졌을 때만 `Claude 자동 연결`(en `Claude auto-connect`) 소절. (가) 등록된 발급자 URL(없으면 `등록된 조직 없음`)과 `지우기` (나) 발급자 URL 직접 넣기 입력과 `저장` - 결정 표의 정규식으로 검사 (다) `허용 이메일` 목록 - 주소 넣기 - `추가` - 줄마다 `삭제`. 모두 `ema.json`을 읽고 쓴다(0600, 원자적 쓰기) |
+
+주도성 5 판단: 엔진 파일 `tunnel.py`를 고치지만 사람 승인을 기다리지 않는다. P584 결정 6과 P604처럼 큐 상태 규칙과 서브커맨드를 바꾸지 않고, 사람이 요구한 기능을 P584 인가 서버에 갈래로 더하는 일이다.
+주도성 5 판단: 자동 연결 멤버를 주소 허용 목록으로 거른다. dira는 멤버 계정이 없어 문서의 "워크스페이스 멤버 찾기"를 대신할 것이 필요하고, 목록이 비면 아무도 안 붙게 해 기본값을 닫힌 쪽으로 둔다.
+주도성 5 판단: 문서의 "검증된 주소일 때만 주소로 로그인" 경고는 여러 고객이 발급자를 등록하는 다중 테넌트 서비스를 겨냥한다. dira는 발급자 하나를 전체 URL로 맞추고 그 발급자는 Anthropic이 해당 조직 현 멤버에게만 서명하므로, 주인이 적은 주소 목록으로 충분하다고 판단했다.
+주도성 5 판단: 커스텀 커넥터에서도 `Auto-connect` 행이 뜬다고 보고 진행한다. 문서의 시험 절차가 바로 그 경로다. 실측은 P605-6 마지막 수용조건이 판정하고, 안 뜨면 Anthropic(`mcp-review@anthropic.com`)에 조직 ID와 함께 활성화를 요청하는 것이 남은 길이다 - 외부로 메일을 보내는 일이라 사람 몫으로 남긴다.
+주도성 5 판단: P605-3은 P605-1 - P605-2와 같은 파일을 고치지만 `deps`를 걸지 않는다. P605-2만 P605-1의 검증 함수가 없으면 시험을 못 쓰므로 엮었다. 스펙 값으로 착수에 필요한 것은 다 정해졌고, 겹치는 자리는 rebase로 푼다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P605-1 | 엔진 - `tunnel.py`에 표준 라이브러리 JWT 서명 검증(RS256 - ES256, 결정 6) 함수 + `test_tunnel.py` RFC 7515 예제 시험 | developer | - | 발행 예정 |
+| P605-2 | 엔진 - jwt-bearer 갈래, 키 받기 - 캐시, `jti`, `ema.json`, `kind: "ema"` grant와 게이트 재확인, 메타데이터(결정 2 - 3 - 4) + 시험 | developer | P605-1 | 발행 예정 |
+| P605-3 | 엔진 - 빠른 관리자 설정: `ema_issuer:manage` 인가, `ema_setup` 승인 파일, `dts_` 토큰, 설정 끝점, `iss` 리다이렉트(결정 5) + 시험 | developer | - | 발행 예정 |
+| P605-4 | 앱 - `ema_setup` 승인 카드와 설정 `Claude 자동 연결` 소절(`ema.json` 읽기 - 쓰기) + 테스트 | developer | - | 발행 예정 |
+| P605-5 | 매뉴얼 - `docs/mcp.md`(ko - en) `외부에서 쓰기`에 Claude 조직 자동 연결 절 | writer | - | 발행 예정 |
+| P605-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P605-2 P605-3 P605-4 | 발행 예정 |
+
+#### 수용조건
+
+- [ ] `python3 test_tunnel.py`가 통과한다. 그 안에 RFC 7515 부록 A.2(RS256) - A.3(ES256) 예제 토큰이 검증을 통과하고, 서명 한 바이트를 바꾼 토큰과 `alg: none` - `alg: HS256` 토큰이 거절되는 시험이 있다.
+- [ ] 외부 접속을 켠 터널의 `/.well-known/oauth-authorization-server/t/<id>`가 `grant_types_supported`에 `urn:ietf:params:oauth:grant-type:jwt-bearer`, `scopes_supported`에 `ema_issuer:manage`, `authorization_response_iss_parameter_supported: true`를 담고 `issuer`는 전과 같다.
+- [ ] 시험용 발급자(로컬 HTTP 서버가 `openid-configuration`과 JWKS를 내고 시험 키로 서명)를 `ema.json`에 넣고 `emails`에 `a@example.com`을 넣은 뒤, 그 주소의 올바른 주장으로 jwt-bearer 교환을 하면 `refresh_token` 없는 200이 오고, 그 토큰으로 MCP `tools/call`이 통과한다.
+- [ ] 같은 설정에서 다음은 모두 400이다: 경로만 다른 `iss`(`invalid_grant`), 같은 주장 두 번째(`invalid_grant`), 틀린 `aud`(`invalid_grant`), 만료된 `exp`(`invalid_grant`), `typ`이 다른 주장(`invalid_grant`), 다른 `resource`(`invalid_target`), 목록에 없는 주소(`access_denied`).
+- [ ] 교환으로 받은 토큰이 통과하던 상태에서 `ema.json` `emails`에서 그 주소를 지우면 다음 `tools/call`이 401이다. `issuer`를 지워도 401이다.
+- [ ] 같은 주소로 두 번 교환해도 `oauth.json`의 `kind: "ema"` grant는 하나다.
+- [ ] `client_id=https://claude.ai/oauth/mcp-oauth-client-metadata`, `redirect_uri=https://claude.ai/api/mcp/auth_callback`, `scope=ema_issuer:manage`로 인가를 열면 확인 문자 화면이 뜨고 `pending/`에 `kind: "ema_setup"` 파일이 생긴다. 다른 `client_id`로 같은 스코프를 열면 `error=invalid_scope` 리다이렉트다. 모든 결과 리다이렉트에 `iss=`가 붙는다.
+- [ ] 그 요청을 승인하고 코드를 교환하면 응답에 `ema_setup_endpoint`가 있고 `refresh_token`이 없다. 그 토큰으로 `PUT {"ema_issuer":"https://identity.anthropic.com/issuers/abc"}`를 보내면 200이고 `ema.json` `issuer`가 그 값이 되며 `emails`는 유지된다. 같은 토큰을 다시 쓰면 401, `https://evil.example/issuers/abc`는 400, 그 토큰으로 MCP `tools/call`은 401이다.
+- [ ] dira 앱에서 `kind: "ema_setup"` 승인 파일을 넣으면 설정 `MCP` 절 맨 위에 `Claude 자동 연결 설정 요청` 카드가 확인 문자와 함께 뜬다.
+- [ ] 외부 접속을 켠 설정 `MCP` 절에 `Claude 자동 연결` 소절이 있고, 허용 이메일을 추가 - 삭제하거나 발급자를 저장 - 지우면 `~/.config/dira/tunnel/ema.json`이 그대로 바뀌며 권한이 `0600`이다. `https://evil.example/x`는 저장되지 않는다.
+- [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat master`에 `tunnel.py` - `test_tunnel.py` 말고는 엔진 파일이 없다.
+- [ ] Claude Team 조직에서 공개 MCP URL을 커스텀 커넥터로 넣으면 `Auto-connect` 행이 보이고, `Claude-issued` - `Connect` - dira 앱 `승인` 뒤 허용 목록의 주소로 `Test connection`이 통과한다. 행이 안 보이면 이 줄은 실패로 판정하고 그 화면을 `## 결과`에 남긴다.
+
 ### P604. Claude Code가 `claude mcp login`으로 외부 접속 MCP에 붙는다 - 루프백 리다이렉트는 포트를 빼고 비교한다 (요구 `4954cc7c`, 왕복 0회)
 
 사람 요구(2026-12-03): *"MCP 연결 요청 invalid client or redirect_uri 요구사항으로 올려주세요"*. Windows PowerShell에서
