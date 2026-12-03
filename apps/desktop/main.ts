@@ -40,6 +40,7 @@ import { restoreCron, restoredName } from "./cron-restore.ts";
 import { installShellPath } from "./shell-path.ts";
 import { readBootLayout } from "./boot-shell.ts";
 import { writePackagedOps } from "./ops-json.ts";
+import { reviveUrl } from "./revive-url.ts";
 
 /** 패키징하면 standalone 산출물이 통째로 `Contents/Resources/server/`에 들어간다
  *  (package.json `build.extraResources`). 소스에서 돌 때는 `apps/teams` 옆이다. */
@@ -370,7 +371,7 @@ ${hintBlock}
 /** 창은 자기가 띄운 오리진만 연다 (고정하는 것 4). 이 창은 fs를 만지는 서버 바로 앞이다.
  *  `origin`이 없으면 서버 준비 전이다(P549 결정 5): 저장된 테마 배경으로 숨겨 만들고 스켈레톤 셸을
  *  그린 뒤 `ready-to-show`에 보인다. 서버가 준비되면 부르는 쪽이 같은 창에 `loadURL(origin)`한다. */
-function openWindow(origin?: string): BrowserWindow {
+function openWindow(origin?: string, url?: string): BrowserWindow {
   contentDead = false; // 새로 여는 창이라 아직 아무것도 안 죽었다
   const shellLayout = origin ? null : readBootLayout(join(app.getPath("userData"), "layout.json"));
   const win = new BrowserWindow({
@@ -441,6 +442,10 @@ function openWindow(origin?: string): BrowserWindow {
   // `readyOrigin`을 `classifyLink`에 넘긴다. 되살리기로 포트가 바뀐 뒤에도 이 창을 그대로
   // 재사용하므로(`showWindow()`), 여기서 옛 오리진을 클로저에 담아두면 그 뒤로는 앱 안의
   // 주소가 전부 밖으로 갈린다.
+  // P609 결정 3: 되살릴 때 홈 대신 보던 주소로 가려고 마지막 주소를 기억한다.
+  const remember = (_e: unknown, url: string) => { lastUrl = url; };
+  win.webContents.on("did-navigate", remember);
+  win.webContents.on("did-navigate-in-page", remember);
   win.webContents.on("will-navigate", (e, url) => {
     const action = classifyLink(url, readyOrigin!);
     if (action === "internal") return;
@@ -471,7 +476,7 @@ function openWindow(origin?: string): BrowserWindow {
   if (shellLayout) {
     win.once("ready-to-show", () => win.show());
     void win.loadFile(BOOT_SHELL, { query: { l: shellLayout.query } });
-  } else win.loadURL(origin!);
+  } else win.loadURL(url ?? origin!);
   return win;
 }
 
@@ -1313,6 +1318,8 @@ async function reviveIfVisible(trigger: string) {
  *  종전 그대로 보여주기만 한다. 뭔가 죽었으면 서버 생사 하나로 갈린다(`decideRevive`) — 살아
  *  있으면 창만 다시 읽고, 죽어 있으면 자식부터 다시 띄운 뒤 새 오리진으로 창을 읽는다.
  *  되살리기가 실패하면 흰 창을 남기지 않고 규칙 2의 실패 화면으로 간다. */
+let lastUrl: string | null = null;
+
 async function showWindow() {
   const action = decideRevive({ winDestroyed: !win || win.isDestroyed(), contentDead, serverAlive: child !== null });
   if (action === "show") {
@@ -1323,6 +1330,7 @@ async function showWindow() {
   console.log(`[dira] 창을 되살립니다 (${action})`);
   contentDead = false;
   let origin = readyOrigin!;
+  const oldOrigin = readyOrigin;
   if (action === "restart-server") {
     const port = await freePort();
     origin = `http://127.0.0.1:${port}`;
@@ -1337,8 +1345,9 @@ async function showWindow() {
     }
     readyOrigin = origin;
   }
-  if (!win || win.isDestroyed()) win = openWindow(origin);
-  else win.loadURL(origin);
+  const target = reviveUrl(origin, lastUrl, oldOrigin);
+  if (!win || win.isDestroyed()) win = openWindow(origin, target);
+  else win.loadURL(target);
   win.show();
   win.focus();
 }
