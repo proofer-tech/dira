@@ -5,7 +5,7 @@
  *  `protocols-ui.tsx`의 판박이다(트리는 서버가 `<Link href="?file=…">`으로 그리고 선택 상태는
  *  URL이 담는다는 규약도 같다). 온톨로지에는 인라인 프롬프트 배지·`AGENTS.md` 특수 케이스가
  *  없다 — 세션 프롬프트에는 목차만 실리고(§5-2) 이 화면이 여는 것은 그 목차가 가리키는 본문이다. */
-import { useEffect, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useState, useTransition } from "react";
 import Link from "@/components/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTrackedRouter } from "@/lib/route-pending";
@@ -344,6 +344,21 @@ export function FixSchemaViolationsButton({ projectId }: { projectId: string }) 
 
 // ── 편집기 ──────────────────────────────────────────────────────────────────
 
+/** P603 결정 1 - 후보(`candidates`)는 편집기가 선 뒤에 도착한다. 편집기는 후보 없이 바로 열리고, 도착하면
+ *  이 문맥으로 붙는다(편집기 state는 그대로라 친 글자는 안 지워진다). */
+const CandidatesCtx = createContext<[FrontmatterCandidates | null, (c: FrontmatterCandidates | null) => void]>([null, () => {}]);
+
+export function CandidatesProvider({ children }: { children: React.ReactNode }) {
+  const state = useState<FrontmatterCandidates | null>(null);
+  return <CandidatesCtx.Provider value={state}>{children}</CandidatesCtx.Provider>;
+}
+
+export function CandidatesFeed({ candidates }: { candidates: FrontmatterCandidates }) {
+  const [, set] = useContext(CandidatesCtx);
+  useEffect(() => set(candidates), [candidates, set]);
+  return null;
+}
+
 /** 원문 편집만. `// ponytail: 마크다운 렌더는 넣지 않는다 — 렌더가 실제로 필요해지면 그때 의존성`.
  *  파일을 바꿔도 이 컴포넌트가 재사용되면 textarea에 앞 파일 내용이 남으므로 부모가 `key={rel}`을 준다. */
 export function OntologyEditor({
@@ -352,7 +367,7 @@ export function OntologyEditor({
   initial,
   initialMtimeMs,
   vault,
-  candidates,
+  candidates: candidatesProp,
 }: {
   projectId: string;
   rel: string;
@@ -368,6 +383,7 @@ export function OntologyEditor({
 }) {
   const t = useT();
   const router = useRouter();
+  const candidates = useContext(CandidatesCtx)[0] ?? candidatesProp;
   const [text, setText] = useState(initial);
   const [result, setResult] = useState<OntologyResult | null>(null);
   const [pending, start] = useTransition();

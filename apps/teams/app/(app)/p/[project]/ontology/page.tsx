@@ -9,9 +9,12 @@
  *  세션 프롬프트에 싣는 것은 위치 + 검색 방법뿐인 상수 블록이고(§5-2), 본문은 항상 세션이 필요할
  *  때 직접 읽는다. */
 import Link from "@/components/link";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ChevronRight, FileText, Network, PanelLeft, TriangleAlert } from "lucide-react";
 import {
+  CandidatesFeed,
+  CandidatesProvider,
   FixSchemaViolationsButton,
   NewOntologyFileButton,
   OntologyEditor,
@@ -19,6 +22,7 @@ import {
 } from "@/components/ontology-ui";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sidebar,
   SidebarContent,
@@ -34,7 +38,7 @@ import { t, type Locale } from "@/lib/i18n";
 import { buildVault } from "@/lib/markdown-wikilinks";
 import type { FrontmatterCandidates } from "@/lib/markdown-frontmatter-rows";
 import { fmScalar, isDiraFormat, needsMigration, nodeViewLink, parseCitations, parseTypeProperties, type OntologyMetrics } from "@/lib/ontology";
-import { loadMetrics, loadOntologyGraph } from "@/lib/ontology-load";
+import { readMany, loadMetrics, loadObjectTitles, loadOntologyGraph } from "@/lib/ontology-load";
 import { OntologyMigrationStart } from "@/components/projects-ui";
 import { OntologyMap } from "@/components/ontology-map";
 import { ONTOLOGY_FIX_MARKER, ONTOLOGY_MIGRATION_MARKER, listTickets, openFixTicket, statusOf, type Ticket } from "@/lib/queue";
@@ -43,6 +47,7 @@ import {
   nestTree,
   readTextFile,
   type NestedEntry,
+  type ProtocolEntry,
   type ProtocolFile,
 } from "@/lib/protocols";
 import {
@@ -64,10 +69,10 @@ export default async function Ontology({
   searchParams,
 }: {
   params: Promise<{ project: string }>;
-  searchParams: Promise<{ file?: string; sidebar?: string }>;
+  searchParams: Promise<{ file?: string; sidebar?: string; open?: string }>;
 }) {
   const { project: id } = await params;
-  const { file, sidebar } = await searchParams;
+  const { file, sidebar, open } = await searchParams;
   const project = await getProject(id);
   if (!project) notFound();
 
@@ -137,66 +142,16 @@ export default async function Ontology({
   // 편집 표면을 따라 이 화면으로 옮긴다(티켓 c5d51522).
   const ontologyWarn = ontologyInWorktree(project.root, base) ? t(locale, "ontology.location.inWorktree") : null;
   const tree = await listTree(base);
-  // §5-3 §온톨로지 자리를 워커가 재정의한다 §결정 3 — 형식이 아닌 폴더는 지표를 아예 안 낸다.
   const diraFormat = isDiraFormat(tree);
-  const metrics = tree.length > 0 && diraFormat ? await loadMetrics(base, tree, locale) : null;
-  // 위지윅 면의 `[[이름]]` -> 링크(§비주얼 §10 §위키링크) — 이름 집합은 여기서 한 번 읽는다.
+  // 위지윅 면의 `[[이름]]` -> 링크(§비주얼 §10 §위키링크) - 트리 이름만 쓰므로 본문을 안 읽는다.
   const vault = buildVault(tree, (rel) => `/p/${id}/ontology?file=${encodeURIComponent(rel)}`);
 
-  // 위반이 있거나 import 폼이 설 때만 큐를 훑는다 — 둘 다 없는 흔한 경우에 listTickets
-  // 비용을 안 낸다. 판정(openFixTicket)은 `문제해결` 액션과 같은 함수다 — 갈리면 화면이
-  // 거짓말을 한다(§P230 — §비주얼 §56 ⑤가 import에 같은 판정을 요구한다).
-  let fixTicket: Ticket | null = null;
-  let migrationTicket: Ticket | null = null;
-  // 프론트매터 행 편집기의 후보 원천 여섯(DESIGN.md §프론트매터 행 편집기 결정 8, 티켓
-  // `7e02b1ac`) — 새 캐시 파일이나 색인 없이 이 화면·큐가 이미 읽는 값만 묶는다.
-  let candidates: FrontmatterCandidates | null = null;
-  if ((metrics && metrics.schemaViolations.length > 0) || tree.length > 0) {
-    const tickets = await listTickets(project.root, config);
-    if (metrics && metrics.schemaViolations.length > 0) {
-      fixTicket = openFixTicket(tickets, ONTOLOGY_FIX_MARKER);
-    }
-    if (needsMigration(tree)) migrationTicket = openFixTicket(tickets, ONTOLOGY_MIGRATION_MARKER);
-    if (tree.length > 0) {
-      const basename = (rel: string) => rel.split("/").at(-1) ?? rel;
-      const typeFileEntries = tree.filter(
-        (e) => !e.isDir && e.rel.startsWith("_ontology/object-types/") && e.rel.endsWith(".md"),
-      );
-      const linkTypeEntries = tree.filter(
-        (e) => !e.isDir && e.rel.startsWith("_ontology/link-types/") && e.rel.endsWith(".md"),
-      );
-      const typeFiles = await Promise.all(
-        typeFileEntries.map(async (e) => ({ rel: e.rel, text: (await readTextFile(base, e.rel)).text ?? "" })),
-      );
-      const [personas, squads] = await Promise.all([
-        personaNames(config.personas, tickets),
-        squadNames(squadsDir(project)),
-      ]);
-      candidates = {
-        objectTypes: typeFileEntries.map((e) => basename(e.rel).replace(/\.md$/, "")),
-        linkTypes: linkTypeEntries.map((e) => basename(e.rel).replace(/\.md$/, "")),
-        objectNames: Object.keys(vault),
-        personas,
-        squads,
-        ticketHashes: tickets.map((t) => t.hash),
-        typeProps: parseTypeProperties(typeFiles),
-      };
-    }
-  }
+  // P603 결정 1 - 첫 화면은 머리 - 트리 - 고른 파일 편집기만 기다린다. 큐 전체 읽기(listTickets)는
+  // 뒤따르는 구간 셋(위반 - 가져오기 - 후보)이 같이 쓰므로 한 번만 시작한다.
+  let ticketsOnce: Promise<Ticket[]> | null = null;
+  const getTickets = () => (ticketsOnce ??= listTickets(project.root, config));
 
-  // O7 - 객체 파일에 `title`이 있으면 목록과 머리가 이름 대신 그것을 보인다.
-  // ponytail: 객체 전부를 렌더마다 읽는다. 객체 수천 건 되면 mtime 캐시.
-  const objectRels = tree.filter((e) => !e.isDir && e.rel.startsWith("objects/") && e.rel.endsWith(".md"));
-  const objectTexts = new Map(
-    await Promise.all(objectRels.map(async (e) => [e.rel, (await readTextFile(base, e.rel).catch(() => null))?.text ?? ""] as const)),
-  );
-  const titles = new Map<string, string>();
-  for (const [rel, text] of objectTexts) {
-    const title = fmScalar(text, "title");
-    if (title) titles.set(rel, title);
-  }
-
-  // `file`은 사용자 입력이다 — 서버에서 기준 디렉터리 안인지 확인한다. 밖이면 404가 아니라
+  // `file`은 사용자 입력이다 - 서버에서 기준 디렉터리 안인지 확인한다. 밖이면 404가 아니라
   // 거부 사유를 그대로 보여준다(§6 에러 3요소).
   let selected: ProtocolFile | null = null;
   let rejected: string | null = null;
@@ -208,11 +163,8 @@ export default async function Ontology({
     }
   }
 
-  // 결정 1 - `?file=` 없음 + `.md`가 하나 이상이면 지식 지도. 조립이 실패하면 종전 한 줄로 돌아간다.
-  let graph: Awaited<ReturnType<typeof loadOntologyGraph>> | null = null;
-  if (!file && tree.some((e) => !e.isDir && e.rel.endsWith(".md"))) {
-    graph = await loadOntologyGraph(base, tree).catch(() => null);
-  }
+  const mapShows = !file && tree.some((e) => !e.isDir && e.rel.endsWith(".md"));
+  const treeProps = { tree, projectId: id, selectedRel: selected?.rel, sidebarQuery, openRel: open };
 
   return (
     <div className="space-y-4">
@@ -235,8 +187,10 @@ export default async function Ontology({
         {tree.length > 0 && <NewOntologyFileButton projectId={id} />}
       </div>
 
-      {metrics && metrics.schemaViolations.length > 0 && (
-        <OntologyViolationsAlert metrics={metrics} projectId={id} fixTicket={fixTicket} locale={locale} />
+      {tree.length > 0 && diraFormat && (
+        <Suspense fallback={null}>
+          <ViolationsSection base={base} tree={tree} projectId={id} locale={locale} getTickets={getTickets} />
+        </Suspense>
       )}
 
       {needsMigration(tree) && (
@@ -246,18 +200,9 @@ export default async function Ontology({
           <AlertDescription>
             <p>{t(locale, "ontology.notDira.body")}</p>
             <div className="mt-2">
-              <OntologyMigrationStart
-                projectId={id}
-                ticket={
-                  migrationTicket
-                    ? {
-                        stem: migrationTicket.stem,
-                        hash: migrationTicket.hash,
-                        status: statusLabel(statusOf(migrationTicket), locale),
-                      }
-                    : null
-                }
-              />
+              <Suspense fallback={null}>
+                <MigrationStart projectId={id} locale={locale} getTickets={getTickets} />
+              </Suspense>
             </div>
           </AlertDescription>
         </Alert>
@@ -303,9 +248,9 @@ export default async function Ontology({
                 </div>
                 {expanded && (
                   <SidebarMenu className="gap-0.5">
-                    {nestTree(tree, selected?.rel).map((e) => (
-                      <TreeRow key={e.rel} entry={e} projectId={id} selectedRel={selected?.rel} sidebarQuery={sidebarQuery} titles={titles} />
-                    ))}
+                    <Suspense fallback={<TreeRows {...treeProps} titles={new Map()} />}>
+                      <TitledTreeRows {...treeProps} base={base} />
+                    </Suspense>
                   </SidebarMenu>
                 )}
               </SidebarGroup>
@@ -321,8 +266,10 @@ export default async function Ontology({
                   <span className="font-mono text-xs break-all">{rejected}</span>
                 </AlertDescription>
               </Alert>
-            ) : !selected && graph ? (
-              <OntologyMap graph={graph} projectId={id} sidebarOff={!expanded} />
+            ) : !selected && mapShows ? (
+              <Suspense fallback={<Skeleton className="h-[28rem] w-full lg:h-[max(24rem,calc(100dvh-11.5rem))]" />}>
+                <MapSection base={base} tree={tree} projectId={id} sidebarOff={!expanded} locale={locale} />
+              </Suspense>
             ) : !selected ? (
               <p className="text-sm text-muted-foreground">
                 {expanded ? t(locale, "ontology.picker.expanded") : t(locale, "ontology.picker.collapsed")}
@@ -336,12 +283,12 @@ export default async function Ontology({
                 <AlertDescription>{selected.reason}</AlertDescription>
               </Alert>
             ) : (
-              <>
+              <CandidatesProvider>
                 {selected.rel.startsWith("objects/") && (
                   <ObjectHead
                     rel={selected.rel}
                     text={selected.text}
-                    title={titles.get(selected.rel)}
+                    title={fmScalar(selected.text, "title") || undefined}
                     vault={vault}
                     base={base}
                     locale={locale}
@@ -354,13 +301,152 @@ export default async function Ontology({
                 initial={selected.text}
                 initialMtimeMs={selected.mtimeMs}
                 vault={vault}
-                candidates={candidates}
               />
-              </>
+              <Suspense fallback={null}>
+                <CandidatesLoader base={base} tree={tree} vault={vault} project={project} config={config} getTickets={getTickets} />
+              </Suspense>
+              </CandidatesProvider>
             )}
           </div>
         </SidebarProvider>
       )}
+    </div>
+  );
+}
+
+/** 뒤따르는 구간은 첫 화면(shell)이 나간 뒤에 읽기를 시작한다 - 큐 읽기의 동기 구간이 이벤트 루프를 잡으면 shell 전송이
+ *  그만큼 늦어진다(팀 프루퍼 실측: 이 한 줄 없이 첫 글자 21초). */
+const afterShell = () => new Promise<void>((r) => setTimeout(r, 50));
+
+/** 트리 줄 묶음 - `titles`가 비면 파일 이름이 나온다(P603 결정 1의 기다리는 동안 자리). */
+function TreeRows({
+  tree,
+  projectId,
+  selectedRel,
+  sidebarQuery,
+  openRel,
+  titles,
+}: {
+  tree: ProtocolEntry[];
+  projectId: string;
+  selectedRel: string | undefined;
+  sidebarQuery: string;
+  openRel: string | undefined;
+  titles: Map<string, string>;
+}) {
+  return (
+    <>
+      {nestTree(tree, selectedRel, openRel).map((e) => (
+        <TreeRow key={e.rel} entry={e} projectId={projectId} selectedRel={selectedRel} sidebarQuery={sidebarQuery} titles={titles} />
+      ))}
+    </>
+  );
+}
+
+async function TitledTreeRows({ base, ...rest }: { base: string; tree: ProtocolEntry[]; projectId: string; selectedRel: string | undefined; sidebarQuery: string; openRel: string | undefined }) {
+  await afterShell();
+  const titles = await loadObjectTitles(base, rest.tree).catch(() => new Map<string, string>());
+  return <TreeRows {...rest} titles={titles} />;
+}
+
+/** 스키마 위반 경보(P603 결정 1) - 위반이 없으면 아무것도 안 그린다. */
+async function ViolationsSection({
+  base,
+  tree,
+  projectId,
+  locale,
+  getTickets,
+}: {
+  base: string;
+  tree: ProtocolEntry[];
+  projectId: string;
+  locale: Locale;
+  getTickets: () => Promise<Ticket[]>;
+}) {
+  await afterShell();
+  const metrics = await loadMetrics(base, tree, locale);
+  if (metrics.schemaViolations.length === 0) return null;
+  // 판정(openFixTicket)은 `문제해결` 액션과 같은 함수다 - 갈리면 화면이 거짓말을 한다(§P230).
+  const fixTicket = openFixTicket(await getTickets(), ONTOLOGY_FIX_MARKER);
+  return <OntologyViolationsAlert metrics={metrics} projectId={projectId} fixTicket={fixTicket} locale={locale} />;
+}
+
+async function MigrationStart({ projectId, locale, getTickets }: { projectId: string; locale: Locale; getTickets: () => Promise<Ticket[]> }) {
+  const migrationTicket = openFixTicket(await getTickets(), ONTOLOGY_MIGRATION_MARKER);
+  return (
+    <OntologyMigrationStart
+      projectId={projectId}
+      ticket={
+        migrationTicket
+          ? { stem: migrationTicket.stem, hash: migrationTicket.hash, status: statusLabel(statusOf(migrationTicket), locale) }
+          : null
+      }
+    />
+  );
+}
+
+/** 프론트매터 행 편집기 후보(DESIGN.md §프론트매터 행 편집기 결정 8) - 편집기가 선 뒤에 붙는다(P603). */
+async function CandidatesLoader({
+  base,
+  tree,
+  vault,
+  project,
+  config,
+  getTickets,
+}: {
+  base: string;
+  tree: ProtocolEntry[];
+  vault: Record<string, string>;
+  project: NonNullable<Awaited<ReturnType<typeof getProject>>>;
+  config: Awaited<ReturnType<typeof resolveConfig>>;
+  getTickets: () => Promise<Ticket[]>;
+}) {
+  await afterShell();
+  const basename = (rel: string) => rel.split("/").at(-1) ?? rel;
+  const typeFileEntries = tree.filter((e) => !e.isDir && e.rel.startsWith("_ontology/object-types/") && e.rel.endsWith(".md"));
+  const linkTypeEntries = tree.filter((e) => !e.isDir && e.rel.startsWith("_ontology/link-types/") && e.rel.endsWith(".md"));
+  const [tickets, { texts }] = await Promise.all([getTickets(), readMany(typeFileEntries.map((e) => e.rel), async (rel) => (await readTextFile(base, rel)).text ?? "")]);
+  const [personas, squads] = await Promise.all([personaNames(config.personas, tickets), squadNames(squadsDir(project))]);
+  const candidates: FrontmatterCandidates = {
+    objectTypes: typeFileEntries.map((e) => basename(e.rel).replace(/\.md$/, "")),
+    linkTypes: linkTypeEntries.map((e) => basename(e.rel).replace(/\.md$/, "")),
+    objectNames: Object.keys(vault),
+    personas,
+    squads,
+    ticketHashes: tickets.map((t) => t.hash),
+    typeProps: parseTypeProperties(typeFileEntries.map((e) => ({ rel: e.rel, text: texts.get(e.rel) ?? "" }))),
+  };
+  return <CandidatesFeed candidates={candidates} />;
+}
+
+/** 지식 지도(P473) - 읽기에 예산 10초(P603 결정 3). 다 못 읽었으면 지도 위에 안내 한 줄을 둔다. */
+async function MapSection({
+  base,
+  tree,
+  projectId,
+  sidebarOff,
+  locale,
+}: {
+  base: string;
+  tree: ProtocolEntry[];
+  projectId: string;
+  sidebarOff: boolean;
+  locale: Locale;
+}) {
+  await afterShell();
+  // 조립이 실패하면 종전 한 줄로 돌아간다.
+  const loaded = await loadOntologyGraph(base, tree).catch(() => null);
+  if (!loaded) {
+    return <p className="text-sm text-muted-foreground">{sidebarOff ? t(locale, "ontology.picker.collapsed") : t(locale, "ontology.picker.expanded")}</p>;
+  }
+  return (
+    <div className="space-y-2">
+      {loaded.read < loaded.total && (
+        <p className="text-xs text-muted-foreground">
+          {t(locale, "ontology.map.partial").replace("{n}", String(loaded.total)).replace("{m}", String(loaded.read))}
+        </p>
+      )}
+      <OntologyMap graph={loaded.graph} projectId={projectId} sidebarOff={sidebarOff} />
     </div>
   );
 }
@@ -410,6 +496,9 @@ async function ObjectHead({
 /** 트리 줄 클래스 — `protocols/page.tsx`의 `ROW`와 같은 값. 근거는 그 파일 주석에 있다
  *  (§34 판정표의 `안 바꾸는 값`들: `h-auto min-h-8` · `py-1` · `gap-1.5` · 아이콘 `size-3.5` ·
  *  파일명 줄바꿈). 두 화면이 같은 트리 관용구를 쓰므로 값도 같다. */
+const LAZY_ROWS = 300;
+const countRows = (e: NestedEntry): number => e.children.reduce((n, c) => n + 1 + countRows(c), 0);
+
 const ROW = "h-auto min-h-8 gap-1.5 py-1 [&_svg]:size-3.5 [&>span:last-child]:whitespace-normal";
 
 /** 트리 줄 하나(디렉터리는 자기 아래를 재귀 - §비주얼 §54 §조립). 상태는 `<details>` 자신이
@@ -442,6 +531,27 @@ function TreeRow({
         >
           <FileText aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="font-mono break-all">{titles.get(e.rel) ?? e.name}</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  }
+
+  // P603: 접힌 큰 디렉터리는 자식을 그리지 않는다(팀 프루퍼 5만 줄 트리가 첫 글자를 17초 늦췄다).
+  // 링크를 누르면 그 디렉터리만 열린 채 다시 그린다. ponytail: 한 디렉터리씩만 연다 - 여러 개면 `open` 배열.
+  const size = countRows(e);
+  if (!e.open && size > LAZY_ROWS) {
+    const qs = `${selectedRel ? `file=${encodeURIComponent(selectedRel)}&` : ""}open=${encodeURIComponent(e.rel)}${sidebarQuery}`;
+    return (
+      <SidebarMenuItem key={e.rel}>
+        <SidebarMenuButton
+          size="sm"
+          className={`${ROW} text-muted-foreground`}
+          style={style}
+          render={<Link href={`/p/${projectId}/ontology?${qs}`} />}
+        >
+          <ChevronRight aria-hidden className="size-3.5 shrink-0" />
+          <span className="font-mono break-all">{e.name}</span>
+          <span className="ml-auto text-xs tabular-nums">{size.toLocaleString()}</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     );

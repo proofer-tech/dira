@@ -82,11 +82,16 @@ export type NestedEntry = ProtocolEntry & { children: NestedEntry[]; open: boole
  *  보고 스택을 쌓으므로 정렬이 깨지면 트리도 깨진다. 기본값은 전부 접힘(`open: false`)이고,
  *  `selectedRel`의 조상 디렉터리만 `open: true`다. fs도 JSX도 안 타는 순수 함수라 `node --test`가
  *  직접 받는다. */
-export function nestTree(entries: ProtocolEntry[], selectedRel?: string): NestedEntry[] {
+export function nestTree(entries: ProtocolEntry[], selectedRel?: string, openRel?: string): NestedEntry[] {
   const openAncestors = new Set<string>();
   if (selectedRel) {
     const parts = selectedRel.split("/");
     for (let i = 1; i < parts.length; i++) openAncestors.add(parts.slice(0, i).join("/"));
+  }
+  // P603: 큰 디렉터리를 `?open=`으로 연다 - 그 디렉터리와 조상이 열림이다.
+  if (openRel) {
+    const parts = openRel.split("/");
+    for (let i = 1; i <= parts.length; i++) openAncestors.add(parts.slice(0, i).join("/"));
   }
 
   const roots: NestedEntry[] = [];
