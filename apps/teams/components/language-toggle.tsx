@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useT } from "@/components/language-provider";
-import { LOCALE_COOKIE, localePath, stripEn, type Locale } from "@/lib/i18n";
+import { LOCALE_COOKIE, localePath, stripEn, type Locale } from "@/lib/locale";
 
 /** 공개 사이트 언어 토글(DESIGN.md §0-24 §토글) — 매뉴얼 셸의 `DarkToggle` 옆과 랜딩 헤더 둘 다에
  *  뜬다. 자리도 크기도 그 버튼과 같다(클래스 `appearance`를 그대로 쓴다 — `manual.css`엔 이미

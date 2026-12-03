@@ -10,13 +10,13 @@ import { CopyCommand } from "@/components/copy-command";
 import type { AuthView } from "@/components/settings-dialog";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useLocale, useT } from "@/components/language-provider";
-import { localePath, wrap } from "@/lib/i18n";
+import { localePath, wrap } from "@/lib/locale";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { slugify } from "@/lib/urls";
+import { slugify } from "@/lib/slug";
 
 import "./fonts.css";
 import "./landing-font.css";
