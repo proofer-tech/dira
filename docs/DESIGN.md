@@ -9001,6 +9001,58 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P609. 다른 세션이 `pkill -f next-server`를 돌려도 앱의 자식 서버가 안 죽고, 그래도 죽어서 되살아나면 보던 화면으로 돌아간다 (요구 `66ce9958`, 왕복 0회)
+
+사람 요구(2026-12-04): *"뭔가 리소스 터지면 자꾸 죽었다 살아나서 프로젝트 관리(홈)으로 가는듯한 느낌인데 죽는걸 방지할 수는 없나요?"*
+
+#### 원인 - 2026-12-04 실측
+
+- `~/.config/dira/run/server-exit.log`(P550 결정 2)에 2026-12-03 16:14 - 16:22 UTC 사이 밖에서 죽은 기록이 15줄 있다. 전부
+  `code=0`이고 `FATAL ERROR`는 0건이다. 힙 OOM(P550, `SIGABRT`)이 아니다. `code=0`은 `lib/pty.ts` `registerShutdownHandlers`가
+  `SIGTERM` - `SIGINT`를 받아 `process.exit(0)`한 모양이다. 지금 기록에는 어느 신호였는지가 안 남는다.
+- 같은 시각 다른 프로젝트(콰이어리) 워커 세션들이 자기 개발 서버를 끄려고 `pkill -f next-server`를 돌렸다. 세션 기록의 실행 시각은
+  16:10:13 - 16:17:27 - 16:20:48(`pkill -f "next-server" -n`)이고, 16:20:48 다음 기록이 16:20:49.608 `code=0`이다. next standalone은
+  프로세스 제목을 `next-server (v16.2.12)`로 바꿔 달기 때문에(developer 메모리 `데스크톱 셸 실측`), 이 패턴이 dira 앱의 자식 서버에도
+  맞는다. 사람이 본 "리소스가 터지는" 시간대는 워커가 많이 도는 시간대이고, 그때 이런 `pkill`도 많이 돈다.
+- 자식이 죽으면 `apps/desktop/main.ts` `reviveIfVisible` -> `showWindow`가 서버를 다시 띄우고 `win.loadURL(origin)`한다. `origin`은
+  루트라서 홈이 열린다. 렌더러 사망(`render-process-gone`) - 로드 실패(`did-fail-load`) - 멈춤 대화상자의 `다시 읽기`도 같은 줄을 지난다.
+
+#### 결정
+
+1. **자식 서버의 프로세스 제목을 `dira-server`로 바꾼다.** `instrumentation.ts` `register()`의 node 런타임 갈래에서 `process.title`을
+   바꾼다. 제목에 `next`라는 글자가 없어야 `pkill -f next-server` - `pkill -f "next start"` - `pkill -f "next dev"`에 안 맞는다.
+   Next가 제목을 다시 덮는 시점이 `register()` 뒤라면 덮인 뒤에 바꾼다(구현자가 실측으로 시점을 정한다).
+2. **종료 신호를 기록에 남긴다.** `registerShutdownHandlers`의 `shutdown`이 받은 신호 이름을 stderr에 한 줄(`[dira] SIGTERM을 받아
+   종료합니다`) 쓰고 끝난다. 그러면 `server-exit.log`의 stderr 꼬리에 그 줄이 남아, 다음에 같은 일이 나면 신호로 죽었는지 바로 보인다.
+3. **되살리면 보던 주소로 돌아간다.** main이 창의 마지막 앱 안 주소(경로 + 쿼리 + 해시)를 `did-navigate` - `did-navigate-in-page`에서
+   기억한다. `showWindow`가 되살릴 때 `origin` 대신 `origin + 그 경로`를 읽는다. 기억한 주소가 없거나 앱 밖 주소이거나 부팅 셸(`file:`)이면
+   종전대로 `origin`이다. 경로 계산은 순수 함수로 빼서 단위 테스트한다. 쓰던 입력은 되살아나지 않는다(종전과 같다).
+4. 엔진 - 큐 파일 - 프로토콜은 안 바뀐다. 고치는 곳은 `apps/teams/instrumentation.ts` - `apps/teams/lib/pty.ts` - `apps/desktop/main.ts`다.
+
+```autonomy
+주도성 5 판단: 되묻지 않았다. 세션 기록과 server-exit.log의 시각이 1초 안에서 맞고, OOM 흔적이 0건이라 원인을 확정할 수 있었다.
+주도성 5 판단: 워커가 이름 패턴으로 pkill하지 못하게 프로토콜을 고치는 일은 이번 범위에서 뺐다. 다른 프로젝트의 큐까지 프로토콜이 퍼지려면 마이그레이션이 필요하고, 결정 1만으로 이 사고의 경로가 막힌다. 다른 패턴(pkill -f node 등)으로 죽는 일이 다시 기록되면 그때 새 요구로 다룬다.
+주도성 5 판단: 되살리기에서 홈 대신 보던 주소로 가는 것(결정 3)을 같이 넣었다. 사람이 불편을 느낀 지점이 "홈으로 간다"이고, 렌더러 사망처럼 결정 1이 못 막는 죽음에도 적용된다.
+```
+
+#### 수용조건
+
+- [ ] 데스크톱 앱(소스 실행 `node_modules/.bin/electron . --user-data-dir=/tmp/<해시>/ud`)을 띄우고 자식 서버 포트의 pid를
+  `lsof -nP -iTCP:<포트> -sTCP:LISTEN`으로 찾으면, `ps -o command= -p <pid>`가 `dira-server`로 시작하고 `next`를 포함하지 않는다.
+- [ ] 그 상태에서 `pkill -f next-server`를 돌린 뒤 5초가 지나도 같은 pid가 살아 있고 `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:<포트>/`가 200을 낸다.
+- [ ] 그 pid에 `kill -TERM <pid>`를 보내면 `~/.config/dira/run/server-exit.log` 끝 기록의 stderr 꼬리에 `SIGTERM을 받아 종료합니다`가 있다.
+- [ ] 앱에서 홈이 아닌 화면(예: `/p/<프로젝트>/workers`)을 연 채로 위 `kill -TERM`을 보내면, 창이 되살아난 뒤 주소의 경로가 같은 `/p/<프로젝트>/workers`다(홈이 아니다).
+- [ ] 되살릴 주소를 정하는 순수 함수의 단위 테스트가 있다 - 앱 안 경로는 쿼리 - 해시까지 새 오리진에 붙고, 기억한 주소가 없거나 앱 밖 주소이거나 `file:`이면 새 오리진 루트다.
+- [ ] `cd apps/teams && pnpm exec tsc --noEmit`가 통과하고, 고친 파일이 들어간 테스트가 통과한다. `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P609-1 | 자식 서버 프로세스 제목 `dira-server`(결정 1)와 종료 신호 한 줄(결정 2) | developer | - | 발행 예정 |
+| P609-2 | 되살리기가 보던 주소로 돌아간다(결정 3) + 순수 함수 단위 테스트 | developer | - | 발행 예정 |
+| P609-3 | QA - 위 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P609-1 P609-2 | 발행 예정 |
+
+**세 장이다.** designer - writer 0장 - 화면 문구와 사용자 문서가 안 바뀐다. 에픽을 안 연다.
+
 ### P608. MCP `ticket_create`가 필요한 키를 안내하고, 빠진 `kind`-`persona`를 요구 접수로 채우며, 원격에만 있는 커밋을 기준으로 삼는 티켓은 만들기 전에 알린다 (요구 `4798e495`, 왕복 0회)
 
 사람 요구(2026-12-03): *"이게 왜 이렇게 되었는지 확인해서 보완작업을 진행해주세요"*. 외부 MCP 클라이언트가 처음 만든 티켓(콰이어리
