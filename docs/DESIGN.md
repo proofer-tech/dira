@@ -9042,6 +9042,11 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
    Claude 설정의 `커넥터` 목록에서 조직 커넥터를 찾아 `연결`을 누르는 경로를 적고, 대화 카드에 커스텀 커넥터가 안 뜨는 것은
    정상이라고 적는다. 화면 이름은 P606-3을 쓰는 시점에 Claude 도움말이나 실제 화면에서 확인한다.
 7. 엔진은 `tunnel.py` - `test_tunnel.py`만 고친다. 떠 있는 `dira tunnel mcp`는 옛 코드로 돌고, `외부 접속`을 껐다 켜면 새 코드로 뜬다(P604 결정 4).
+8. **사전 등록 클라이언트는 허용 목록의 돌아갈 주소면 받는다**(피드백 `77b0d26a`). 앱 `createPrereg`는 `redirect_uris: []`로
+   저장하고, `authorize`는 `redirect_matches`에서 빈 목록과 비교해 `invalid client or redirect_uri`(400)를 낸다. 그래서
+   `자체 OAuth 클라이언트 사용`이 한 번도 통하지 않았다. `authorize`는 `kind`가 `preregistered`인 클라이언트에 한해
+   `redirect_matches`를 건너뛰고 `allowed_redirect`(Claude 콜백 `CLAUDE_CB`와 루프백 `http://localhost` - `127.0.0.1`)만 본다.
+   이미 만든 클라이언트도 다시 만들지 않고 통한다. 앱과 `oauth.json` 형식은 그대로 둔다.
 
 #### 값
 
@@ -9067,7 +9072,9 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 | P606-1 | 엔진 - `tunnel.py` 정적 토큰 해시 비교, URL `key`, 쿼리 정리, 401 이유 로그 - 본문(결정 1 - 4) + `test_tunnel.py` | developer | - | 발행 `6e54f4d2` |
 | P606-2 | 앱 - `헤더 토큰으로 연결`에 `키를 붙인 URL`과 안내(결정 5) + 테스트 | developer | - | 발행 `ccbede6d` |
 | P606-3 | 매뉴얼 - `mcp.md`(ko - en)에 Claude 인증 선택지 여섯 가지 x 개인 - 조직 연결 절, 멤버 연결 경로(결정 6) | writer | - | 발행 `c3ff543b` |
-| P606-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P606-1 P606-2 | 발행 `a8be7280` |
+| P606-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P606-1 P606-2 P606-5 | 발행 `a8be7280` |
+| P606-5 | 엔진 - `authorize`가 사전 등록 클라이언트를 `allowed_redirect`로만 본다(결정 8) + `test_tunnel.py` | developer | - | 발행 `cc2a785d` |
+| P606-6 | 매뉴얼 - `mcp.md`(ko - en)의 `자체 OAuth 클라이언트 사용` 문단을 "연결된다"로 고친다(결정 8) | writer | - | 발행 `391a77f0` |
 
 #### 수용조건
 
@@ -9078,6 +9085,8 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat master`에 `tunnel.py` - `test_tunnel.py` 말고는 엔진 파일이 없다.
 - [ ] 조직에 `로그인 없음`으로 추가한 커넥터가 멤버 계정의 Claude 설정 `커넥터` 목록에 보이고 연결을 시작할 수 있다. 이 화면을 `## 결과`에 남긴다. 목록에 없거나 버튼이 없으면 실패로 판정하고 그 화면을 남긴다.
 - [ ] 외부 접속을 껐다 켠 뒤 Claude 커스텀 커넥터를 `로그인 없음` + `키를 붙인 URL`로 Claude 조직에 추가하면, 다른 멤버 계정에서 dira 도구 하나(`list_tickets` 등)가 실행된다. 조직 계정이 없으면 개인 계정에서 같은 URL로 판정하고 그 사실을 `## 결과`에 남긴다.
+- [ ] `python3 test_tunnel.py`가 통과하고, 그 안에 `redirect_uris: []`인 `kind: preregistered` 클라이언트로 `redirect_uri=CLAUDE_CB`인 `/oauth/authorize`가 400이 아니고 같은 클라이언트로 `https://evil.example/cb`는 400인 시험이 있다.
+- [ ] 앱 `사전 등록 클라이언트 만들기`로 만든 `client_id`와 시크릿을 Claude 커스텀 커넥터 `자체 OAuth 클라이언트 사용`에 넣고 연결하면 dira 승인 대기에 그 클라이언트 이름이 뜨고, 승인 뒤 dira 도구 하나가 실행된다.
 
 ### P605. Claude 조직의 자동 연결로 멤버가 승인 없이 dira 외부 접속 MCP에 붙는다 - Claude 발급 신원 주장을 받는다 (요구 `cacae966`, 왕복 0회)
 
