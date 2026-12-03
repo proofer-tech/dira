@@ -2,7 +2,7 @@
 """엔진 테스트 공용 하네스와 러너 (P560-1). 표준 라이브러리만 쓴다.
 
 import하면 워커 세션의 환경변수가 테스트로 새지 않도록 지운다. 실행하면 러너다:
-    python3 testkit.py [-j N] [--timeout 초] [파일...]   (인자가 없으면 test_*.py 전량)
+    python3 testkit.py [-j N] [--timeout 초] [--list] [파일...]   (인자가 없으면 test_*.py 전량)
 """
 import concurrent.futures
 import glob
@@ -21,6 +21,42 @@ LEAK = ("TICKET_ONTOLOGY", "TICKET_DONE", "TICKET_INPROGRESS", "DIRA_ENGINE")
 # 지금은 비어 있다: CI가 macOS 러너(ci.yml)이고 launchctl - crontab - pty 의존 테스트가 가짜 스텁이나 macOS 도구로 돈다.
 # ponytail: 러너가 ubuntu로 바뀌거나 CI에서만 깨지는 파일이 나오면 여기에 이름과 사유를 적는다.
 CI_SKIP = {}
+
+
+# 예상 초 표 (P607-1): 오래 걸리는 파일부터 배정해 꼬리를 줄인다. 값은 CI 끝 표(`rc 초 파일`)의 실측이고 20초 이상만 적는다.
+# 표에 없는 파일은 그 뒤에 알파벳 순서로 간다. 결과 출력 순서는 배정 순서와 무관하게 알파벳이다.
+# ponytail: 고정 표라 낡으면 순서만 나빠진다. 어긋나면 CI 끝 표로 다시 옮기거나 실행 기록 캐시로 바꾼다.
+EST = {
+    "test_remote.py": 498.3,
+    "test_cooldown.py": 125.9,
+    "test_limit.py": 116.4,
+    "test_migrate.py": 105.4,
+    "test_bg_grace.py": 103.6,
+    "test_reuse.py": 91.3,
+    "test_polling.py": 77.2,
+    "test_unassign.py": 71.5,
+    "test_plan_nudge.py": 55.7,
+    "test_mcp_server.py": 53.4,
+    "test_tunnel.py": 51.1,
+    "test_squad.py": 50.0,
+    "test_multiplay_slot.py": 49.8,
+    "test_plan_kill.py": 48.7,
+    "test_inbox.py": 44.5,
+    "test_prompt.py": 37.9,
+    "test_pre_max.py": 35.7,
+    "test_claim_owner.py": 33.4,
+    "test_dispatch_cleanup.py": 28.3,
+    "test_wip_ref.py": 27.5,
+    "test_plan_done_revert.py": 25.8,
+    "test_health_log.py": 22.0,
+    "test_plan_gate.py": 20.1,
+}
+
+
+def order(files):
+    """표에 있는 파일은 예상 초 내림차순, 나머지는 그 뒤 알파벳 순서."""
+    key = lambda f: (os.path.basename(f) not in EST, -EST.get(os.path.basename(f), 0), os.path.basename(f))
+    return sorted(files, key=key)
 
 
 def clean_env(env=None):
@@ -100,23 +136,29 @@ def _run(path, timeout):
 
 
 def main(argv):
-    jobs, timeout, files = 4, 600, []
+    jobs, timeout, files, lst = 4, 600, [], False
     it = iter(argv)
     for a in it:
         if a == "-j":
             jobs = int(next(it))
         elif a == "--timeout":
             timeout = float(next(it))
+        elif a == "--list":
+            lst = True
         else:
             files.append(a)
     if not files:
         files = sorted(os.path.basename(p) for p in glob.glob(os.path.join(HERE, "test_*.py")))
+    if lst:
+        print("\n".join(os.path.basename(f) for f in order(files)))
+        return 0
     skipped = {}
     if os.environ.get("CI") == "true":
         skipped = {f: why for f, why in CI_SKIP.items() if f in {os.path.basename(x) for x in files}}
         files = [f for f in files if os.path.basename(f) not in skipped]
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        res = list(ex.map(lambda f: _run(f if os.path.isabs(f) else os.path.join(HERE, f), timeout), files))
+        res = list(ex.map(lambda f: _run(f if os.path.isabs(f) else os.path.join(HERE, f), timeout), order(files)))
+    res.sort(key=lambda r: os.path.basename(r[0]))
     bad = 0
     for path, rc, sec, out in res:
         if rc != 0:
