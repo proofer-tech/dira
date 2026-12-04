@@ -3,7 +3,7 @@
 /** P585-7 워커 공유하기 - 워커 화면의 머리 버튼(`ShareWorkerButton`), 연결 승인 카드와 공유 연결 목록(`ShareCards`).
  *  판정과 파일은 전부 서버(`lib/share.ts`)다. 이 파일은 그 결과를 그리고 액션을 부를 뿐이다. */
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ConnectionRequestCard } from "@/components/connection-request";
 import { Button } from "@/components/ui/button";
 import { CopyCommand } from "@/components/copy-command";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -11,9 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/components/language-provider";
 import {
-  approveShareAction,
   createShareKeyAction,
-  denyShareAction,
   disconnectShareAction,
   readShareAction,
   type ShareKeyResult,
@@ -114,7 +112,6 @@ export function ShareWorkerButton() {
 export function ShareCards() {
   const t = useT();
   const { view, refresh } = useShare();
-  const [err, setErr] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   if (!view || (view.cards.length === 0 && view.conns.length === 0)) return null;
   const run = async (fn: () => Promise<unknown>) => {
@@ -129,39 +126,7 @@ export function ShareCards() {
   return (
     <div className="space-y-3">
       {view.cards.map((c) => (
-        <Alert key={c.conn_id} data-share="card" className="border-primary/40">
-          <AlertTitle>
-            {t("share.card.title")} - {c.host_name}
-          </AlertTitle>
-          <AlertDescription className="space-y-2">
-            <p className="text-xs">
-              {t("share.card.project")}: {c.project_name} / {t("share.card.git")}: <code className="font-mono break-all">{c.git_url}</code>
-            </p>
-            <p className="text-sm font-medium">{t("share.card.warning")}</p>
-            {err[c.conn_id] && (
-              <p className="text-xs text-destructive">
-                {t("share.card.failed")} {err[c.conn_id]}
-              </p>
-            )}
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    const r = await approveShareAction(c.conn_id);
-                    setErr((e) => ({ ...e, [c.conn_id]: r.ok ? "" : (r.message ?? "") }));
-                  })
-                }
-              >
-                {t("share.card.approve")}
-              </Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => denyShareAction(c.conn_id))}>
-                {t("share.card.deny")}
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
+        <ConnectionRequestCard key={c.conn_id} c={{ ...c, kind: "share" }} onDone={refresh} />
       ))}
       {view.conns.length > 0 && (
         <div className="space-y-1" data-share="conns">

@@ -44,7 +44,6 @@ import {
   readAnalyticsAction,
   createPreregAction,
   createStaticTokenAction,
-  decideMcpAction,
   readMcpAction,
   readRemoteAction,
   readHostingAction,
@@ -136,6 +135,7 @@ import type { WorkerStatus } from "@/lib/workers";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConnectionRequestCard } from "@/components/connection-request";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import {
   Dialog,
@@ -459,71 +459,6 @@ function AnalyticsSection({ className }: { className?: string }) {
   );
 }
 
-/** 승인 카드 하나. P584 MCP 카드와 P585 손님 카드(`kind: "guest"`)를 같이 그린다 - 손님 카드만 이름 고치기와 범위 고르기가 붙는다. */
-function ApproveCard({ c, onDone }: { c: { id: string; clientName: string; host: string; confirm: string; kind: "mcp" | "guest" | "ema_setup"; project: string }; onDone: () => void }) {
-  const t = useT();
-  const [name, setName] = useState(c.clientName);
-  const [scope, setScope] = useState<"view" | "edit">("view");
-  const guest = c.kind === "guest";
-  return (
-    <div data-setting={guest ? "guest.approve" : "mcp.approve"} className="space-y-2 rounded-md border border-primary/40 bg-muted/50 p-3">
-      <p className="text-sm font-medium">
-        {guest ? `${t("settings.guest.approve.title")} - ${c.clientName} (${c.confirm})` : t(c.kind === "ema_setup" ? "settings.mcp.approve.ema.title" : "settings.mcp.approve.title")}
-      </p>
-      {guest ? (
-        <>
-          <p className="text-sm">
-            {t("settings.guest.approve.project")}: {c.project}
-          </p>
-          <input
-            value={name}
-            maxLength={40}
-            onChange={(e) => setName(e.target.value)}
-            aria-label={t("settings.guest.approve.name")}
-            className="h-8 w-full rounded-md border bg-background px-2 text-sm"
-          />
-          <div role="radiogroup" aria-labelledby={`scope-${c.id}`} className="flex items-center gap-4 text-sm">
-            <span id={`scope-${c.id}`} className="text-muted-foreground">{t("settings.hosting.scopeLabel")}</span>
-            {(["view", "edit"] as const).map((v) => (
-              <label key={v} className="flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="radio"
-                  name={`scope-${c.id}`}
-                  data-scope={v}
-                  checked={scope === v}
-                  onChange={() => setScope(v)}
-                  className="size-4 accent-primary"
-                />
-                {t(`settings.hosting.scope.${v}`)}
-              </label>
-            ))}
-          </div>
-          {scope === "edit" && <p data-setting="guest.approve.warn" className="text-xs text-destructive">{t("settings.guest.approve.editWarn")}</p>}
-        </>
-      ) : (
-        <>
-          {c.kind === "ema_setup" && <p className="text-sm">{t("settings.mcp.approve.ema.body")}</p>}
-          <p className="text-sm">
-            {c.clientName}
-            {c.host && <span className="text-muted-foreground"> ({c.host})</span>}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t("settings.mcp.approve.confirm")}: <code className="font-mono text-base text-foreground">{c.confirm}</code>
-          </p>
-        </>
-      )}
-      <div className="flex gap-2 border-t pt-3">
-        <Button size="sm" disabled={guest && !name.trim()} onClick={() => void decideMcpAction(c.id, "approve", guest ? { name, scope } : undefined).then(onDone)}>
-          {t("settings.mcp.approve.accept")}
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => void decideMcpAction(c.id, "deny").then(onDone)}>
-          {t("settings.mcp.approve.deny")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 /** P605-4 `Claude 자동 연결` 소절: 발급자 한 줄과 허용 이메일 목록. 모든 변경은 `emaAction` 한 길로 `ema.json`에 간다. */
 function EmaSection({ ema, refresh }: { ema: { issuer: string; emails: string[] }; refresh: () => void }) {
   const t = useT();
@@ -635,7 +570,7 @@ function ProjectHostingField({ projectId, open }: { projectId: string; open: boo
           {failed && <p className="text-xs text-destructive">{t("settings.hosting.failed")}</p>}
           {view.open && !view.link && <p className="text-xs">{t("settings.hosting.starting")}</p>}
           {view.link && <CopyCommand cmd={view.link} />}
-          {view.pending.map((c) => <ApproveCard key={c.id} c={c} onDone={refresh} />)}
+          {view.pending.map((c) => <ConnectionRequestCard key={c.id} c={c} onDone={refresh} />)}
           <div className="space-y-2" data-setting="project.hosting.guests">
             <p className="text-sm font-medium">{t("settings.hosting.guests")}</p>
             {view.guests.length === 0 && <p className="text-xs text-muted-foreground">{t("settings.hosting.noGuestsYet")}</p>}
@@ -709,7 +644,7 @@ function McpSection({ className }: { className?: string }) {
       <h3 data-setting="mcp" className="text-sm font-medium">
         {t("settings.tree.mcp")}
       </h3>
-      {remote?.pending.map((c) => <ApproveCard key={c.id} c={c} onDone={refresh} />)}
+      {remote?.pending.map((c) => <ConnectionRequestCard key={c.id} c={c} onDone={refresh} />)}
       <p className="text-xs text-muted-foreground">{t("settings.mcp.description")}</p>
       {view && (
         <div className="space-y-2">
