@@ -435,6 +435,9 @@ export const ko: Record<string, string> = {
   // 이 티켓(`a50c8304`)의 몫은 ⑦뿐이다. en은 `5debff0e`가 채운다.
   "bell.due.titlePrefix": "마감을 못 지킬 티켓",
   "bell.due.titleSuffix": "건",
+  // 종 ⑩ 연결 요청(P611). 제목은 `<접두><n><접미>`다(공백은 접두가 든다).
+  "bell.connect.titlePrefix": "연결 요청 ",
+  "bell.connect.titleSuffix": "건",
   "bell.due.body": "마감이 지났거나, 선행 티켓이 안 풀린 채로 마감이 가까워졌습니다.",
   "bell.due.overdue": "마감이 지났습니다",
   // 남은 시간(`remainingLabel`) 뒤에 붙는 조각 둘 — "<남은> 남았는데 선행 <n>건이 안 끝났습니다".
@@ -3662,6 +3665,8 @@ export const en: Record<string, string> = {
   // 받는다**(`settings.search.emptySuffix`가 콜론으로 연 것과 같은 수). 꼬리는 빈다.
   "bell.due.titlePrefix": "Tickets that won't make their due date:",
   "bell.due.titleSuffix": "",
+  "bell.connect.titlePrefix": "Connection requests (",
+  "bell.connect.titleSuffix": ")",
   "bell.due.body":
     "The due date has passed, or it's close and a ticket they depend on is still unfinished.",
   "bell.due.overdue": "Past due",

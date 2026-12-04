@@ -4,6 +4,7 @@
  *  `mcp` - `guest` - `ema_setup`은 `decideMcpAction`, `share`는 `approveShareAction` - `denyShareAction`을 부른다.
  *  끝나면 `onDone`이 불린다(호출한 화면이 목록을 다시 읽는다). */
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/components/language-provider";
@@ -131,5 +132,18 @@ function ShareCard({ c, onDone }: { c: ConnCard; onDone: () => void }) {
         </div>
       </AlertDescription>
     </Alert>
+  );
+}
+
+/** 종 ⑩ 안의 카드 목록. 결정이 끝나면 `router.refresh()`로 서버가 ⑩을 다시 판정한다(마지막 1건이면 ⑩이 꺼진다).
+ *  팝오버는 여기서 닫지 않는다. 순서는 부르는 쪽이 오름차순으로 넘긴다. */
+export function ConnectionRequestList({ requests }: { requests: ConnectionRequest[] }) {
+  const router = useRouter();
+  return (
+    <div className="col-start-2 grid gap-2">
+      {requests.map((c) => (
+        <ConnectionRequestCard key={c.kind === "share" ? `share-${c.conn_id}` : c.id} c={c} onDone={() => router.refresh()} />
+      ))}
+    </div>
   );
 }

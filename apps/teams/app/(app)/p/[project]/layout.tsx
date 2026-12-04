@@ -5,7 +5,9 @@
 import { homedir, hostname } from "node:os";
 import { headers } from "next/headers";
 import { isProjectOpen, sharingText, type Sharing } from "@/lib/hosting";
-import { listGrants, readHosting } from "@/lib/tunnel";
+import { listGrants, listPending, readHosting } from "@/lib/tunnel";
+import { listPendingCards } from "@/lib/share";
+import { ConnectionRequestList, type ConnectionRequest } from "@/components/connection-request";
 import { GuestWatch } from "@/components/guest-watch";
 import { guestFromHeaders, shellFor } from "@/lib/guest";
 import { Suspense } from "react";
@@ -15,6 +17,7 @@ import {
   Bell,
   CircleDot,
   CloudOff,
+  Link2,
   Globe,
   FileDiff,
   MessageSquareReply,
@@ -226,7 +229,11 @@ export default async function ProjectLayout({
   // 여기 드나* · 결정 4는 무수정이다). ⑤⑥은 `current.connected`를 안 건다 — 머신 상태는 큐를 못
   // 읽어도 참이다(§0-14). **⑦이 맨 아래인 이유도 순서 항과 같은 자다** — 마감은 큐가 막힌
   // 상태가 아니라 사람이 스스로 건 약속이고, 위 일곱이 뜬 판에서는 그것들이 먼저 풀려야 마감도 그대로다.
+  // ⑩ 연결 요청(P611 결정 1 - 2 - 7). 머신 상태라 `current.connected`를 안 건다. 손님 보기에는 종이 없으므로
+  // `shell.settings`가 거짓이면 읽지도 않는다. 판정은 두 목록이 1건 이상인가 하나고, 오름차순으로 합친다.
+  const connectRequests: ConnectionRequest[] = shell.settings ? connectionRequests() : [];
   const alerts = {
+    connect: connectRequests.length > 0,
     offline: current.machine.offline,
     resume: resumes.length > 0,
     // ⑧도 큐를 못 읽으면 꺼진다(§0-10 §켜짐 - 꺼짐) — 판정의 원본이 `<루트>/workers/` 아래
@@ -244,7 +251,7 @@ export default async function ProjectLayout({
   // 다른 문장이다. `alerts.auth`가 참일 때만 읽는다 — 정상 상태에서 `tokens.json`을 여는
   // 횟수는 0이다.
   const authRegistered = alerts.auth ? hasRegisteredToken(await readTokens()) : false;
-  // 배지는 **켜진 알림의 개수 0~9**이다 — 건수를 합치지 않는다(⑤⑥이 들어와 4에서 6이 됐고,
+  // 배지는 **켜진 알림의 개수 0~10**이다(⑩ 연결 요청이 들어와 10이 됐다 - P611) — 건수를 합치지 않는다(⑤⑥이 들어와 4에서 6이 됐고,
   // ⑦이 들어와 7이, ⑧이 들어와 8이, ⑨가 들어와 9가 됐다 — §0-14 · §1-4 · §4-14 · §0-10 §결정
   // 기록 §엔진 수정 서른세 번째 승인).
   const alertCount = Object.values(alerts).filter(Boolean).length;
@@ -322,6 +329,7 @@ export default async function ProjectLayout({
                     id={id}
                     auth={auth}
                     alerts={alerts}
+                    connectRequests={connectRequests}
                     authRegistered={authRegistered}
                     resumes={resumes}
                     gate={gate}
@@ -457,6 +465,15 @@ export default async function ProjectLayout({
   );
 }
 
+/** 두 갈래 연결 요청을 한 목록으로 합친다. `createdAt`(승인 파일)과 `created_at`(워커 공유) 오름차순. */
+function connectionRequests(): ConnectionRequest[] {
+  const rows = [
+    ...listPending().map((c) => ({ at: c.createdAt, c: c as ConnectionRequest })),
+    ...listPendingCards().map((c) => ({ at: c.created_at, c: { ...c, kind: "share" as const } })),
+  ];
+  return rows.sort((a, b) => a.at.localeCompare(b.at)).map((r) => r.c);
+}
+
 /** 알림 종 팝오버의 내용 (§0-10 문구 표 · §비주얼 §28 ⑤).
  *
  *  항목 하나가 배너 하나를 대신한다 — 해부(아이콘 열 16px + `gap-x-2`)는 `Alert`의 것 그대로고
@@ -467,6 +484,7 @@ function NotificationItems({
   id,
   auth,
   alerts,
+  connectRequests,
   authRegistered,
   resumes,
   gate,
@@ -481,7 +499,9 @@ function NotificationItems({
 }: {
   id: string;
   auth: AuthView;
+  connectRequests: ConnectionRequest[];
   alerts: {
+    connect: boolean;
     offline: boolean;
     resume: boolean;
     gate: boolean;
@@ -506,6 +526,18 @@ function NotificationItems({
   locale: Locale;
 }) {
   const rows = [
+    // ⑩ 연결 요청(P611). 승인 파일이 5분이면 만료돼 다른 항목이 떠 있어도 맨 위다. 카드는 보관하지 않는다.
+    alerts.connect && (
+      <>
+        <Link2 aria-hidden className="mt-0.5 size-4 text-primary" />
+        <p className="col-start-2 text-sm font-medium">
+          {t(locale, "bell.connect.titlePrefix")}
+          {connectRequests.length}
+          {t(locale, "bell.connect.titleSuffix")}
+        </p>
+        <ConnectionRequestList requests={connectRequests} />
+      </>
+    ),
     // ⑤ 오프라인(§0-14). 살아 있는 판정이다 — 재접속되면 다음 박에 저절로 꺼진다. 버튼도
     // 나열도 없다(§0-10 문구 표 ⑤) — 행이 셋(제목·본문·문장)뿐이라 ①~④와 달리 `grid gap-2`
     // 나열 블록이 없다.
@@ -845,6 +877,8 @@ function NotificationItems({
     // 안 읽힌다. 배너 시절 `Alert` 테두리가 하던 일이고 `pt-2.5`가 그 간격 한가운데다(§28 ④).
     <div
       key={i}
+      // ⑩은 `rows`의 맨 앞이라 켜져 있으면 i === 0이 그 행이다
+      data-bell={i === 0 && alerts.connect ? "connect" : undefined}
       className={cn(
         "grid grid-cols-[1rem_1fr] items-start gap-x-2 gap-y-1",
         i > 0 && "border-t pt-2.5",
