@@ -77,11 +77,17 @@ guest's own status bar does not show this indicator.
 The first time a guest opens the link, a login screen appears. When the guest types a name of 1 to 40
 characters in the `Name` field, a confirmation code appears on the screen.
 
-At the same moment a card appears in the `Hosting` section of that project in the host's app.
+At the same moment a system notification appears in the host's app. **Click the notification and the
+dira window comes to the front with the notification bell open.** The card is under
+`Connection requests (<n>)` at the top of the bell. If you missed the notification, open the bell at
+the right of the header yourself.
 
 ```
 Guest access request - <name> (<confirmation code>)
 ```
+
+The same card is also in the `Hosting` section of that project, and handling it on either side gives
+the same result ([the notification bell](/docs/screens#connection-requests-are-handled-inside-the-bell)).
 
 Ask the guest for the confirmation code on their screen and check that it matches the card. The name
 is a value the guest types on their own, so dira has no way to confirm it is real. A matching code is
@@ -195,7 +201,9 @@ remote service such as GitHub.
 ### Approving the connection
 
 When the host adds the link and the key, a `Worker share request - <host name>` notification appears
-on this computer, and a card appears at the top of the workers screen. The card has the host name,
+on this computer. **Click the notification and the dira window comes to the front with the notification
+bell open.** The card is under `Connection requests (<n>)` at the top of the bell. The same card is
+also at the top of the workers screen, so you can handle it on either side. The card has the host name,
 the project name, the git remote address, and this warning.
 
 > This host's tickets, personas and protocols run as commands on this computer without confirmation.

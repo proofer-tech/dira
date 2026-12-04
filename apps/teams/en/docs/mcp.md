@@ -753,12 +753,15 @@ list even before it is connected, but it can call a tool for real only after you
 ### Checking the code before you approve
 
 The authorization page shows the name of the requesting client and a 4-character confirmation code,
-and the page waits for your approval. At the same time the dira app raises the request in two places.
+and the page waits for your approval. At the same time the dira app shows a system notification
+`MCP connection request - <client name> (<confirmation code>)`.
 
-- A system notification `MCP connection request - <client name> (<confirmation code>)`. Clicking it
-  opens the `MCP` section of settings.
-- A card at the very top of the `MCP` section. It has the client name, the host of the address it
-  will return to, the confirmation code, and `Approve` and `Deny` buttons.
+**Click the notification and the dira window comes to the front with the notification bell open.**
+Under `Connection requests (<n>)` at the top of the bell there is a card. It has the client name, the
+host of the address it will return to, the confirmation code, and `Approve` and `Deny` buttons. If you
+missed the notification, open the bell at the right of the header yourself. The same card is also at
+the top of the `MCP` section of Settings, and pressing either one gives the same result
+([the notification bell](/docs/screens#connection-requests-are-handled-inside-the-bell)).
 
 **First check that the confirmation code on the card matches the one on the browser's authorization
 page.** If they match, press `Approve`. The authorization page returns to the client and the
@@ -947,8 +950,9 @@ confirmation code.
 
 #### 3. Approving in the dira app
 
-At the same time, a `Claude auto-connect setup request` card appears at the top of the dira settings
-`MCP` section. It reads:
+At the same time a system notification appears in the dira app. Click it and the notification bell
+opens, with a `Claude auto-connect setup request` card under `Connection requests` at the top. The same
+card also appears at the top of the Settings `MCP` section. It reads:
 
 > If you approve, members of this Claude organization on the allow list below connect without approval. The current organization is replaced.
 

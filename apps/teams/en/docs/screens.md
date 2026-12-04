@@ -787,34 +787,69 @@ and answers.
 
 One bell at the right of the header answers two things. Why this project is not moving right now,
 and what happened while you were away. The banners that used to pile up above the body have moved
-into this container. There are nine. The broadest comes first.
+into this container. There are ten in all. Connection requests come first, and the other nine follow with the broadest first.
 
-1. **The network is down** — with no connection, nothing works even with auth in place.
-2. **Stretches the queue sat stopped: 3** — while the Mac is asleep or off, the queue does not run.
+1. **Connection requests: 2** — requests to attach to this Mac are waiting for approval. MCP clients,
+   guests, Claude auto-connect setup and worker share requests all arrive here. MCP and guest
+   requests expire if you do not decide within 5 minutes, so this item stays on top even when other
+   notifications are showing. You approve or deny right inside the bell
+   ([Connection requests are handled inside the bell](#connection-requests-are-handled-inside-the-bell)).
+2. **The network is down** — with no connection, nothing works even with auth in place.
+3. **Stretches the queue sat stopped: 3** — while the Mac is asleep or off, the queue does not run.
    One such stretch is one item, and the title says how many are not archived yet. That many lines
    appear below it, and one line reads like `8/5 23:40 - 09:12`, the stretch it sat stopped and
    whether it was `Sleep` or `Off`. The most recent is on top, and the date only attaches to times
    that are not today. Nothing was lost and there is nothing to fix.
-3. **Uncommitted changes are blocking dispatch** — no worker on this project picks up a ticket
+4. **Uncommitted changes are blocking dispatch** — no worker on this project picks up a ticket
    (see [Troubleshooting](/docs/troubleshooting), the section on the whole queue being stopped).
-4. **No Claude token** — auth is missing, so sessions cannot start (see
+5. **No Claude token** — auth is missing, so sessions cannot start (see
    [Authentication](/docs/auth)).
-5. **Workers that die the moment a session opens** — an outside cause.
-6. **Tickets no one will claim** — tickets stuck at `Assigned` and absent from every lane.
-7. **Tickets waiting on an answer** — a person has to write an answer before that project moves
+6. **Workers that die the moment a session opens** — an outside cause.
+7. **Tickets no one will claim** — tickets stuck at `Assigned` and absent from every lane.
+8. **Tickets waiting on an answer** — a person has to write an answer before that project moves
    again.
-8. **Tickets resting after dying repeatedly** — they died several times at the same step and are
+9. **Tickets resting after dying repeatedly** — they died several times at the same step and are
    resting for now. Each ticket shows how many times it died and when it will be picked up again,
    and if you wait it starts moving again on its own. If you do not want to wait for the rest to
    end, go in through `Open ticket` on that line. Press `Send again now` in the `Waiting to retry`
    section of the ticket detail and the wait ends on the spot.
-9. **Tickets that won't make their due date** — the due date has passed, or it is close and a
+10. **Tickets that won't make their due date** — the due date has passed, or it is close and a
    prerequisite is still unresolved.
 
-- The badge is the count of notifications that are on (0 to 9), not the sum of the items. Add nine
+- The badge is the count of notifications that are on (0 to 10), not the sum of the items. Add ten
   things with different units into one number and nothing on the screen says how many of what
   that number is. Each item writes its own count into its own title.
 - The bell is there at zero too. It presses, it opens, and it tells you `No notifications`.
+
+### Connection requests are handled inside the bell
+
+When someone tries to attach to this Mac, a system notification comes first. Its title differs by the
+kind of request, such as `MCP connection request` or `Worker share request`. **Click the notification
+and the dira window comes to the front with the notification bell open.** If you were on a screen
+inside a project, it opens right there. Otherwise it moves to the first registered project and then
+opens. Even if you missed the notification, the bell badge goes up by one within 5 seconds, so you
+can also open the bell yourself.
+
+Under `Connection requests (<n>)` at the top of the bell, each request has one card. The request that
+came first, or that expires soonest, is on top.
+
+1. Match the confirmation code on the card against the one on the other side's screen. For an MCP
+   client the same code appears on the browser authorization page, and for a guest it appears on
+   the guest's login screen. A worker share card has no confirmation code. It has the host name, the
+   project, the git remote address and a warning.
+2. If they match, press `Approve`. If you do not recognize the request, press `Deny`. On a guest
+   card, fix the name and pick the scope before you press.
+3. The card you pressed disappears and the bell stays open. If there are several requests, handle
+   them one after another. Once the last one is done, the `Connection requests` item turns off.
+
+The same cards are also in Settings and on the workers screen. MCP and Claude auto-connect requests
+show at the top of the Settings `MCP` section, guest requests in the `Hosting` section of that
+project, and worker share requests at the top of the workers screen. Whichever you press, the result
+is the same, and once you handle it on one side it disappears from the other within 5 seconds.
+
+Connection requests are not archived. There is no `Archive` button and they do not stay in
+`Archived`. When approved, denied or expired, the card simply disappears. The guest's own screen has
+no bell, so this item does not show there either.
 
 ### Lines waiting on an answer show what is being asked
 
@@ -839,7 +874,7 @@ ticket body.
 
 ### The two that pile up, the seven that do not
 
-Only two of the nine become lists. `Workers that die the moment a session opens`, and the return
+Of the nine other than connection requests, only two become lists. `Workers that die the moment a session opens`, and the return
 notification. One line each time a session dies, one line for each stretch the Mac sat stopped. The
 other seven leave no line at all.
 
