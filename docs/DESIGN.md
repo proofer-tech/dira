@@ -9054,12 +9054,12 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P611-1 | 앱 - 결정 3: `ConnectionRequestCard` 추출, 설정 `MCP` 절과 워커 화면이 그것을 쓴다(동작 무변경) + 테스트 | developer | - | 발행 |
-| P611-2 | 앱 - 결정 1 - 2 - 4 - 5 - 7: 종 ⑩ 행과 판정, 배지 상한 10, ko-en + 테스트 | developer | P611-1 | 발행 |
-| P611-3 | 앱 - 결정 6: `NotificationPopover`의 `dira:bell-open` 수신, `apps/desktop/main.ts` 두 클릭 경로 + 테스트 | developer | - | 발행 |
-| P611-4 | 매뉴얼 - `docs/screens.md` §알림 종에 ⑩, `docs/mcp.md` - `docs/collaborate.md`의 승인 안내를 "종에서 승인"으로 | writer | - | 발행 |
-| P611-5 | 매뉴얼 영어판 - `docs/en/`의 같은 세 곳 | translator | P611-4 | 발행 |
-| P611-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P611-2, P611-3 | 발행 |
+| P611-1 | 앱 - 결정 3: `ConnectionRequestCard` 추출, 설정 `MCP` 절과 워커 화면이 그것을 쓴다(동작 무변경) + 테스트 | developer | - | 발행 `776520bc` |
+| P611-2 | 앱 - 결정 1 - 2 - 4 - 5 - 7: 종 ⑩ 행과 판정, 배지 상한 10, ko-en + 테스트 | developer | P611-1 | 발행 `43ad9af5` |
+| P611-3 | 앱 - 결정 6: `NotificationPopover`의 `dira:bell-open` 수신, `apps/desktop/main.ts` 두 클릭 경로 + 테스트 | developer | - | 발행 `1ab579c7` |
+| P611-4 | 매뉴얼 - `docs/screens.md` §알림 종에 ⑩, `docs/mcp.md` - `docs/collaborate.md`의 승인 안내를 "종에서 승인"으로 | writer | - | 발행 `1d9a4073` |
+| P611-5 | 매뉴얼 영어판 - `docs/en/`의 같은 세 곳 | translator | P611-4 | 발행 `d21e0e09` |
+| P611-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P611-2, P611-3 | 발행 `28760569` |
 
 P611-2는 P611-1의 컴포넌트를 종 안에 놓으므로 하드 선후다. P611-3은 이벤트 이름이 위 표에 정해져 있어 기다리지 않는다.
 designer 0장 - 기존 종 행 모양과 기존 카드 내용을 쓴다. 에픽 `P611`을 연다.
