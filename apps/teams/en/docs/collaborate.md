@@ -1,3 +1,7 @@
+---
+title: "Work with colleagues: hosting and shared workers"
+description: "Open your dira project to a colleague or lend them your worker. Hosting and shared workers let two machines work together with no server of their own."
+---
 # Working with colleagues
 
 > If Settings has no `Hosting` section when you pick a project node, or the head of the workers screen

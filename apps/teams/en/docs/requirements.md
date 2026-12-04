@@ -1,5 +1,6 @@
 ---
-description: "Type what you want into the request box in plain sentences. Within a minute a pm session splits it into work tickets. Also covers decisions and autopilot."
+title: "Submit a request: agents split it into tickets"
+description: "Write what you want in plain words and within a minute the pm agent splits it into work tickets. Covers request intake, questions back and Awaiting answer."
 ---
 # Submitting a request
 

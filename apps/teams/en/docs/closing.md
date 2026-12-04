@@ -1,5 +1,6 @@
 ---
-description: "The end of the main manual. Where the four appendix chapters are, what to read first when you are stuck, and how to send feedback as a GitHub issue from Help."
+title: "Closing: appendices and where to get help"
+description: "A wrap-up of the dira manual: what you can do now, the four appendix chapters, where to look first when stuck, and how to send feedback as a GitHub issue."
 ---
 # Closing
 

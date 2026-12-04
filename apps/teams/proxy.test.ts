@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert";
 import { NextRequest } from "next/server.js";
 import type { RequestInit } from "next/dist/server/web/spec-extension/request.js";
-import { proxy } from "./proxy.ts";
+import { canonicalPath, proxy } from "./proxy.ts";
 
 function req(url: string, init?: RequestInit) {
   return new NextRequest(new URL(url, "http://localhost:7331"), init);
@@ -203,5 +203,19 @@ test("P610 - 옛 도메인 사이트 페이지는 dira.im으로 308, 중계 경�
   }
   assert.notStrictEqual(proxy(req("/api/tunnel/v1/tunnels", { method: "POST", ...h })).status, 308);
   assert.notStrictEqual(proxy(req("/docs", { method: "POST", ...h })).status, 308);
-  assert.notStrictEqual(proxy(req("/docs", { headers: { host: "dira.im" } })).status, 308);
+  assert.notStrictEqual(proxy(req("/docs/", { headers: { host: "dira.im" } })).status, 308);
+});
+
+test("PRF-2072 - 사이트 변형 URL만 정규 URL로 308, 정규 URL과 앱 경로는 그대로", () => {
+  const cases: [string, string | null][] = [
+    ["/docs", "/docs/"], ["/en/docs", "/en/docs/"], ["/docs/install/", "/docs/install"], ["/en/docs/install/", "/en/docs/install"],
+    ["/privacy/", "/privacy"], ["/en/terms/", "/en/terms"], ["/en/", "/en"], ["/docs/install//", "/docs/install"],
+    ["/docs/", null], ["/en/docs/", null], ["/docs/install", null], ["/", null], ["/en", null], ["/privacy", null],
+    ["/p/dira/", null], ["/api/x/", null], ["/market/", null],
+  ];
+  for (const [from, to] of cases) assert.strictEqual(canonicalPath(from), to, from);
+  const res = proxy(req("/docs/install/"));
+  assert.strictEqual(res.status, 308);
+  assert.strictEqual(new URL(res.headers.get("location")!).pathname, "/docs/install");
+  assert.ok(!proxy(req("/docs/install/", { method: "POST" })).headers.get("location"));
 });

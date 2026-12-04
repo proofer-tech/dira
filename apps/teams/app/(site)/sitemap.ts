@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { ORIGIN, enPageUrls, lastmodOf, pageUrls, sourceFilesOf } from "./meta";
+import { ORIGIN, datesOf, enPageUrls, pageUrls } from "./meta";
 
 // 한국어 URL과 영어 URL을 모두 싣고, 각 `<url>`이 hreflang 셋(ko, en, x-default)을 `xhtml:link`로 단다
 // (P548 결정 3). `lastmod`(P548 결정 7)는 원고 파일의 마지막 git 커밋 시각이고, git이 없거나 답이 비면
@@ -14,7 +14,7 @@ export const dynamic = "force-static";
 export default function sitemap(): MetadataRoute.Sitemap {
   const entry = (url: string, i: number) => ({
     url,
-    lastModified: lastmodOf(sourceFilesOf(pageUrls[i].slice(ORIGIN.length))),
+    lastModified: datesOf(pageUrls[i].slice(ORIGIN.length)).modified,
     alternates: { languages: { ko: pageUrls[i], en: enPageUrls[i], "x-default": pageUrls[i] } },
   });
   return [...pageUrls.map(entry), ...enPageUrls.map(entry)];

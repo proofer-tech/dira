@@ -1,3 +1,7 @@
+---
+title: "Archiving and ontology: keep what agents learn"
+description: "When a ticket finishes, an agent writes the facts still true onto a card so the next session skips relearning. Covers archiving and the ontology screen."
+---
 # Archiving and the ontology
 
 ![The ontology screen. Under the title, one grey line gives the folder path the cards are in right now. Below it is the card file tree on the left and, on the right, the selected file _ontology/SCHEMA.md open in the WYSIWYG editor. In the tree only the _ontology directory holding that file is open; every other directory is folded.](/shots/09-ontology.png)

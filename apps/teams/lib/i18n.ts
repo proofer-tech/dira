@@ -11,28 +11,11 @@
  *  (`ko`는 30a8f5c3, `en`은 621c7a97). 다음 티켓들이 여기 키를 늘린다 — `ko`를 먼저 넣고 `en`이
  *  비어 있어도 화면은 안 깨진다(맨 아래 `t`의 폴백). */
 
-export type Locale = "ko" | "en";
-
-/** §0-16 §설정 노드 — "안 고른 사람의 화면이 갈리면 회귀다." */
-export const DEFAULT_LOCALE: Locale = "ko";
-
-/** 공개 사이트 언어 토글(§0-24 §토글)이 쓰는 쿠키 이름. `lib/site-locale.ts`가 아니라 여기
- *  두는 이유는 클라이언트 토글(`components/language-toggle.tsx`)이 `node:fs`를 문 그 파일을
- *  못 물어서다 — 이 파일은 `node:*`가 없다(위 머리 주석). */
-export const LOCALE_COOKIE = "dira-locale";
-
-/** P548 결정 1 - 한국어는 주소 그대로, 영어는 `/en` 접두다(`/`는 `/en`). 공개 사이트 안의 링크와
- *  canonical과 토글이 같은 규칙을 쓴다. */
-export function localePath(locale: Locale, path: string): string {
-  if (locale !== "en") return path;
-  return path === "/" ? "/en" : `/en${path}`;
-}
-
-/** `/en` 접두를 걷은 한국어 주소. 접두가 없으면 그대로다. */
-export function stripEn(pathname: string): string {
-  if (pathname === "/en") return "/";
-  return pathname.startsWith("/en/") ? pathname.slice(3) : pathname;
-}
+// PRF-2107 - 사전 없는 로케일 조각(타입, 기본값, 쿠키 이름, 주소 규칙)은 `./locale.ts`에 있다. 클라이언트
+// 번들러가 이 파일을 통째로 싣기 때문에, 이 파일에서 `localePath` 하나만 가져가도 두 사전(약 90KB)이
+// 따라간다. 기존 import 자리는 그대로 두려고 여기서 다시 내보낸다.
+import { wrap, type Locale } from "./locale.ts";
+export { DEFAULT_LOCALE, LOCALE_COOKIE, localePath, stripEn, wrap, type Locale } from "./locale.ts";
 
 /** 키 이름 규약(30a8f5c3 첫 묶음) — `<화면>.<노드나 영역>.<요소>`. 트리 노드 5개와 같은 이름을
  *  공유하는 문구는 `settings.tree.<node>`로 한 번만 두고 여러 자리가 재사용한다(중복 값 0).
@@ -2978,7 +2961,7 @@ export const ko: Record<string, string> = {
   "landing.projects.registerHint": "이미 만들어 둔 .dira가 있다면 등록합니다.",
   "landing.projects.newProjectTitle": "새 프로젝트",
 
-  "landing.hero.eyebrow": "디라(dira) - Claude Code 멀티 에이전트로 꾸리는 로컬 AI 팀",
+  "landing.hero.eyebrow": "디라(dira) - Claude Code 에이전트로 AI 팀을 꾸리는 macOS 앱",
   "landing.hero.title": "나만의 AI 팀을 만들어보세요",
   "landing.hero.body":
     "디라에는 요구사항을 정말 아무렇게나 던져도 됩니다. 찰떡같이 알아듣고 티켓으로 나눈 뒤, 에이전트끼리 협업해 끝내는 과정을 jira처럼 실시간으로 보여 줍니다. 내 PC에서 Claude Code로 움직이는 멀티 에이전트 팀을 쉽게 만들어 보세요.",
@@ -3186,8 +3169,8 @@ export const ko: Record<string, string> = {
   "siteError.retry": "다시 시도",
   "siteNotFound.body": "이 주소에는 페이지가 없습니다.",
   "siteNotFound.homeLink": "홈으로",
-  "siteMeta.homeTitle": "디라(dira) - Claude Code로 꾸리는 나만의 AI 팀, 멀티 에이전트 앱",
-  "siteMeta.description": "디라는 Claude Code 에이전트 여럿을 PM, 개발자, QA 같은 역할로 묶어 AI 팀을 꾸리는 macOS 앱입니다. 요구를 던지면 티켓으로 나눠 역할마다 맡기고, 에이전트 오케스트레이션이 진행되는 모습을 보드에서 실시간으로 보여 줍니다.",
+  "siteMeta.homeTitle": "디라(dira) 앱 - Claude Code 멀티 에이전트로 꾸리는 나만의 AI 팀",
+  "siteMeta.description": "디라(dira)는 Claude Code 에이전트로 AI 팀을 꾸리는 macOS 앱입니다. 요구를 티켓으로 나눠 역할별로 맡기고 진행을 보드에 보여 줍니다.",
 };
 
 /** 제품 낱말의 영어 대응 — **여기가 한자리다**(621c7a97). 다음 묶음이 같은 것을 다르게 부르지
@@ -6194,7 +6177,7 @@ export const en: Record<string, string> = {
   "landing.projects.registerHint": "Already have a .dira? Register it.",
   "landing.projects.newProjectTitle": "New project",
 
-  "landing.hero.eyebrow": "Local multi-agent management system",
+  "landing.hero.eyebrow": "dira - a Mac app that turns Claude Code agents into an AI team",
   "landing.hero.title": "Build your own AI team",
   "landing.hero.body":
     "Throw a request at dira however you like and it still lands. Watch it split the work into tickets and the agents team up to finish them, live, the way you would in jira. Your own multi-agent team of Claude Code agents runs on your own machine, and it's easy to set up.",
@@ -6406,8 +6389,8 @@ export const en: Record<string, string> = {
   "siteError.retry": "Try again",
   "siteNotFound.body": "There's no page at this address.",
   "siteNotFound.homeLink": "Go home",
-  "siteMeta.homeTitle": "dira - Build a multi-agent AI team from Claude Code",
-  "siteMeta.description": "dira, a macOS app, turns Claude Code agents into an AI team. Give it a request and it splits the work into tickets by role and shows the orchestration live.",
+  "siteMeta.homeTitle": "dira - Claude Code multi-agent orchestration app for Mac",
+  "siteMeta.description": "dira is a Mac app that turns Claude Code agents into an AI team. Give it a request; it splits the work into tickets by role and shows it all live.",
 };
 
 const DICTS: Record<Locale, Record<string, string>> = { ko, en };
@@ -6420,22 +6403,36 @@ export function t(locale: Locale, key: string): string {
   return value;
 }
 
+/** 클라이언트 `useT()`가 읽는 사전 한 벌(PRF-2107). `t`와 같은 폴백으로 `ko`에 없는 키는 안 만들고,
+ *  `en`에 빠진 키는 `ko` 값을 채운다. `pick`이 있으면 그 키만 담는다. */
+export function messages(locale: Locale, pick?: (key: string) => boolean): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key in ko) if (!pick || pick(key)) out[key] = DICTS[locale][key] ?? ko[key];
+  return out;
+}
+
+/** 랜딩-only 공개 사이트의 클라이언트 컴포넌트가 쓰는 키(PRF-2107). 랜딩, 매뉴얼 셸, 사이트 에러,
+ *  언어 토글, 복사 버튼, 그리고 `landing.tsx`의 풀 모드 갈래가 쓰는 낱키 몇 개다. 사이트 레이아웃이
+ *  이것만 서버에서 골라 내려서, 공개 랜딩 첫 로드가 앱 전체 사전을 받지 않는다. 빠진 키는
+ *  `i18n.test.ts`가 `app/(site)`에서 닿는 클라이언트 파일을 import를 따라 훑어 잡는다. */
+export function isSiteKey(key: string): boolean {
+  return /^(landing|manualShell|siteError|copyCommand|languageToggle)\./.test(key) || SITE_KEYS.has(key);
+}
+const SITE_KEYS = new Set([
+  "settings.language.label",
+  "common.close",
+  "boardPage.archive.inProgress",
+  "persona.engine.label",
+  "project.create.blurb",
+  "project.create.submit",
+]);
+
 /** `background` 활동 문구(§P569 결정 3). 1분 미만이면 분 조각이 빠진다. 구분은 ` - `다.
  *  ponytail: `{n}` 치환은 이 한 곳만 쓴다 - 자리표시자 치환기는 안 만든다. */
 export function backgroundActivityLabel(locale: Locale, since: number, now: number): string {
   const n = Math.max(0, Math.floor((now - since) / 60000));
   const mins = n >= 1 ? t(locale, "home.activity.backgroundMinutes").replace("{n}", String(n)) : "";
   return `${wrap(t(locale, "home.activity.background"), mins, "")} - ${t(locale, "home.activity.backgroundHint")}`;
-}
-
-/** 변수를 앞뒤 조각으로 감싼 조합 문구. **빈 조각은 빠지고 공백은 하나만 남는다** —
- *  한국어는 접두가 비고(`<이름> 삭제`) 영어는 접미가 빈다(`Delete <name>`), 같은 자리를
- *  두 어순으로 그리는 것이 이 함수가 있는 이유다(6914f1d1).
- *
- *  ponytail: 자리표시자(`{name}`) 치환기를 만들지 않는다 — 이 앱의 조합 문구는 전부
- *  `앞·변수·뒤` 셋이고, 그 이상이 나오면 그때 만든다. */
-export function wrap(prefix: string, mid: string, suffix: string): string {
-  return [prefix, mid, suffix].filter(Boolean).join(" ");
 }
 
 /** 링크 슬롯이 상한에 막혔을 때의 토스트 한 줄(§11-15 결정 4 §알리는 자리는 토스트 한 줄이다.

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist_Mono } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { KeymapProvider } from "@/components/keymap-provider";
-import { LanguageProvider } from "@/components/language-provider";
+import { FullLanguageProvider } from "@/components/full-language-provider";
 import { FeedbackDialog } from "@/components/feedback-dialog";
 import { LinkInterceptor } from "@/components/link-interceptor";
 import { DesktopFindBar } from "@/components/find-bar";
@@ -18,6 +18,7 @@ import { t } from "@/lib/i18n";
 import { SwRegister } from "@/components/sw-register";
 import { diraVersion } from "@/version";
 import "../globals.css";
+import "./fonts.css";
 
 // sans는 `globals.css`의 `@font-face`(원티드산스 · `public/fonts/`)가 든다 — 그래서 Geist
 // 임포트가 여기 없다. `Geist_Mono`만 남는다(`--font-mono` 무수정 · P149 규칙 ⑧).
@@ -74,7 +75,7 @@ export default async function RootLayout({
         <ScreenView />
         <ErrorReporter />
         <TooltipProvider>
-          <LanguageProvider locale={locale}>
+          <FullLanguageProvider locale={locale}>
             {/* §0-12 의견 폼. 여는 신호(`dira:feedback`)는 데스크톱 셸의 `Help` 메뉴에서 오고
                 **화면 이동 없이 지금 화면 위에** 떠야 해서 자리가 여기다. 닫혀 있으면 안 그린다.
                 `LanguageProvider` 안이어야 `useT()`-`useLocale()`이 실제 로케일을 읽는다 */}
@@ -101,7 +102,7 @@ export default async function RootLayout({
               {/* P505 - 최상위 z로 화면 전체를 덮는다. `LanguageProvider` 안이어야 사전을 읽는다 */}
               <MigrationOverlay />
             </KeymapProvider>
-          </LanguageProvider>
+          </FullLanguageProvider>
         </TooltipProvider>
       </body>
     </html>

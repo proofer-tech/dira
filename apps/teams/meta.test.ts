@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   ORIGIN,
   bodyOf,
+  metaTitleOf,
   descriptionOf,
   enPageUrls,
   docNames,
@@ -42,7 +43,8 @@ test("페이지마다 canonical·og·twitter 열한 줄", () => {
   assert.equal(og.siteName, "dira");
   assert.equal(og.locale, "ko_KR");
   assert.equal(og.url, "https://dira.im/docs/install");
-  assert.equal(og.title, "설치");
+  // PRF-2074 - og:title은 `<title>`과 같은 값이다.
+  assert.equal(og.title, "설치 | 디라(dira)");
   // 절대 URL이어야 한다 — 상대 경로는 플랫폼이 못 읽는다.
   assert.deepEqual(og.images, [
     { url: "https://dira.im/og.png", width: 1200, height: 630 },
@@ -54,7 +56,7 @@ test("페이지마다 canonical·og·twitter 열한 줄", () => {
 
 test("description은 `||`다 — 빈 문자열이면 사이트 기본값이 나간다", () => {
   const fallback = pageMetadata("/x", "T", { description: "" }).description;
-  assert.match(String(fallback), /^디라는 /);
+  assert.match(String(fallback), /^디라\(dira\)는 /);
   assert.equal(pageMetadata("/x", "T").description, fallback, "안 주면 같은 값이 나가야 한다");
   assert.equal(pageMetadata("/x", "T", { description: "자기 것" }).description, "자기 것");
   // og:description도 같은 값이다(앞 산출물 25장이 두 자리에 같은 문장을 실었다).
@@ -177,4 +179,69 @@ test("P597 - 환경변수가 있으면 google-site-verification이 나가고 없
   assert.equal(pageMetadata("/", "t", opts, { GOOGLE_SITE_VERIFICATION: "abc" }).verification?.google, "abc");
   assert.equal(pageMetadata("/", "t", opts, {}).verification, undefined);
   assert.equal(pageMetadata("/", "t", opts, { GOOGLE_SITE_VERIFICATION: "  " }).verification, undefined);
+});
+
+/** PRF-2072 감사 4번 - 날짜는 빌드 때 구운 `SITE_DATES`가 정본이고, 요청 시각으로 떨어지지 않는다. */
+test("measureDates - 경로마다 수정/최초 커밋 시각, published <= modified", async () => {
+  const { measureDates, pageUrls } = await import("./app/(site)/meta.ts");
+  const log = (f: string) => (f.endsWith("i18n.ts") ? "2026-11-02T00:00:00+09:00" : "2026-11-01T00:00:00+09:00");
+  const first = (f: string) => (f.endsWith("i18n.ts") ? "2026-01-01T00:00:00+09:00" : "2026-03-01T00:00:00+09:00");
+  const d = measureDates(log, first);
+  assert.strictEqual(Object.keys(d).length, pageUrls.length);
+  assert.deepStrictEqual(d["/"], { modified: "2026-11-02T00:00:00+09:00", published: "2026-01-01T00:00:00+09:00" });
+  assert.deepStrictEqual(d["/docs/install"], { modified: "2026-11-01T00:00:00+09:00", published: "2026-03-01T00:00:00+09:00" });
+  const real = measureDates();
+  for (const v of Object.values(real)) assert.ok(new Date(v.published).getTime() <= new Date(v.modified).getTime());
+});
+
+test("datesOf - SITE_DATES가 있으면 그 값을 쓴다", async () => {
+  process.env.SITE_DATES = JSON.stringify({ "/docs/install": { modified: "2026-10-10T00:00:00+09:00", published: "2026-05-05T00:00:00+09:00" } });
+  try {
+    const { datesOf } = await import("./app/(site)/meta.ts"); // `datesOf`를 이 파일에서 처음 부르는 자리라 캐시가 비어 있다
+    assert.strictEqual(datesOf("/docs/install").modified, "2026-10-10T00:00:00+09:00");
+    assert.strictEqual(datesOf("/docs/install").published, "2026-05-05T00:00:00+09:00");
+  } finally {
+    delete process.env.SITE_DATES;
+  }
+});
+
+/** PRF-2074 스펙 6절 빈 상태 - frontmatter 폴백(첫 헤딩, 첫 문단 자르기)이 한 장도 안 쓰인다. 6절 잘림 기준도 같이 본다. */
+test("PRF-2074 - 매뉴얼 62장에 title과 description, 법률 4장에 description이 있고 길이 기준 안이다", () => {
+  const fmOf = (src: string) => /^---\r?\n([\s\S]*?)\r?\n---/.exec(src)?.[1] ?? "";
+  const has = (fm: string, k: string) => new RegExp(`^${k}:\\s*\\S`, "m").test(fm);
+  let docs = 0;
+  for (const [base, loc] of [["docs", "ko"], ["en/docs", "en"]] as const) {
+    for (const n of docNames) {
+      const f = `${base}/${n}.md`;
+      const src = readFileSync(f, "utf8");
+      const fm = fmOf(src);
+      assert.ok(has(fm, "title") && has(fm, "description"), `${f}: title 또는 description이 없다`);
+      const full = String(pageMetadata(docPath(n), metaTitleOf(src), { locale: loc }).title);
+      assert.ok(full.length <= 60, `${f}: title ${full.length}자`);
+      docs++;
+    }
+  }
+  assert.equal(docs, 62);
+  for (const f of ["privacy.md", "terms.md", "en/privacy.md", "en/terms.md"]) {
+    assert.ok(has(fmOf(readFileSync(f, "utf8")), "description"), `${f}: description이 없다`);
+  }
+  for (const f of [...docNames.flatMap((n) => [`docs/${n}.md`, `en/docs/${n}.md`]), "privacy.md", "terms.md", "en/privacy.md", "en/terms.md"]) {
+    const d = descriptionOf(readFileSync(f, "utf8"));
+    const [lo, hi] = f.startsWith("en/") ? [110, 155] : [70, 90];
+    assert.ok(d.length >= lo && d.length <= hi, `${f}: description ${d.length}자`);
+    assert.ok(d.endsWith(".") && !/…|\.\.\./.test(d), `${f}: 완결 문장이 아니다`);
+  }
+});
+
+test("PRF-2074 - og:title은 <title>과 같고 H1용 titleOf는 frontmatter title을 안 읽는다", () => {
+  const src = '---\ntitle: "검색용: 제목"\ndescription: "설명."\n---\n# 화면 제목\n\n본문';
+  assert.equal(metaTitleOf(src), "검색용: 제목");
+  assert.equal(titleOf(src), "화면 제목");
+  assert.equal(metaTitleOf("# 헤딩만\n"), "헤딩만");
+  for (const loc of ["ko", "en"] as const) {
+    const m = pageMetadata("/docs/x", metaTitleOf(src), { locale: loc });
+    assert.equal((m.openGraph as { title: string }).title, m.title);
+    const home = pageMetadata("/", t(loc, "siteMeta.homeTitle"), { suffix: false, locale: loc });
+    assert.equal((home.openGraph as { title: string }).title, home.title);
+  }
 });

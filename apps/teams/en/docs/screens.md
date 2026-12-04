@@ -1,3 +1,7 @@
+---
+title: "The screens: watch Claude Code work on a board"
+description: "A tour of the dira board, ticket detail, session stream and worker screens. Watch what your Claude Code agents do on screen instead of in a terminal."
+---
 # The screens
 
 Once your request is in, your job is to watch. This chapter walks the screens in that order.

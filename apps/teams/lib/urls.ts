@@ -9,17 +9,9 @@ import { DEFAULT_LOCALE, t, type Locale } from "./i18n.ts";
 // `session-stream.tsx`가 이미 같은 파일에서 `ThreadItem`을 타입만 끌어오는 것과 같은 자리다.
 import type { OptionGroup, PlanItem } from "./queue.ts";
 
-/** 이름 → URL 조각 (DESIGN.md §프로젝트 > `id` 슬러그 규칙).
- *  한글 이름이면 빈 문자열이 되는 게 정상이다 — 그때는 등록 폼이 id를 직접 받는다. */
-export function slugify(name: string): string {
-  return name
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/^-+|-+$/g, "");
-}
+// PRF-2107 - `slugify`는 `./slug.ts`에 있다. 랜딩 등록 폼이 이것 하나 때문에 이 파일을 물면 위 `./i18n.ts`의
+// 두 사전까지 공개 랜딩 첫 로드에 실린다.
+export { slugify } from "./slug.ts";
 
 /** 라우트 파라미터의 티켓 해시 → 실제 해시. Next는 세그먼트를 **퍼센트 인코딩된 원문으로**
  *  넘기므로(실측 16.2.12) 조회 전에 풀어야 한다 — 안 풀면 한글 해시가 전부 404다(a606dd0e).

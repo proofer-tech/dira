@@ -1,3 +1,7 @@
+---
+title: "Authentication: Claude Code long-lived token"
+description: "Issue the long-lived Claude Code token that dira workers use, right from your browser. Workers on other CLIs, such as Codex, use their own sign-in."
+---
 # Authentication
 
 The long-lived token workers use is for Claude only. A worker whose engine is another CLI, like

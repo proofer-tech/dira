@@ -1,5 +1,6 @@
 ---
-description: "Contents of the dira manual. Follow four chapters, from install to your first request, and the queue runs. The rest covers watching, scaling, and reference."
+title: "Manual: from install to running an AI team"
+description: "The dira manual. Follow the first four chapters, from install to your first request, and your AI team is running. Later chapters cover the rest."
 ---
 # Manual
 

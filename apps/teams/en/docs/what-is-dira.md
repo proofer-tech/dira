@@ -1,3 +1,7 @@
+---
+title: "What is dira? A Claude Code multi-agent app"
+description: "dira is a macOS app that runs several Claude Code agents as one team on your Mac, with pm, developer and QA roles. Learn how it works and what it costs."
+---
 # About dira
 
 **A multi-agent management system, easy to run on your own machine.** You hand it a request, pm

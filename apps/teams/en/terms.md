@@ -1,5 +1,5 @@
 ---
-description: "Terms of Service for dira by Proofer Inc. dira runs an agent CLI on your Mac as you, ships under the MIT license with no warranty, and is free today."
+description: "Terms of service for dira by Proofer Inc. dira runs agent CLIs on your Mac with your permissions and is distributed under the MIT license without warranty."
 ---
 # Terms of Service
 

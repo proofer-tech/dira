@@ -1,3 +1,7 @@
+---
+title: "Write a ticket yourself: hand it to an agent"
+description: "When you already know the task, skip pm and write the ticket yourself so an AI agent takes it directly. Best for one bug, one typo or work already split."
+---
 # Writing a ticket yourself
 
 [Submitting a request](/docs/requirements) is the road where you put in what you want to say, as

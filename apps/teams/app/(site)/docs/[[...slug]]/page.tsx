@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Shell } from "../../doc";
-import { ORIGIN, descriptionOf, docNames, docPath, lastmodOf, pageMetadata, sourceFilesOf, titleOf } from "../../meta";
+import { ORIGIN, datesOf, descriptionOf, docNames, docPath, metaTitleOf, pageMetadata, titleOf } from "../../meta";
 import { JsonLd } from "../../json-ld";
 import { breadcrumbJsonLd, techArticleJsonLd } from "../../jsonld.ts";
 import { siteLocale } from "../../request-locale";
@@ -112,12 +112,12 @@ const nameOf = (slug?: string[]) => {
 type Params = { params: Promise<{ slug?: string[] }> };
 
 // 종전 `transformPageData`가 얹던 canonical·og·twitter 열한 줄이 여기로 온다(§SEO ② 태그).
-// 제목은 그 훅이 읽던 `pageData.title`과 같은 값이다 — 첫 `# ` 헤딩의 글자다.
+// 제목은 frontmatter `title:`(PRF-2074)이고, 없으면 그 훅이 읽던 `pageData.title` — 첫 `# ` 헤딩의 글자다.
 export async function generateMetadata({ params }: Params) {
   const name = nameOf((await params).slug);
   const locale = await siteLocale();
   const md = source(name, locale);
-  return pageMetadata(docPath(name), titleOf(md), { locale, description: descriptionOf(md) });
+  return pageMetadata(docPath(name), metaTitleOf(md), { locale, description: descriptionOf(md) });
 }
 
 export default async function Page({ params }: Params) {
@@ -140,8 +140,9 @@ export default async function Page({ params }: Params) {
           headline: labels.page,
           description: descriptionOf(source(name, locale)) || t(locale, "siteMeta.description"),
           inLanguage: locale,
-          // sitemap과 같은 값: 한국어 원고의 마지막 커밋 시각(`sitemap.ts`).
-          dateModified: lastmodOf(sourceFilesOf(here)),
+          // sitemap과 같은 값: 한국어 원고의 커밋 시각, 빌드 때 구운 것(`datesOf`).
+          dateModified: datesOf(here).modified,
+          datePublished: datesOf(here).published,
           url: `${ORIGIN}${localePath(locale, here)}`,
         }),
       ]}

@@ -52,9 +52,16 @@ test("홈 JSON-LD - P597 보강 필드", () => {
 });
 
 test("TechArticle - 필수 필드", () => {
-  const a = techArticleJsonLd({ headline: "설치", description: "d", inLanguage: "en", dateModified: "2026-11-06T14:17:57+09:00", url: "https://dira.im/en/docs/install" }) as Json;
+  const a = techArticleJsonLd({ headline: "설치", description: "d", inLanguage: "en", dateModified: "2026-11-06T14:17:57+09:00", datePublished: "2026-08-01T10:00:00+09:00", url: "https://dira.im/en/docs/install" }) as Json;
   assert.equal(a["@type"], "TechArticle");
   assert.equal(a.headline, "설치");
   assert.equal(a.inLanguage, "en");
   assert.equal(a.dateModified, "2026-11-06T14:17:57+09:00");
+  // PRF-2072 감사 5번 - Article 권장 속성과 사이트 연결
+  assert.equal(a.datePublished, "2026-08-01T10:00:00+09:00");
+  assert.equal(a.image, "https://dira.im/og.png");
+  assert.equal((a.author as Json)["@type"], "Organization");
+  assert.equal((a.publisher as Json).name, "프루퍼 주식회사");
+  assert.ok(String(((a.publisher as Json).logo as Json).url).startsWith("https://dira.im/"));
+  assert.deepEqual(a.isPartOf, { "@type": "WebSite", name: "dira", url: "https://dira.im/" });
 });

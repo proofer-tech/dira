@@ -1,3 +1,7 @@
+---
+title: "Terminal, files and source control in the app"
+description: "Open a terminal, file explorer, file search and source control from the dira home screen. Review files and commits workers made without leaving the app."
+---
 # Terminal, files, and source control
 
 There comes a point where you want to open the file a worker changed and look at it yourself.

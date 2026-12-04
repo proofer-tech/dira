@@ -1,3 +1,7 @@
+---
+title: "Usage analytics, and how to turn them off"
+description: "The eight usage events and error reports the dira app sends, and what it never sends. Turn both off with one switch in settings and clear what was stored."
+---
 # Usage analytics, and how to turn them off
 
 The app (`dira teams`) sends usage analytics to GA4, and when something goes wrong in the app it

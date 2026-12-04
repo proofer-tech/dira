@@ -1,3 +1,7 @@
+---
+title: "Squads: agent teams where a lead assigns work"
+description: "A squad groups several personas under one name as an agent team. Tickets go to the lead, who picks the member to do them. Learn to create and attach one."
+---
 # Squads
 
 Write `persona: developer` on a ticket and developer does that work. Whoever wrote the ticket

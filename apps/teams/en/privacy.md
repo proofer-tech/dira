@@ -1,5 +1,5 @@
 ---
-description: "What the dira app and website collect. No accounts: the app sends 8 event types and error reports under a random install ID, and you can turn that off."
+description: "How the dira app and site handle personal data. With no account, the app sends only usage events and error reports under a random ID. You can turn it off."
 ---
 # Privacy Policy
 

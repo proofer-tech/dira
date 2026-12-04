@@ -1,3 +1,7 @@
+---
+title: "Talk to a running Claude Code session"
+description: "Send an instruction to a Claude Code session while it is still running, without waiting for its turn to end. Type one line in the progress log or stream."
+---
 # Talking to a running session
 
 **You do not have to wait for the turn to end.** Open the [Progress record](/docs/screens) on a

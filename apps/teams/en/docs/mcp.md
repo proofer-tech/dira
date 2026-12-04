@@ -1,3 +1,7 @@
+---
+title: "Engine MCP: the ticket queue in Claude Code"
+description: "Manage the dira ticket queue from an MCP client such as Claude Code, Claude Desktop or Cursor. Connect with dira mcp or the MCP section in settings."
+---
 # Engine MCP
 
 > The `dira mcp` command, the HTTP server, and the `MCP` section in settings ship

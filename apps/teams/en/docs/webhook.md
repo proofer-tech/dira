@@ -1,3 +1,7 @@
+---
+title: "Send Awaiting answer to Slack with a webhook"
+description: "When an agent ticket waits for your answer, a webhook tells you outside the app. Add one URL in settings to post each new Awaiting answer to Slack."
+---
 # Sending Awaiting answer somewhere else
 
 When a ticket starts waiting on an answer, that one fact can go out of the app. Put an address

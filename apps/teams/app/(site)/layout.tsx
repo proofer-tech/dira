@@ -1,7 +1,8 @@
 import { Analytics } from "@vercel/analytics/next";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { LanguageProvider } from "@/components/language-provider";
+import { LanguageProvider, LazyFullLanguageProvider } from "@/components/language-provider";
+import { isSiteKey, messages } from "@/lib/i18n";
 import { isLandingOnly } from "@/lib/flags";
 import { siteLocale } from "./request-locale";
 
@@ -35,7 +36,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang={locale === "en" ? "en-US" : "ko-KR"}>
       <body>
-        <LanguageProvider locale={locale}>{children}</LanguageProvider>
+        {/* PRF-2107 - 공개 배포는 사이트 클라이언트가 쓰는 키만 내린다(앱 전체 사전 90KB를 첫 로드에서
+            뺀다). 풀 모드 홈은 설정, 마켓 같은 앱 다이얼로그를 띄우므로 전체 사전을 쓴다. */}
+        {isLandingOnly() ? (
+          <LanguageProvider locale={locale} messages={messages(locale, isSiteKey)}>{children}</LanguageProvider>
+        ) : (
+          <LazyFullLanguageProvider locale={locale}>{children}</LazyFullLanguageProvider>
+        )}
         {isLandingOnly() ? <Analytics /> : null}
       </body>
     </html>

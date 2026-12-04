@@ -9,7 +9,7 @@ const LOCAL = mkdtempSync(path.join(tmpdir(), "fst-i18n-"));
 process.env.TICKET_LOCAL = LOCAL;
 process.on("exit", () => rmSync(LOCAL, { recursive: true, force: true }));
 
-const { t, ko, en, wrap, linkCapToastMessage, linkErrorToastMessage } = await import("./i18n.ts");
+const { t, ko, en, wrap, linkCapToastMessage, linkErrorToastMessage, messages, isSiteKey } = await import("./i18n.ts");
 // 파일 읽기/쓰기는 `registryPath()` 옆에 있다 — `i18n.ts`가 클라이언트 번들로 가기 때문이다
 // (그 파일 머리 주석, `keymap.test.ts`와 같은 이유로 같이 검증한다).
 const { languagePath, readLanguage, setLanguage } = await import("./projects.ts");
@@ -1417,4 +1417,64 @@ test("backgroundActivityLabel - 분 단위 내림, 1분 미만이면 분 조각�
   assert.equal(backgroundActivityLabel("ko", now - 20_000, now), "백그라운드 작업을 기다리는 중 - 끝나지 않으면 중지를 누르세요");
   assert.equal(backgroundActivityLabel("en", now - 190_000, now), "Waiting for background work (minute 3) - press Stop if it does not finish");
   assert.equal(backgroundActivityLabel("en", now - 20_000, now), "Waiting for background work - press Stop if it does not finish");
+});
+
+test("messages - t와 같은 폴백으로 한 벌을 만들고 pick으로 거른다 (PRF-2107)", () => {
+  const koAll = messages("ko");
+  const enAll = messages("en");
+  assert.deepStrictEqual(Object.keys(koAll), Object.keys(ko));
+  for (const key of Object.keys(ko)) {
+    assert.strictEqual(koAll[key], t("ko", key));
+    assert.strictEqual(enAll[key], t("en", key));
+  }
+  const site = messages("en", isSiteKey);
+  assert.ok(Object.keys(site).length > 0 && Object.keys(site).every(isSiteKey));
+  assert.strictEqual(site["landing.hero.title"], t("en", "landing.hero.title"));
+  assert.strictEqual(site["settings.dialog.title"], undefined);
+});
+
+// PRF-2107 - 랜딩-only 사이트는 `isSiteKey` 키만 클라이언트로 내린다. `app/(site)`에서 정적 import로 닿는
+// 클라이언트 파일(`"use client"` 파일과 그 파일이 import한 파일)을 모아, 그 안의 따옴표 문자열 중 사전 키인
+// 것이 모두 `isSiteKey`인지 본다. 삼항으로 고르는 키(`languageToggle.shortKo`)도 문자열이라 잡힌다.
+// `dynamic(() => import(...))`은 풀 모드에서만 그리므로 따라가지 않는다.
+test("랜딩-only 사이트 클라이언트가 쓰는 키는 모두 사이트 사전에 있다 (PRF-2107)", async () => {
+  const { readdirSync, existsSync } = await import("node:fs");
+  const root = path.resolve(import.meta.dirname, "..");
+  const resolve = (from: string, spec: string): string | null => {
+    const base = spec.startsWith("@/") ? path.join(root, spec.slice(2)) : spec.startsWith(".") ? path.resolve(path.dirname(from), spec) : null;
+    if (!base) return null;
+    for (const c of [base, `${base}.ts`, `${base}.tsx`, path.join(base, "index.ts"), path.join(base, "index.tsx")])
+      if (existsSync(c) && /\.tsx?$/.test(c)) return c;
+    return null;
+  };
+  const staticImports = (src: string) =>
+    [...src.replace(/import\(\s*"[^"]+"\s*\)/g, "").matchAll(/(?:import|export)(?!\s+type\b)[^;]*?from\s+"([^"]+)"/g)].map((m) => m[1]);
+  const siteDir = path.join(root, "app/(site)");
+  const walkDir = (d: string): string[] =>
+    readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkDir(path.join(d, e.name)) : /\.tsx?$/.test(e.name) && !e.name.endsWith(".test.ts") ? [path.join(d, e.name)] : []));
+  const seen = new Map<string, boolean>(); // 파일 -> 클라이언트인가
+  const visit = (file: string, client: boolean) => {
+    const src = readFileSync(file, "utf8");
+    // 서버 액션 파일은 클라이언트가 import해도 참조만 받고 코드는 번들에 안 실린다.
+    if (client && /^\s*["']use server["']/.test(src)) return;
+    const isClient = client || /^\s*["']use client["']/.test(src);
+    if (seen.has(file) && (seen.get(file) || !isClient)) return;
+    seen.set(file, isClient);
+    for (const spec of staticImports(src)) {
+      const next = resolve(file, spec);
+      if (next) visit(next, isClient);
+    }
+  };
+  for (const f of walkDir(siteDir)) visit(f, false);
+  const clientFiles = [...seen].filter(([, c]) => c).map(([f]) => f);
+  assert.ok(clientFiles.some((f) => f.endsWith("components/language-toggle.tsx")), "그래프가 언어 토글까지 닿아야 한다");
+  // 사전 파일 자체가 닿으면 두 사전이 첫 로드에 실린다(`lib/locale.ts`, `lib/slug.ts`를 쓴다).
+  assert.deepStrictEqual(clientFiles.filter((f) => f.endsWith("lib/i18n.ts") || f.endsWith("lib/urls.ts")).map((f) => path.relative(root, f)), []);
+  const missing: string[] = [];
+  for (const f of clientFiles) {
+    for (const [, key] of readFileSync(f, "utf8").matchAll(/"([A-Za-z]+(?:\.[A-Za-z0-9]+)+)"/g)) {
+      if (key in ko && !isSiteKey(key)) missing.push(`${path.relative(root, f)}: ${key}`);
+    }
+  }
+  assert.deepStrictEqual(missing, []);
 });

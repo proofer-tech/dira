@@ -1,3 +1,7 @@
+---
+title: "Install the dira app on macOS"
+description: "Install the dira app on macOS: download the .dmg from the latest release, drag it into Applications, then get an Apple Silicon Mac and Claude Code ready."
+---
 # Install
 
 Download the `.dmg` from the

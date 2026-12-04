@@ -14,7 +14,7 @@ import { DEFAULT_LOCALE, localePath, t, type Locale } from "../../lib/i18n.ts";
 export const ORIGIN = "https://dira.im";
 const SITE_TITLE = "dira";
 /** P597 결정 1 - `<title>` 뒤에 붙는 이름. 한국어는 "디라"로 검색되게, 영어는 ko와 겹치지 않게 갈린다.
- *  og:title과 `siteName`은 P566 결정 1대로 `SITE_TITLE`이다. */
+ *  `siteName`은 P566 결정 1대로 `SITE_TITLE`이다. og:title은 PRF-2074부터 이 접미사까지 붙은 `<title>`과 같다. */
 const TITLE_SUFFIX: Record<Locale, string> = { ko: "디라(dira)", en: "dira docs" };
 
 /** P597 결정 7 - Search Console 소유 확인 값. 비어 있으면 태그를 안 낸다. 값은 사람이 Vercel 환경변수에 넣는다. */
@@ -48,6 +48,14 @@ export const enPageUrls = ["/", ...rootNames.map((n) => `/${n}`), ...docNames.ma
  *  없다(실측: 앞 산출물의 `<title>` 24개와 한 자도 안 갈린다). */
 export const titleOf = (source: string) =>
   /^# +(.+)$/m.exec(source)?.[1].trim() ?? SITE_TITLE;
+
+/** PRF-2074 - `<title>`과 og:title에 쓰는 검색용 제목. frontmatter `title:`이 있으면 그것, 없으면 `titleOf`(첫 `# ` 헤딩)다.
+ *  H1, 사이드바, 브레드크럼, TechArticle `headline`은 계속 `titleOf`를 쓴다 - 화면 문구는 안 바뀐다. */
+export function metaTitleOf(source: string): string {
+  const fm = FRONTMATTER.exec(source);
+  const t = fm && /^title:\s*(.+)$/m.exec(fm[1])?.[1].trim().replace(/^(["'])(.*)\1$/, "$2");
+  return t || titleOf(source);
+}
 
 const DESC_MAX = 160;
 
@@ -97,7 +105,7 @@ const clip = (s: string) => (s.length <= DESC_MAX ? s : `${s.slice(0, DESC_MAX -
 const OG_LOCALE: Record<Locale, "ko_KR" | "en_US"> = { ko: "ko_KR", en: "en_US" };
 
 /** `path`는 위 `docPath`가 내는 그 경로(`/` · `/docs/` · `/docs/install` · `/privacy`).
- *  `title`은 og:title로 그대로 나가고 `<title>`에는 사이트 이름을 뒤에 붙인다 — 종전
+ *  `title`에 사이트 이름을 뒤에 붙인 값이 `<title>`과 og:title 둘 다로 나간다(PRF-2074) — 접미사는 종전
  *  `titleTemplate` 기본값이다. 랜딩만 `index.md`가 `titleTemplate: false`였으므로
  *  `suffix: false`로 부른다.
  *
@@ -119,9 +127,10 @@ export function pageMetadata(
   const ko = `${ORIGIN}${path}`;
   const url = `${ORIGIN}${localePath(locale, path)}`;
   const desc = description || t(locale, "siteMeta.description");
+  const fullTitle = suffix ? `${title} | ${TITLE_SUFFIX[locale]}` : title;
   const verification = env[GOOGLE_VERIFICATION_ENV]?.trim();
   return {
-    title: suffix ? `${title} | ${TITLE_SUFFIX[locale]}` : title,
+    title: fullTitle,
     description: desc,
     ...(verification ? { verification: { google: verification } } : {}),
     alternates: {
@@ -133,7 +142,8 @@ export function pageMetadata(
       siteName: SITE_TITLE,
       locale: OG_LOCALE[locale],
       url,
-      title,
+      // PRF-2074 스펙 3절 3번 - og:title은 `<title>`과 글자 단위로 같다(감사 15번). `siteName`은 그대로 `dira`다.
+      title: fullTitle,
       description: desc,
       // 절대 URL이어야 한다 — 상대 경로는 플랫폼이 못 읽는다.
       images: [{ url: `${ORIGIN}/og.png`, width: 1200, height: 630 }],
@@ -166,6 +176,36 @@ export function lastmodOf(files: string[], run: GitLog = gitLog, now: Date = new
     }
   }
   return best?.raw ?? now.toISOString();
+}
+
+/** PRF-2072 감사 5번 - `datePublished`. 원고 파일들 중 가장 이른 첫 커밋 시각이다. 못 읽으면 `lastmodOf`와 같은 값으로 떨어진다. */
+const gitFirst: GitLog = (file) =>
+  execFileSync("git", ["log", "--diff-filter=A", "--format=%cI", "--", file], { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+    .trim().split("\n").pop() ?? "";
+
+export type PageDates = { modified: string; published: string };
+
+/** 한국어 경로(`/`, `/privacy`, `/docs/install`) -> 날짜 둘. `next.config.ts`가 **빌드 때** 한 번 재서
+ *  `SITE_DATES`로 인라인한다(감사 4번). 런타임(Vercel 함수)에는 `.git`이 없어 `lastmodOf`가 요청 시각으로
+ *  떨어지고, 그 값이 docs의 `dateModified`로 나가 매 요청 "방금 수정"이 됐다. */
+export function measureDates(run: GitLog = gitLog, first: GitLog = gitFirst): Record<string, PageDates> {
+  const now = new Date();
+  return Object.fromEntries(
+    pageUrls.map((u) => {
+      const path = u.slice(ORIGIN.length);
+      const files = sourceFilesOf(path);
+      const modified = lastmodOf(files, run, now);
+      const firsts = files.map((f) => lastmodOf([f], first, new Date(modified))).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+      return [path, { modified, published: firsts[0] ?? modified }];
+    }),
+  );
+}
+
+let baked: Record<string, PageDates> | undefined;
+/** 빌드 때 구운 값이 있으면 그것, 없으면(`next dev`, `node --test`) 그 자리에서 잰다. `path`는 한국어 경로다. */
+export function datesOf(path: string): PageDates {
+  baked ??= process.env.SITE_DATES ? (JSON.parse(process.env.SITE_DATES) as Record<string, PageDates>) : measureDates();
+  return baked[path] ?? { modified: lastmodOf(sourceFilesOf(path)), published: lastmodOf(sourceFilesOf(path)) };
 }
 
 /** `pageUrls`의 각 URL이 읽는 원고 파일. 홈은 `landing.tsx`와 `lib/i18n.ts` 중 늦은 쪽이다. */

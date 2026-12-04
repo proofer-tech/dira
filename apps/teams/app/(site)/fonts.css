@@ -25,6 +25,19 @@
    `public/` 자산이라 `package.json`은 0줄이다(§남는 규칙 ④) — Geist Mono 선례와 같은 처리다.
    OFL-1.1 사본은 `public/fonts/WantedSans-OFL.txt`.
    가변축이 `wght 400..1000`이라 400 미만이 없는데, 이 페이지에 400 미만을 쓰는 자리가 0이다. */
+/* 통합본은 split 92벌의 `unicode-range` 합집합이 안 덮는 103자(IPA, 결합 부호, ﬁ 합자 등)만
+   맡는다(PRF-2096). 그 103자는 통합본 cmap에는 있고 split 범위에는 없다 — 풀 모드 홈의
+   설정 다이얼로그처럼 임의 문구를 그리는 자리에서도 통합본과 같은 커버리지를 지키려고 둔다.
+   범위를 이 103자로 묶었으므로 그 글자가 없는 랜딩·매뉴얼은 1.26MB를 받지 않는다.
+   split보다 먼저 선언한다. 같은 패밀리에서는 뒤에 선언된 얼굴이 먼저 고려된다. */
+@font-face {
+    font-family: "Wanted Sans Variable";
+    font-style: normal;
+    font-display: swap;
+    font-weight: 400 1000;
+    src: url("/fonts/WantedSansVariable.woff2") format("woff2");
+    unicode-range: U+0250-0252, U+0254, U+0258, U+0261, U+0268, U+026F, U+0279, U+028C-028E, U+029E, U+02B0, U+02B2-02B3, U+02B7-02B8, U+02BD, U+02E1-02E3, U+0300-0304, U+0306-0308, U+030A-030C, U+030F, U+0312, U+0314, U+0316-0317, U+0323-0328, U+032C-0331, U+0335, U+1D43, U+1D47-1D49, U+1D4D, U+1D4F-1D50, U+1D52, U+1D56-1D58, U+1D5B, U+1D62-1D65, U+1D9C, U+1DA0, U+1DBB, U+20DD-20DE, U+215B-215E, U+25A2, U+2780-2788, U+2E3A-2E3B, U+FB00-FB04, U+107A5, U+1F181-1F189;
+}
 /* [0] */
 @font-face {
     font-family: "Wanted Sans Variable";
