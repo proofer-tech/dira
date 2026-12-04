@@ -9001,6 +9001,80 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P611. 연결 요청(MCP - 손님 - Claude 자동 연결 - 워커 공유)이 셸 알림 종의 항목으로 들어와 종 안에서 바로 승인-거절되고, 설정과 워커 화면은 같은 알림 카드를 보인다 (요구 `7abb731e`, 왕복 0회)
+
+사람 요구(2026-12-04): *"연결요청들 알림으로 바로바로 처리할 수 있게 같이 띄워주세요(별도로 취급되는게 아닌 알림에
+포함되게하고 기존 설정에서 보이는건 해당 알림을 보여주도록)"*.
+
+#### 지금
+
+- 연결 요청은 두 갈래다. (가) `lib/tunnel.ts` `listPending()` - `kind`가 `mcp` - `guest` - `ema_setup`인 승인 파일
+  (P584 - P585 - P605). 카드는 설정 `MCP` 절 맨 위 `ApproveCard`(`components/settings-dialog.tsx`)이고 결정은
+  `decideMcpAction`이다. (나) `lib/share.ts` `listPendingCards()` - 워커 공유 요청(P585). 카드는 워커 화면 맨 위
+  `Alert`(`components/share-ui.tsx`)이고 결정은 `approveShareAction` - `denyShareAction`이다.
+- 둘 다 시스템 알림은 뜨지만(`apps/desktop/main.ts` `notifyMcp` - `notifyShare`) 셸 알림 종(§0-10, 항목 아홉)에는 없다.
+  앱 안에서는 설정을 열거나 워커 화면으로 가야만 보이고, 승인 파일은 5분이면 만료된다.
+
+#### 결정
+
+1. **종 항목 ⑩ `연결 요청`을 더한다.** 판정은 `listPending()`과 `listPendingCards()`가 1건 이상인가 하나다 - 새 판정
+   함수를 만들지 않는다. 머신 상태라 `current.connected`를 안 건다(⑤⑥과 같다). 배지는 켜진 항목의 개수라 상한이 10이 된다.
+2. **⑩은 종의 맨 위다.** 승인 파일은 5분이면 만료되는 유일한 항목이라, 다른 항목이 같이 떠 있어도 먼저 보여야 한다.
+3. **카드는 한 컴포넌트다.** 새 `components/connection-request.tsx`의 `ConnectionRequestCard` 하나가 네 종류를 그린다.
+   모양 - 입력 - 버튼은 지금 `ApproveCard`와 워커 공유 `Alert`의 내용을 그대로 옮긴다(손님은 이름 고치기와 범위 고르기,
+   워커 공유는 프로젝트 - git 원격 - 경고문 - 실패 문구). 종 ⑩ - 설정 `MCP` 절 - 워커 화면 맨 위가 모두 이 컴포넌트를 쓴다.
+   설정과 워커 화면에서 옛 카드 마크업은 지운다. "설정에서 보이는 것은 그 알림을 보인다"가 이 뜻이다.
+4. **종 안에서 결정한다.** `승인` - `거절`을 누르면 지금 액션을 그대로 부르고, 끝나면 `router.refresh()`로 ⑩이 다시
+   판정된다(마지막 1건이면 ⑩이 꺼진다). 종 팝오버는 버튼을 눌러도 닫지 않는다 - 여러 건을 이어서 처리한다.
+5. **보관하지 않는다.** ⑩은 받은 편지함(`readAlerts`)에 안 쌓인다. 승인 - 거절 - 만료되면 그 카드가 사라질 뿐이다.
+6. **시스템 알림을 누르면 종이 열린다.** `notifyMcp` - `notifyShare`의 클릭이 창을 앞으로 가져온 뒤, 창이 `/p/<id>/**`에
+   있으면 그 자리에서, 아니면 `/p/<첫 등록 프로젝트>`를 연 뒤 창 이벤트 `dira:bell-open`을 보낸다. 셸 레이아웃의
+   `NotificationPopover`가 이 이벤트로 열린다. 옛 이벤트 `dira:settings-open-mcp`의 리스너는 설정 검색 등 다른 진입점이
+   쓰므로 지우지 않는다.
+7. **손님 보기(`shell.settings`가 거짓)에는 종이 없으므로 ⑩도 없다.** 손님은 승인할 수 없다.
+
+#### 값
+
+| 항목 | 값 |
+|---|---|
+| 종 ⑩ 제목 | ko `연결 요청 <n>건` / en `Connection requests (<n>)` - `<n>`은 두 목록 합 |
+| 종 ⑩ 아이콘 | `lucide-react`의 `Link2`(`text-primary`) |
+| 종 ⑩ 순서 | 카드는 `createdAt` - `created_at` 오름차순(먼저 온 것, 곧 만료될 것이 위) |
+| 라이브 리전 | 기존 `alertLabel`이 개수를 그대로 읽는다 - 새 라이브 리전은 없다 |
+| `data-` 표식 | 카드 루트 `data-connect-request="<kind>"`(`mcp` - `guest` - `ema_setup` - `share`), 종 ⑩ 행 `data-bell="connect"` |
+| 창 이벤트 | `dira:bell-open` (detail 없음) |
+| 갱신 | 셸의 기존 5초 폴링 그대로 - 새 폴링 0개 |
+| ko-en | 새 글자는 종 ⑩ 제목 한 쌍뿐이다. 카드 글자는 지금 키(`settings.mcp.approve.*` - `settings.guest.approve.*` - `share.card.*`)를 그대로 쓴다 |
+
+#### 안 하는 것
+
+- 승인 파일 - 연결 파일 형식, `tunnel.py` - `remote.py` 등 엔진 수정. 앱 화면만 바뀐다.
+- 루트 셸(`/`, 프로젝트 관리)에 종을 새로 다는 일.
+- 연결 요청의 받은 편지함 보관 - 이력.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P611-1 | 앱 - 결정 3: `ConnectionRequestCard` 추출, 설정 `MCP` 절과 워커 화면이 그것을 쓴다(동작 무변경) + 테스트 | developer | - | 발행 |
+| P611-2 | 앱 - 결정 1 - 2 - 4 - 5 - 7: 종 ⑩ 행과 판정, 배지 상한 10, ko-en + 테스트 | developer | P611-1 | 발행 |
+| P611-3 | 앱 - 결정 6: `NotificationPopover`의 `dira:bell-open` 수신, `apps/desktop/main.ts` 두 클릭 경로 + 테스트 | developer | - | 발행 |
+| P611-4 | 매뉴얼 - `docs/screens.md` §알림 종에 ⑩, `docs/mcp.md` - `docs/collaborate.md`의 승인 안내를 "종에서 승인"으로 | writer | - | 발행 |
+| P611-5 | 매뉴얼 영어판 - `docs/en/`의 같은 세 곳 | translator | P611-4 | 발행 |
+| P611-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P611-2, P611-3 | 발행 |
+
+P611-2는 P611-1의 컴포넌트를 종 안에 놓으므로 하드 선후다. P611-3은 이벤트 이름이 위 표에 정해져 있어 기다리지 않는다.
+designer 0장 - 기존 종 행 모양과 기존 카드 내용을 쓴다. 에픽 `P611`을 연다.
+
+#### 수용조건
+
+- [ ] 외부 접속을 켠 앱에서 커넥터가 인가를 요청하면 5초 안에 종 배지가 1 늘고, 종을 열면 맨 위에 `연결 요청 1건`과 확인 문자가 든 카드가 있다. 종 안의 `승인`을 누르면 커넥터가 연결되고 ⑩이 사라진다. `거절`이면 연결이 실패한다.
+- [ ] 같은 요청이 떠 있는 동안 설정 `MCP` 절을 열면 같은 카드(`data-connect-request="mcp"`)가 맨 위에 있고, 한쪽에서 승인하면 5초 안에 다른 쪽에서도 사라진다.
+- [ ] 워커 공유 요청이 오면 종 ⑩에 `data-connect-request="share"` 카드가 경고문과 함께 뜨고, 종 안에서 `승인`하면 워커 화면의 공유 연결 목록에 그 연결이 보인다. 워커 화면 맨 위 카드도 같은 컴포넌트다.
+- [ ] 손님 접속 요청 카드는 종 안에서도 이름 고치기와 범위 고르기가 되고, `편집`을 고르면 경고문이 보인다.
+- [ ] 요청 두 건이 떠 있을 때 종에서 한 건을 승인해도 팝오버가 닫히지 않고 남은 한 건이 그대로 있다.
+- [ ] 연결 요청의 시스템 알림을 누르면 창이 앞으로 오고 셸 알림 종이 열려 있다.
+- [ ] 요청이 0건이면 ⑩ 행이 없고 배지 수가 이 기능 전과 같다. 받은 편지함 보관 목록에 연결 요청이 안 쌓인다.
+- [ ] `cd apps/teams && pnpm exec tsc --noEmit`과 바꾼 파일의 테스트가 통과하고, 엔진 파일(`tunnel.py` - `remote.py` - `tickets.py` - `tick.sh`)에 이 에픽의 `Ticket:` 커밋이 없다.
+
 ### P610. 사이트와 중계의 정본 도메인을 `dira.im`으로 옮기고, 옛 `dira.proofer.tech` 주소는 계속 응답하며 사이트 페이지만 새 도메인으로 보낸다 (요구 `550ec012`, 왕복 0회)
 
 사람 요구(2026-12-04): *"도메인 dira.im 붙여놨으니 기존 dira.proofer.tech 로 되어있는거 다 dira.im 로 바꿔주세요"*.
