@@ -158,6 +158,12 @@ export function BrandMark({ href, wip = 0 }: { href: string | null; wip?: number
  *  `contents`라 상자를 만들지 않는다: 헤더 묶음의 `gap-2`가 무수정으로 남는다(§28 ①). */
 export function NotificationPopover({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  // P611 결정 6: 데스크톱 시스템 알림 클릭이 보내는 창 이벤트로 열린다
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener("dira:bell-open", onOpen);
+    return () => window.removeEventListener("dira:bell-open", onOpen);
+  }, []);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <div

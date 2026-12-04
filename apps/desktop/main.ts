@@ -39,6 +39,7 @@ import { mcpCronEdit } from "./mcp-install.ts";
 import { restoreCron, restoredName } from "./cron-restore.ts";
 import { installShellPath } from "./shell-path.ts";
 import { readBootLayout } from "./boot-shell.ts";
+import { bellNavigateTo, firstProjectId } from "./bell-open.ts";
 import { writePackagedOps } from "./ops-json.ts";
 import { reviveUrl } from "./revive-url.ts";
 
@@ -566,18 +567,35 @@ function notifyGate(item: GateItem) {
   n.show();
 }
 
+/** P611 결정 6: 시스템 알림 클릭이 창을 앞으로 가져온 뒤 셸 알림 종을 연다. 창이 `/p/<id>/**`가 아니면
+ *  첫 등록 프로젝트로 **이동이 끝난 뒤** `dira:bell-open`을 보낸다(이동 전에 보내면 새 문서가 잃는다).
+ *  ponytail: 하이드레이션 직후 리스너가 아직 없을 수 있어 500ms 뒤에 보낸다. 느린 기기면 ack 재시도. */
+async function openBell() {
+  if (!win || win.isDestroyed()) win = openWindow(readyOrigin!);
+  const w = win;
+  w.show();
+  w.focus();
+  let reg = "";
+  try {
+    reg = readFileSync(join(process.env.TICKET_LOCAL || join(homedir(), ".config", "dira"), "gui-projects.json"), "utf8");
+  } catch {
+    // 레지스트리가 없으면 첫 프로젝트도 없다
+  }
+  const to = bellNavigateTo(readyOrigin!, w.webContents.getURL(), firstProjectId(reg));
+  if (to) await w.loadURL(to).catch(() => {});
+  if (w.isDestroyed()) return;
+  void w.webContents
+    .executeJavaScript("setTimeout(() => window.dispatchEvent(new CustomEvent('dira:bell-open')), 500)")
+    .catch(() => {});
+}
+
 /** P584-5 MCP 연결 요청 알림. `seen`과 같은 씨 뿌리기 규칙이다(앱을 켤 때 밀린 요청은 5분 뒤 어차피 만료된다).
  *  글자(ko-en)는 서버가 완성해 준다. 클릭은 설정 `MCP` 절을 여는 이벤트를 창에 보낸다. */
 let seenMcp: Set<string> | null = null;
 
 function notifyMcp(item: { id: string; title: string }) {
   const n = new Notification({ title: item.title });
-  n.on("click", () => {
-    if (!win || win.isDestroyed()) win = openWindow(readyOrigin!);
-    win.show();
-    win.focus();
-    void win.webContents.executeJavaScript("window.dispatchEvent(new CustomEvent('dira:settings-open-mcp'))").catch(() => {});
-  });
+  n.on("click", () => void openBell());
   n.show();
 }
 
@@ -601,12 +619,7 @@ let seenShare: Set<string> | null = null;
 
 function notifyShare(item: { id: string; project: string; title: string; body: string }) {
   const n = new Notification({ title: item.title, body: item.body });
-  n.on("click", () => {
-    if (!win || win.isDestroyed()) win = openWindow(readyOrigin!);
-    if (item.project) win.loadURL(`${readyOrigin}/p/${encodeURIComponent(item.project)}/workers`);
-    win.show();
-    win.focus();
-  });
+  n.on("click", () => void openBell());
   n.show();
 }
 
