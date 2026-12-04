@@ -50,7 +50,7 @@ test("참여를 고를 때만 경고가 보이고 문장은 스펙 그대로다"
   assert.strictEqual(ko["settings.guest.approve.editWarn"], "이 사람이 만든 티켓은 이 PC의 워커가 확인 없이 명령으로 실행합니다. 믿는 사람만 참여로 승인하세요.");
   assert.strictEqual(en["settings.guest.approve.editWarn"], "Tickets this person creates run as commands on this computer's workers without confirmation. Only approve people you trust.");
   const src = readFileSync("components/settings-dialog.tsx", "utf8");
-  assert.match(src, /scope === "edit" && <p[^>]*>\{t\("settings\.guest\.approve\.editWarn"\)\}/);
+  assert.match(readFileSync("components/connection-request.tsx", "utf8"), /scope === "edit" && <p[^>]*>\{t\("settings\.guest\.approve\.editWarn"\)\}/);
 });
 
 test("손님 헤더가 있는 렌더: 사이드바 프로젝트 하나, 설정 - 홈 - 전환 입구 없음, 갱신 15초", () => {
