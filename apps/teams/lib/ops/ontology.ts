@@ -6,7 +6,7 @@ import path from "node:path";
 import { track } from "../analytics.ts";
 import { kickIdleWorker } from "../kick.ts";
 import { loadMetrics } from "../ontology-load.ts";
-import { isDiraFormat, type OntologyMetrics } from "../ontology.ts";
+import { isDiraFormat, needsMigration, type OntologyMetrics } from "../ontology.ts";
 import { buildOntologySeedFiles, type OntologySurveyAnswers } from "../ontology-seed.ts";
 import { DEFAULT_LOCALE, t, type Locale } from "../i18n.ts";
 import { isRealDirectory } from "../paths.ts";
@@ -15,11 +15,14 @@ import type { Project, ProjectConfig } from "../projects.ts";
 import {
   ONTOLOGY_FIX_MARKER,
   ONTOLOGY_MIGRATION_MARKER,
+  ONTOLOGY_CLASSIFY_MARKER,
+  fixesOf,
   ontologyImportMarker,
   openFixTicket,
   listTickets,
   stemOf,
   type Suffixes,
+  type Ticket,
 } from "../queue.ts";
 
 export type PublishTicketResult = { ok: true; stem: string } | { ok: false; message: string };
@@ -272,4 +275,86 @@ export async function ontologyMetricsOp(c: OntologyCtx): Promise<{ ok: true; met
 export async function submitSurveyOp(c: OntologyCtx, answers: OntologySurveyAnswers): Promise<void> {
   await writeSeed(c.config.ontology, answers);
   await publishOntologyMigrationOp(c);
+}
+
+// ── 미분류 노트 분류 티켓 (§P612 결정 3-4) ───────────────────────────────────
+
+/** `## 대상 노트` 절의 백틱 경로 줄들. 절이 없으면 빈 배열이다. */
+export function targetNotesOf(body: string): string[] {
+  const out: string[] = [];
+  let inSection = false;
+  for (const line of body.split("\n")) {
+    if (/^##\s/.test(line)) inSection = /^##\s+대상 노트\s*$/.test(line);
+    else if (inSection) {
+      const m = line.match(/^-\s+`([^`]+)`\s*$/);
+      if (m) out.push(m[1]);
+    }
+  }
+  return out;
+}
+
+/** 분류 티켓을 낼지 판정한다(순수). 미분류가 있고, 마이그레이션 대상이 아니며, 열린 마이그레이션 - 분류
+ *  티켓이 없고, 가장 최근에 닫힌 분류 티켓이 맡은 노트로 지금 목록이 다 덮이지 않을 때만 참이다. */
+export function shouldPublishClassify(input: {
+  uncategorized: string[];
+  tickets: Pick<Ticket, "fm" | "state" | "mtime" | "body">[];
+  tree: { rel: string; isDir: boolean }[];
+}): boolean {
+  const { uncategorized, tickets, tree } = input;
+  if (uncategorized.length === 0) return false;
+  if (!isDiraFormat(tree) || needsMigration(tree)) return false;
+  const open = (marker: string) => tickets.some((t) => fixesOf(t as Ticket) === marker && t.state !== "done");
+  if (open(ONTOLOGY_MIGRATION_MARKER) || open(ONTOLOGY_CLASSIFY_MARKER)) return false;
+  const closed = tickets
+    .filter((t) => fixesOf(t as Ticket) === ONTOLOGY_CLASSIFY_MARKER && t.state === "done")
+    .sort((a, b) => b.mtime - a.mtime)[0];
+  if (!closed) return true;
+  const handled = new Set(targetNotesOf(closed.body));
+  return uncategorized.some((rel) => !handled.has(rel));
+}
+
+/** 분류 티켓 본문(§P612 결정 4). 표 형식을 직접 적는다 - 큐의 규약 사본이 늦을 수 있어서다. */
+export function classifyTicketBody(uncategorized: string[]): string {
+  return [
+    "## Goal",
+    "",
+    `온톨로지 루트의 미분류 노트 ${uncategorized.length}장을 \`_ontology/SCHEMA.md\` \`## 그 밖의 노트\` 표에 분류한다.`,
+    "표 형식은 첫 칸이 분류 이름, 둘째 칸이 백틱으로 감싼 경로다. 경로가 `/`로 끝나면 그 폴더 아래를 재귀로 포함한다.",
+    "알맞은 행이 있으면 그 행에 경로를 더하고, 없으면 새 행을 만든다. 사람이 고친 행은 덮어쓰지 않는다.",
+    "원본 노트는 옮기거나 고치지 않는다. 객체로 옮길 사실이 있으면 `protocols/ontology.md` 판정 5단계대로 반영하되 빈손도 정상이다.",
+    "",
+    "## 대상 노트",
+    "",
+    ...uncategorized.map((rel) => `- \`${rel}\``),
+    "",
+    "## Done when",
+    "",
+    "- [ ] `## 대상 노트`의 경로가 모두 표의 어느 행에 걸린다",
+    "- [ ] 반영을 `ontology/action-log/`에 한 줄 남긴다",
+  ].join("\n");
+}
+
+/** 지도 계산 경로가 부른다. 발행 직전에 큐를 다시 읽어 판정한다. 실패는 결과로 돌려준다(호출자가 삼킨다). */
+export async function publishOntologyClassifyOp(
+  c: OntologyCtx,
+  tree: { rel: string; isDir: boolean }[],
+  uncategorized: string[],
+): Promise<PublishTicketResult | null> {
+  try {
+    const { project, config, locale } = c;
+    const tickets = await listTickets(project.root, config);
+    if (!shouldPublishClassify({ uncategorized, tickets, tree })) return null;
+    const stem = await writeQueueTicket(
+      project.root,
+      config,
+      (h) => markerTicketFm(h, ONTOLOGY_CLASSIFY_MARKER, `온톨로지 분류 - 미분류 ${uncategorized.length}장`),
+      classifyTicketBody(uncategorized),
+      locale,
+    );
+    void track("ticket_create", { kind: "work" });
+    await kickIdleWorker(project.root);
+    return { ok: true, stem };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
 }

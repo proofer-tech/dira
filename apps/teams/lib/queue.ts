@@ -1350,6 +1350,9 @@ export function ticketFilesFixBody(now: string, anomalies: { file: string; reaso
  *  첫 채움이 같은 값을 써서 같은 티켓을 가리킨다. */
 export const ONTOLOGY_MIGRATION_MARKER = "ontology-migration";
 
+/** 미분류 노트 분류 티켓의 마커(§P612). 큐당 한 장. */
+export const ONTOLOGY_CLASSIFY_MARKER = "ontology-classify";
+
 /** 온톨로지 import 발행 티켓의 마커(§5-3). 폴더당 한 장 — 다른 폴더는 서로를 안 막는다.
  *  화면(카드 판정)과 액션(발행 직전 재확인)이 같은 함수를 불러야 한다. */
 export function ontologyImportMarker(folder: string): string {

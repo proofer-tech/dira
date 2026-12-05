@@ -39,6 +39,7 @@ import { buildVault } from "@/lib/markdown-wikilinks";
 import type { FrontmatterCandidates } from "@/lib/markdown-frontmatter-rows";
 import { fmScalar, isDiraFormat, needsMigration, nodeViewLink, parseCitations, parseTypeProperties, type OntologyMetrics } from "@/lib/ontology";
 import { capGraph } from "@/lib/ontology-graph";
+import { publishOntologyClassifyOp } from "@/lib/ops/ontology";
 import { readMany, loadMetrics, loadObjectTitles, loadOntologyGraph } from "@/lib/ontology-load";
 import { OntologyMigrationStart } from "@/components/projects-ui";
 import { OntologyMap } from "@/components/ontology-map";
@@ -269,7 +270,7 @@ export default async function Ontology({
               </Alert>
             ) : !selected && mapShows ? (
               <Suspense fallback={<Skeleton className="h-[28rem] w-full lg:h-[max(24rem,calc(100dvh-11.5rem))]" />}>
-                <MapSection base={base} tree={tree} projectId={id} sidebarOff={!expanded} locale={locale} />
+                <MapSection base={base} tree={tree} projectId={id} sidebarOff={!expanded} locale={locale} project={project} config={config} />
               </Suspense>
             ) : !selected ? (
               <p className="text-sm text-muted-foreground">
@@ -427,18 +428,27 @@ async function MapSection({
   projectId,
   sidebarOff,
   locale,
+  project,
+  config,
 }: {
   base: string;
   tree: ProtocolEntry[];
   projectId: string;
   sidebarOff: boolean;
   locale: Locale;
+  project: NonNullable<Awaited<ReturnType<typeof getProject>>>;
+  config: Awaited<ReturnType<typeof resolveConfig>>;
 }) {
   await afterShell();
   // 조립이 실패하면 종전 한 줄로 돌아간다.
   const loaded = await loadOntologyGraph(base, tree).catch(() => null);
   if (!loaded) {
     return <p className="text-sm text-muted-foreground">{sidebarOff ? t(locale, "ontology.picker.collapsed") : t(locale, "ontology.picker.expanded")}</p>;
+  }
+  // 미분류 노트가 있으면 분류 티켓을 한 장 낸다(§P612 결정 3). 다 못 읽은 지도로는 판정하지 않는다.
+  if (loaded.read === loaded.total) {
+    const uncategorized = loaded.graph.nodes.filter((n) => n.kind === "note" && n.category === undefined).map((n) => n.file);
+    await publishOntologyClassifyOp({ project, config, locale }, tree, uncategorized);
   }
   const capped = capGraph(loaded.graph);
   return (
