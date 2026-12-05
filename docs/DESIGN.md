@@ -9067,11 +9067,11 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P612-1 | 릴리스 - `apps/desktop/pkg-tags.sh`가 태그를 하나라도 내면 `packages/*` 전부를 낸다(결정 1) + 셸 테스트 | developer | - | 발행 |
-| P612-2 | 앱 - 분류 티켓 판정 순수 함수와 발행 op, 지도 계산 경로에서 부른다(결정 3 - 4) + 테스트 | developer | - | 발행 |
-| P612-3 | 매뉴얼 - `apps/teams/docs/ontology.md`의 지식 지도 - `미분류` 문단에 분류 티켓이 저절로 생긴다는 것 | writer | - | 발행 |
-| P612-4 | 매뉴얼 영어판 - `apps/teams/en/docs/ontology.md`의 같은 곳 | translator | P612-3 | 발행 |
-| P612-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P612-1, P612-2 | 발행 |
+| P612-1 | 릴리스 - `apps/desktop/pkg-tags.sh`가 태그를 하나라도 내면 `packages/*` 전부를 낸다(결정 1) + 셸 테스트 | developer | - | 발행 `e48a3d06` |
+| P612-2 | 앱 - 분류 티켓 판정 순수 함수와 발행 op, 지도 계산 경로에서 부른다(결정 3 - 4) + 테스트 | developer | - | 발행 `848581f9` |
+| P612-3 | 매뉴얼 - `apps/teams/docs/ontology.md`의 지식 지도 - `미분류` 문단에 분류 티켓이 저절로 생긴다는 것 | writer | - | 발행 `4d6a19af` |
+| P612-4 | 매뉴얼 영어판 - `apps/teams/en/docs/ontology.md`의 같은 곳 | translator | P612-3 | 발행 `83ffc201` |
+| P612-5 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P612-1, P612-2 | 발행 `7611bdcb` |
 
 P612-1과 P612-2는 고치는 파일이 안 겹친다. designer 0장 - 화면에 새로 그리는 것이 없다. 에픽을 안 연다.
 
