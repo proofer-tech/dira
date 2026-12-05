@@ -188,11 +188,28 @@ after reading the notes. The original notes are not moved or edited; the classif
 in that table.
 
 **If the legend shows an `Unclassified` line, say `Unclassified 3`,** that many notes are not
-caught by any row of the table. Notes added after the last migration usually land there. There
-are two ways to fix it. Run the [migration](#already-running-a-project-migration) again, and it
-adds rows only for the notes missing from the table. If you would rather choose the
-classification yourself, edit the table by hand. Once every note is caught by some row, the
-`Unclassified` line goes away.
+caught by any row of the table. The table is filled in only when the migration runs, so notes you
+wrote in the ontology folder after the migration usually land here.
+
+You do not need to do anything. When dira finds unclassified notes while drawing the map, it opens
+a ticket on the board by itself, titled `온톨로지 분류 - 미분류 3장` (ontology classification -
+3 unclassified notes). The ticket belongs to `archive-manager`, and its `## 대상 노트` (target
+notes) section lists the path of each unclassified note, one per line. The session reads those
+notes, then adds a row to the table or adds the path to an existing row. It does not touch rows
+you edited by hand. Once the ticket is done, reopen the map and the `Unclassified` line is gone. If
+a migration ticket or a classification ticket is already open, dira does not open another one and
+waits for that ticket to finish.
+
+**A note that was handed over once is not handed over again.** If the `Unclassified` line is still
+there after a classification ticket is done, the session could not classify that note. If dira
+opened the same ticket again here, tickets would pile up every time you open the screen, so dira
+opens no more when every remaining note was already in an earlier ticket. When a new note appears
+after that, dira opens a ticket again that bundles the remaining notes too. There are two ways to
+tidy up the remaining notes right now. If you would rather choose the classification yourself, edit
+the `## 그 밖의 노트` (Other notes) table in `_ontology/SCHEMA.md` by hand. You can also run the
+[migration](#already-running-a-project-migration) again: it picks only the notes missing from the
+table, adds rows for them, and leaves the rows you edited by hand as they are. Once every note is
+caught by some row, the `Unclassified` line goes away.
 
 The table looks like this.
 
