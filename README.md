@@ -1,5 +1,7 @@
 # dira
 
+> Claude Code 에이전트로 AI 팀을 꾸리는 macOS 앱. 홈페이지 [https://dira.im](https://dira.im) · 매뉴얼 [https://dira.im/docs/](https://dira.im/docs/)
+
 **파일시스템이 곧 큐인 티켓 디스패처.** cron에 등록된 워커 하나가 열린 티켓 1건을 골라 헤드리스
 에이전트 세션(`claude -p` 등)에 넘기고, 그 세션이 끝날 때까지 기다린다. 상주 루프도, DB도,
 인덱스도 없다 - **상태의 단일 출처는 티켓 파일 자체**(파일명 접미사 + frontmatter)다.
