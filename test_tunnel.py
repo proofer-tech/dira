@@ -672,25 +672,49 @@ class AppPort(unittest.TestCase):
         local.shutdown()
         self.assertEqual(out["status"], 201)
 
-    def test_replace_old_terms_live_tunnel_py(self):
-        # 이름에 tunnel.py가 들어간 스크립트로 옛 에이전트를 흉내 낸다
+    def fake(self, name, ignore_term=False, base="tunnel.py"):
+        """pid 파일에 안 적힌 옛 `<다른 경로>/tunnel.py <name>` 프로세스를 흉내 낸다."""
         d = tempfile.mkdtemp()
-        script = os.path.join(d, "tunnel.py")
+        script = os.path.join(d, base)
         with open(script, "w") as f:
-            f.write("import time\ntime.sleep(60)\n")
-        old = subprocess.Popen([sys.executable, script])
-        time.sleep(0.3)
-        tunnel.write_json(tunnel.run_file("app"), {"pid": old.pid})
-        tunnel.replace_old("app")
-        self.assertIsNotNone(old.wait(timeout=1))
+            f.write("import signal,time\n%stime.sleep(60)\n" % ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignore_term else ""))
+        p = subprocess.Popen([sys.executable, script, name])
+        threading.Thread(target=p.wait, daemon=True).start()  # 좀비로 남으면 alive()가 계속 참이다
+        time.sleep(0.5)
+        return p
 
-    def test_replace_old_leaves_non_tunnel_pid(self):
-        other = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(5)"])
-        tunnel.write_json(tunnel.run_file("app"), {"pid": other.pid})
-        tunnel.replace_old("app")
-        self.assertIsNone(other.poll())
-        other.kill()
-        other.wait()
+    def run_serve(self, name="mcp"):
+        tunnel.write_json(tunnel.tunnel_file(name), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://r/t/tA", "target": name})
+        with mock.patch.object(tunnel, "poll_once", side_effect=KeyboardInterrupt):
+            tunnel.serve(name, name)
+
+    def test_serve_kills_same_name_not_in_pid_file(self):
+        old, term_ignored = self.fake("mcp"), self.fake("mcp", ignore_term=True)
+        keep = [self.fake("app"), self.fake("status"), self.fake("down")]
+        t0 = time.time()
+        self.run_serve("mcp")
+        self.assertLess(time.time() - t0, 15)  # SIGKILL 대기 5초 + 부하 여유
+        self.assertIsNotNone(old.poll())
+        self.assertIsNotNone(term_ignored.poll())
+        self.assertTrue(all(k.poll() is None for k in keep))
+        with open(os.path.join(tunnel.cfg(), "run", "tunnel.log")) as f:
+            log = f.read()
+        self.assertIn(str(old.pid), log)
+        self.assertIn(str(term_ignored.pid), log)
+        for k in keep:
+            k.kill()
+
+    def test_serve_exits_1_when_lock_held(self):
+        import fcntl
+        lk = open(os.path.join(tunnel.cfg(), "run", "tunnel-mcp.lock"), "a+")
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        err = tempfile.TemporaryFile("w+")
+        with mock.patch.object(sys, "stderr", err), self.assertRaises(SystemExit) as cm:
+            self.run_serve("mcp")
+        lk.close()
+        self.assertEqual(cm.exception.code, 1)
+        err.seek(0)
+        self.assertIn("이미 떠 있습니다", err.read())
 
     def test_serve_loop_exits_when_replaced(self):
         tunnel.write_json(tunnel.tunnel_file("app"), {"tunnel_id": "tA", "agent_token": "a", "public_url": "https://r/t/tA", "target": "app"})

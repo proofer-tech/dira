@@ -977,17 +977,49 @@ def log_line(msg):
 
 
 def replace_old(name):
-    """같은 터널의 옛 에이전트가 살아 있는 tunnel.py면 SIGTERM하고 최대 5초 기다린다 (P591 결정 2)."""
-    r = read_json(run_file(name)) or {}
-    pid = r.get("pid")
-    if not pid or pid == os.getpid() or not alive(pid) or not is_tunnel_py(pid):
-        return
-    os.kill(int(pid), signal.SIGTERM)
-    log_line("tunnel %s: replaced by pid %s" % (name, os.getpid()))
+    """같은 이름의 다른 tunnel.py를 명령줄로 찾아 SIGTERM, 5초 안에 안 죽으면 SIGKILL (P614 결정 2)."""
+    olds = [p["pid"] for p in find_same_name(name) if p["pid"] != os.getpid()]
+    for pid in olds:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            continue
+        log_line("tunnel %s: killed old pid %s (replaced by pid %s)" % (name, pid, os.getpid()))
     for _ in range(50):
-        if not alive(pid):
+        olds = [p for p in olds if alive(p)]
+        if not olds:
             return
         time.sleep(0.1)
+    for pid in olds:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        log_line("tunnel %s: SIGKILL old pid %s" % (name, pid))
+    time.sleep(0.2)
+
+
+def take_lock(name):
+    """run/tunnel-<name>.lock을 flock으로 쥔다. 5초 안에 못 잡으면 코드 1로 끝낸다 (P614 결정 3). fd를 돌려준다."""
+    path = os.path.join(cfg(), "run", "tunnel-%s.lock" % name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    f = open(path, "a+")
+    end = time.time() + 5
+    while True:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            f.seek(0)
+            f.truncate()
+            f.write(str(os.getpid()))
+            f.flush()
+            return f
+        except OSError:
+            if time.time() >= end:
+                f.seek(0)
+                print("dira tunnel: %s 터널이 이미 떠 있습니다 (pid %s)" % (name, f.read().strip() or "?"), file=sys.stderr)
+                f.close()
+                sys.exit(1)
+            time.sleep(0.1)
 
 
 def cookie_grant(name, req):
@@ -1115,6 +1147,7 @@ def poll_once(t, name, pool):
 def serve(name, target):
     t = ensure_tunnel(name, target)
     replace_old(name)
+    lock = take_lock(name)
     write_json(run_file(name), {"pid": os.getpid(), "public_url": t["public_url"],
                                 "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
     print(t["public_url"] + ("/mcp" if name == "mcp" else ""), flush=True)
@@ -1141,6 +1174,7 @@ def serve(name, target):
                 os.unlink(run_file(name))
             except OSError:
                 pass
+        lock.close()
 
 
 def down(name):
