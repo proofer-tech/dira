@@ -1,18 +1,33 @@
 /** `mcp-keepalive.sh` - 임시 HOME + PATH 앞의 가짜 crontab으로 진짜 bash를 돌려 세 갈래를 밟는다. */
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import test, { after } from "node:test";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "mcp-keepalive.sh");
 const repo = join(here, "..", "..");
 
+// P613 결정 6: 단언이 실패해도 띄운 서버를 SIGKILL하고 임시 HOME을 지운다
+const homes: string[] = [];
+after(() => {
+  for (const home of homes) {
+    for (const f of ["mcp.json", "tunnel-mcp.json"]) {
+      try {
+        process.kill(JSON.parse(readFileSync(join(home, ".config/dira/run", f), "utf8")).pid, "SIGKILL");
+      } catch {}
+    }
+    spawnSync("pkill", ["-KILL", "-f", `${home}/engine/`]); // json에 못 적힌 서버까지
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 function setup(tab: string | null) {
   const home = mkdtempSync(join(tmpdir(), "kal-"));
+  homes.push(home);
   const bin = join(home, "bin");
   mkdirSync(bin);
   const store = join(home, "crontab.txt");
@@ -246,4 +261,49 @@ test("tunnel/mcp.json이 있을 때만 tunnel.py를 띄우고 살아 있으면 �
     } catch {}
     s.kill();
   }
+});
+
+// ---- P613 결정 5: 엔진 MCP 파일이 서버보다 새로우면 다시 띄운다 ----
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("P613: engine_mtime을 적고, 엔진 파일이 새로워지면 pid가 바뀌며 옛 pid는 죽고, 그대로면 pid가 같다", () => {
+  const s = setup("* * * * * x\n");
+  assert.equal(s.run(s.tick).status, 0);
+  const a = s.read();
+  assert.ok(Number.isInteger(a.engine_mtime) && a.engine_mtime > 0);
+
+  assert.equal(s.run(s.tick).status, 0);
+  assert.equal(s.read().pid, a.pid, "아무것도 안 바꾸면 그대로");
+
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(join(s.engine, "mcp_tools.py"), later, later);
+  assert.equal(s.run(s.tick).status, 0);
+  const b = s.read();
+  assert.notEqual(b.pid, a.pid);
+  assert.ok(!alive(a.pid), "옛 pid는 죽어 있다");
+  assert.ok(b.engine_mtime > a.engine_mtime);
+  assert.equal(b.token, a.token);
+
+  assert.equal(s.run(s.tick).status, 0);
+  assert.equal(s.read().pid, b.pid);
+});
+
+test("P613: engine_mtime이 없는 옛 mcp.json과 살아 있는 서버면 다시 띄운다", () => {
+  const s = setup("* * * * * x\n");
+  assert.equal(s.run(s.tick).status, 0);
+  const a = s.read();
+  const { engine_mtime: _drop, ...old } = a;
+  writeFileSync(s.json, JSON.stringify(old));
+  assert.equal(s.run(s.tick).status, 0);
+  const b = s.read();
+  assert.notEqual(b.pid, a.pid);
+  assert.ok(!alive(a.pid));
+  assert.ok(b.engine_mtime > 0);
 });
