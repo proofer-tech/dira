@@ -5,7 +5,7 @@
  *  ponytail: `oauth.json`은 읽고-고치고-임시 파일 rename이다. tunnel.py가 같은 순간 쓰면 한쪽이 진다(드문 일).
  *  동시 쓰기가 문제가 되면 tunnel.py와 같은 락 파일을 도입한다. */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import os from "node:os";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -14,7 +14,38 @@ import { engineRepo } from "./workers.ts";
 import { cleanGuestName } from "./guest.ts";
 import { isProjectOpen } from "./hosting.ts";
 
-export type RemoteView = { on: boolean; mcpUrl: string | null; staticToken: boolean };
+export type TunnelProc = { pid: number; startedAt: string | null; command: string };
+export type RemoteView = { on: boolean; mcpUrl: string | null; staticToken: boolean; processes: TunnelProc[] };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `ps -axo pid=,lstart=,command=` 출력에서 어떤 인자의 basename이 tunnel.py이고 바로 다음 인자가 `name`인 줄을 모은다
+ *  (P614 결정 1, 엔진 tunnel.py find_same_name과 같은 규칙 - 코드는 나누지 않는다). 시작 시각은 로컬 시각 문자열 `YYYY-MM-DDTHH:MM:SS`. */
+export function parseTunnelProcs(psOut: string, name = "mcp"): TunnelProc[] {
+  const out: TunnelProc[] = [];
+  for (const line of psOut.split("\n")) {
+    const w = line.trim().split(/\s+/);
+    if (w.length < 7 || !/^\d+$/.test(w[0])) continue;
+    const args = w.slice(6);
+    if (args[0].split("/").pop() === "grep") continue; // 검색 명령 자신은 터널이 아니다
+    if (!args.some((a, i) => a.split("/").pop() === "tunnel.py" && args[i + 1] === name)) continue;
+    const mo = MONTHS.indexOf(w[2]) + 1;
+    const startedAt = mo && /^\d+$/.test(w[3]) && /^\d+$/.test(w[5])
+      ? `${w[5]}-${String(mo).padStart(2, "0")}-${w[3].padStart(2, "0")}T${w[4]}`
+      : null;
+    out.push({ pid: Number(w[0]), startedAt, command: args.join(" ") });
+  }
+  return out;
+}
+
+/** ponytail: 읽을 때마다 ps 한 번. 설정 화면이 열려 있는 동안만 불린다. */
+export function listTunnelProcs(name = "mcp"): TunnelProc[] {
+  try {
+    return parseTunnelProcs(execFileSync("ps", ["-axo", "pid=,lstart=,command="], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } }), name);
+  } catch {
+    return [];
+  }
+}
 export type PendingCard = {
   id: string; clientName: string; host: string; confirm: string; createdAt: string;
   /** P585: `kind: "guest"` 승인 파일이면 손님 카드다. `clientName`은 손님이 적은 이름, `project`는 `next`의 `/p/<id>`. */
@@ -51,12 +82,12 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const b64url = (n: number) => randomBytes(n).toString("base64url");
 
 /** 켬 표시 = `mcp.json`의 존재. 공개 MCP URL = `public_url` + `/mcp`. */
-export function readRemote(dir = tunnelDir()): RemoteView {
+export function readRemote(dir = tunnelDir(), processes: TunnelProc[] = listTunnelProcs("mcp")): RemoteView {
   const rec = readJson(path.join(dir, "mcp.json")) as { public_url?: unknown } | null;
   const staticToken = existsSync(path.join(dir, "static-token"));
-  if (!rec) return { on: existsSync(path.join(dir, "mcp.json")), mcpUrl: null, staticToken };
+  if (!rec) return { on: existsSync(path.join(dir, "mcp.json")), mcpUrl: null, staticToken, processes };
   const base = typeof rec.public_url === "string" ? rec.public_url.replace(/\/+$/, "") : "";
-  return { on: true, mcpUrl: base ? `${base}/mcp` : null, staticToken };
+  return { on: true, mcpUrl: base ? `${base}/mcp` : null, staticToken, processes };
 }
 
 export const claudeCodeCommand = (mcpUrl: string) => `claude mcp add --transport http dira ${mcpUrl}`;

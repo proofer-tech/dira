@@ -957,6 +957,8 @@ def find_same_name(name):
         if len(w) < 7 or not w[0].isdigit():
             continue
         args = w[6:]
+        if os.path.basename(args[0]) == "grep":  # 검색 명령 자신은 터널이 아니다
+            continue
         if not any(os.path.basename(a) == "tunnel.py" and i + 1 < len(args) and args[i + 1] == name
                    for i, a in enumerate(args)):
             continue

@@ -679,6 +679,14 @@ function McpSection({ className }: { className?: string }) {
           </div>
           <p className="text-xs text-muted-foreground">{t("settings.mcp.remote.hint")}</p>
           {failed && <p className="text-xs text-destructive">{t("settings.mcp.remote.failed")}</p>}
+          {remote.processes.length > 1 && (
+            <div className="space-y-0.5 text-xs text-destructive" data-setting="mcp.remote.duplicate">
+              <p>{t("settings.mcp.remote.duplicate")}</p>
+              {remote.processes.map((p) => (
+                <p key={p.pid}>pid {p.pid} - {p.startedAt ?? "?"}</p>
+              ))}
+            </div>
+          )}
           {remote.on && !remote.mcpUrl && starting && <p className="text-xs">{t("settings.mcp.remote.starting")}</p>}
           {remote.on && remote.mcpUrl && (
             <>

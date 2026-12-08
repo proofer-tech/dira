@@ -77,9 +77,9 @@ test("정적 토큰과 사전 등록 시크릿은 반환값으로 한 번만 나
 
 test("켬 표시는 mcp.json의 존재고 공개 MCP URL은 public_url + /mcp다", () => {
   const empty = path.join(LOCAL, "none");
-  assert.deepStrictEqual(T.readRemote(empty), { on: false, mcpUrl: null, staticToken: false });
+  assert.deepStrictEqual(T.readRemote(empty, []), { on: false, mcpUrl: null, staticToken: false, processes: [] });
   put("mcp.json", { tunnel_id: "t", agent_token: "a", public_url: "https://dira.im/t/abcd", target: "x" });
-  const r = T.readRemote(dir);
+  const r = T.readRemote(dir, []);
   assert.strictEqual(r.on, true);
   assert.strictEqual(r.mcpUrl, "https://dira.im/t/abcd/mcp");
   assert.strictEqual(r.staticToken, true);
@@ -154,4 +154,21 @@ test("P605-4: ema.json 읽기 - 쓰기는 0600이고 다른 칸을 유지하며 
   assert.strictEqual(T.setEmaIssuer("", dir), true);
   j = JSON.parse(readFileSync(f, "utf8"));
   assert.deepStrictEqual([j.issuer, j.emails], ["", []]);
+});
+
+test("P614: ps 파서는 tunnel.py mcp만 같은 이름으로 센다", () => {
+  const ps = [
+    "  2825 Thu Dec  3 11:30:35 2026     python3 /a/tunnel.py mcp",
+    "52534 Tue Dec  1 10:51:47 2026     /x/Python bin/engines/tunnel.py mcp",
+    "  100 Tue Dec  1 10:51:47 2026     python3 /a/tunnel.py app",
+    "  101 Tue Dec  1 10:51:47 2026     python3 /a/tunnel.py status",
+    "  102 Tue Dec  1 10:51:47 2026     python3 /a/tunnel.py down mcp",
+    "  103 Tue Dec  1 10:51:47 2026     grep tunnel.py mcp",
+  ].join("\n");
+  const r = T.parseTunnelProcs(ps, "mcp");
+  assert.deepStrictEqual(r.map((p) => p.pid), [2825, 52534]);
+  assert.strictEqual(r[1].startedAt, "2026-12-01T10:51:47");
+  assert.strictEqual(r[0].startedAt, "2026-12-03T11:30:35");
+  assert.deepStrictEqual(T.parseTunnelProcs(ps, "app").map((p) => p.pid), [100]);
+  assert.strictEqual(T.readRemote(path.join(LOCAL, "none"), r).processes.length, 2);
 });
