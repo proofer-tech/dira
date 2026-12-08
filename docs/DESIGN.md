@@ -9051,10 +9051,10 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P613-1 | `mcp_tools.py` `ticket_create` 반려 둘과 스키마 - 설명, `mcp_server.py` `INSTRUCTIONS`(결정 1 - 4가 - 4나) + 테스트 | developer | - | - |
-| P613-2 | `mcp-keepalive.sh` `engine_mtime` 기록과 새 엔진이면 다시 띄우기(결정 5) + 테스트 정리 보강과 고아 서버 정리(결정 6) | developer | - | - |
-| P613-3 | 매뉴얼 - `mcp.md` 한국어와 영어판의 `kind` 필수 문장(결정 4다) | writer | - | - |
-| P613-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P613-1 P613-2 P613-3 | - |
+| P613-1 | `mcp_tools.py` `ticket_create` 반려 둘과 스키마 - 설명, `mcp_server.py` `INSTRUCTIONS`(결정 1 - 4가 - 4나) + 테스트 | developer | - | 발행 `e7a993ff` |
+| P613-2 | `mcp-keepalive.sh` `engine_mtime` 기록과 새 엔진이면 다시 띄우기(결정 5) + 테스트 정리 보강과 고아 서버 정리(결정 6) | developer | - | 발행 `96f46279` |
+| P613-3 | 매뉴얼 - `mcp.md` 한국어와 영어판의 `kind` 필수 문장(결정 4다) | writer | - | 발행 `9aa76c4a` |
+| P613-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P613-1 P613-2 P613-3 | 발행 `84296b86` |
 
 #### 수용조건
 
