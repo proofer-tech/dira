@@ -11,6 +11,7 @@
 """
 import base64
 import contextlib
+from datetime import datetime
 import fcntl
 import hashlib
 import hmac
@@ -943,6 +944,30 @@ def is_tunnel_py(pid):
     return "tunnel.py" in cmd
 
 
+def find_same_name(name):
+    """ps 명령줄에서 `<..>/tunnel.py <name>`인 프로세스 [{pid, started_at, command}] (P614 결정 1)."""
+    try:
+        txt = subprocess.run(["ps", "-axo", "pid=,lstart=,command="], capture_output=True, text=True,
+                             env=dict(os.environ, LC_ALL="C")).stdout
+    except OSError:
+        return []
+    found = []
+    for line in txt.splitlines():
+        w = line.split()
+        if len(w) < 7 or not w[0].isdigit():
+            continue
+        args = w[6:]
+        if not any(os.path.basename(a) == "tunnel.py" and i + 1 < len(args) and args[i + 1] == name
+                   for i, a in enumerate(args)):
+            continue
+        try:
+            st = datetime.fromtimestamp(time.mktime(time.strptime(" ".join(w[1:6]), "%a %b %d %H:%M:%S %Y"))).astimezone().isoformat()
+        except ValueError:
+            st = None
+        found.append({"pid": int(w[0]), "started_at": st, "command": " ".join(args)})
+    return found
+
+
 def log_line(msg):
     try:
         with open(os.path.join(cfg(), "run", "tunnel.log"), "a") as f:
@@ -1144,14 +1169,10 @@ def status():
         name = fn[:-5]
         t = read_json(os.path.join(d, fn)) or {}
         r = read_json(run_file(name))
-        up = False
-        if r:
-            try:
-                os.kill(r["pid"], 0)
-                up = True
-            except (OSError, KeyError, TypeError):
-                pass
-        out.append({"name": name, "public_url": t.get("public_url"), "target": t.get("target"), "up": up})
+        procs = find_same_name(name)
+        up = bool(r) and r.get("pid") in [p["pid"] for p in procs]
+        out.append({"name": name, "public_url": t.get("public_url"), "target": t.get("target"), "up": up,
+                    "processes": procs, "duplicate": len(procs) > 1})
     print(json.dumps({"tunnels": out}))
     return 0
 

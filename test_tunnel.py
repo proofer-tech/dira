@@ -580,6 +580,59 @@ class Subdomain(unittest.TestCase):
         self.assertNotEqual(tunnel.forward("mcp", "1", req("/x", method="GET", headers=h))["status"], 308)
 
 
+class StatusProcesses(unittest.TestCase):
+    """status의 processes - duplicate - up (P614 결정 4)."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        os.environ["HOME"] = self.home
+        os.makedirs(os.path.join(self.home, ".config", "dira", "run"))
+        tunnel.write_json(tunnel.tunnel_file("p614t"), {"public_url": "https://x", "target": "mcp"})
+        self.procs = []
+        d = tempfile.mkdtemp()
+        self.script = os.path.join(d, "tunnel.py")
+        with open(self.script, "w") as f:
+            f.write("import time\ntime.sleep(60)\n")
+
+    def tearDown(self):
+        for p in self.procs:
+            p.kill()
+            p.wait()
+
+    def spawn(self, *a):
+        p = subprocess.Popen(list(a))
+        self.procs.append(p)
+        time.sleep(0.4)
+        return p
+
+    def st(self):
+        import io, contextlib
+        b = io.StringIO()
+        with contextlib.redirect_stdout(b):
+            tunnel.status()
+        return json.loads(b.getvalue())["tunnels"][0]
+
+    def test_duplicate_and_single(self):
+        a = self.spawn(sys.executable, self.script, "p614t")
+        tunnel.write_json(tunnel.run_file("p614t"), {"pid": a.pid})
+        s = self.st()
+        self.assertEqual((len(s["processes"]), s["duplicate"], s["up"]), (1, False, True))
+        p0 = s["processes"][0]
+        self.assertEqual(p0["pid"], a.pid)
+        self.assertRegex(p0["started_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
+        self.assertIn("tunnel.py p614t", p0["command"])
+        self.spawn(sys.executable, os.path.relpath(self.script), "p614t") if False else self.spawn(sys.executable, self.script, "p614t")
+        s = self.st()
+        self.assertEqual((len(s["processes"]), s["duplicate"]), (2, True))
+
+    def test_up_false_for_non_tunnel_pid(self):
+        o = self.spawn("sleep", "30")
+        tunnel.write_json(tunnel.run_file("p614t"), {"pid": o.pid})
+        s = self.st()
+        self.assertFalse(s["up"])
+        self.assertEqual(s["processes"], [])
+
+
 class AppPort(unittest.TestCase):
     """app_port 순서(P591 결정 1)와 같은 터널 에이전트 교체(결정 2)."""
 
