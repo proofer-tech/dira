@@ -142,6 +142,9 @@ def _check_requires(root, req):
     return req
 
 
+KINDS = ("request", "work", "feedback")
+
+
 def t_ticket_create(a):
     root = get_root(a)
     fm = dict(a.get("fm") or {})
@@ -150,12 +153,19 @@ def t_ticket_create(a):
         raise ToolError("이미 있는 티켓입니다: " + h)
     if not str(fm.get("title") or "").strip():
         raise ToolError("title이 필요합니다. 보드와 목록이 제목으로 티켓을 보여 줍니다")
-    defaulted = {}  # P608 결정 1 - 3: 화면 접수 폼과 같은 기본값(request-pm)
-    if not str(fm.get("kind") or "").strip():
-        fm["kind"] = defaulted["kind"] = "request"
+    # P613 결정 1 - 3: kind는 필수이고 세 값만 받는다(MCP 입구 검사. 엔진 fm 문법은 그대로)
+    kind = fm.get("kind")
+    if kind is None or not str(kind).strip():
+        raise ToolError("kind가 필요합니다. 사람이 맡기는 요구는 request(pm이 쪼갭니다), 페르소나에게 바로 시키는 일은 work, "
+                        "보고와 비평은 feedback입니다")
+    kind = str(kind).strip()
+    if kind not in KINDS:
+        raise ToolError("kind 값이 올바르지 않습니다: %r. request, work, feedback 중에서 고르세요" % (kind,))
+    fm["kind"] = kind
+    defaulted = {}
     if not str(fm.get("persona") or "").strip():
-        if str(fm["kind"]).strip() != "request":
-            raise ToolError("persona가 필요합니다. 요구를 맡기려면 kind를 request로 두세요")
+        if kind != "request":
+            raise ToolError("persona가 필요합니다. request가 아닌 kind(work, feedback)는 맡길 페르소나를 적어야 합니다")
         fm["persona"] = defaulted["persona"] = "pm"
     fm["ticket"] = h
     req = a.get("requires")
@@ -1087,17 +1097,18 @@ TOOLS = {
     "ticket_wait": ("since 상태에서 바뀔 때까지(기본 50초, 상한 300) 기다려 {changed, ...작업 상태}",
                     _s("", {**H, "uri": STR, "since": STR, "timeout_s": {"type": "number"}}), t_ticket_wait),
     "ticket_read": ("티켓 본문 전문", _s("", H, ["hash"]), t_ticket_read),
-    "ticket_create": ("사람이 맡기는 일은 kind: request로 만든다 - pm이 쪼개고 qa가 판정한다. "
-                      "새 티켓 파일 만들기. 이미 있으면 실패. kind가 없으면 request, request에 persona가 없으면 pm을 "
+    "ticket_create": ("kind는 필수다. 빠지면 반려한다. request(사람이 맡기는 일 - pm이 쪼개고 qa가 판정한다), "
+                      "work(페르소나에게 바로 시키는 일), feedback(보고와 비평) 중 하나이고 그 밖의 값도 반려한다. "
+                      "새 티켓 파일 만들기. 이미 있으면 실패. request에 persona가 없으면 pm을 "
                       "채우고 응답 defaulted에 알린다. request가 아닌데 persona가 없거나 title이 비면 거절한다. "
                       "원격에서 막 병합된 PR - 커밋을 기준으로 삼으면 그 병합 커밋 SHA를 "
                       "requires에 넣는다: 로컬 통합 브랜치에 없으면 티켓을 만들지 않고 알린다(엔진은 origin을 받지 않는다)",
                       _s("", {"hash": STR, "body": STR, "fm": _o({
                           "title": {"type": "string", "description": "티켓 제목(필수)"},
                           "kind": {"type": "string", "enum": ["request", "work", "feedback"],
-                                   "description": "기본 request"},
+                                   "description": "필수. request=사람이 맡기는 요구(pm이 쪼갬), work=페르소나에게 바로 시키는 일, feedback=보고와 비평"},
                           "persona": {"type": "string",
-                                      "description": "기본 pm. kind가 request가 아니면 필수"}}, ["title"]),
+                                      "description": "기본 pm. kind가 request가 아니면 필수"}}, ["title", "kind"]),
                               "requires": {"type": "array", "items": STR,
                                            "description": "기준 커밋 SHA(16진수 7-40자). 로컬 통합 브랜치의 조상이 아니면 거절"}}),
                       t_ticket_create),

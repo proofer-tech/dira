@@ -29,7 +29,8 @@ SUPPORTED = (STATELESS,) + OLD_VERSIONS
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
 INSTRUCTIONS = (
     "dira 파일 티켓 큐 서버입니다. 상태는 큐의 파일이 전부입니다. 사람이 맡기는 일은 ticket_create에 title과 "
-    "kind: request로 만듭니다(persona 기본값은 pm이고, 빠진 kind와 persona는 서버가 채워 defaulted로 알립니다). "
+    "kind: request로 만듭니다. kind는 필수이고(request, work, feedback 중 하나) 빠지거나 목록 밖이면 반려합니다. "
+    "persona는 request에서만 빠지면 pm으로 채우고 defaulted로 알립니다. "
     "원격에서 막 병합된 커밋을 기준으로 삼는 일이면 그 SHA를 requires에 넣습니다.")
 CAPS = {"tools": {}, "resources": {}}  # 이전 규격 HTTP. stdio는 CAPS_STDIO
 CAPS_STDIO = {"tools": {"listChanged": True}, "resources": {"subscribe": True, "listChanged": True}}

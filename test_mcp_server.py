@@ -565,7 +565,7 @@ assert "7a5c0001" in r["_meta"]["io.modelcontextprotocol/model-immediate-respons
 r = tool5("ticket_create", UNDECL, hash="7a5c0002", fm={"title": "h", "kind": "work", "persona": "developer"}, body="## Goal\nx")
 assert r["resultType"] == "complete" and "task" not in r and r["content"][0]["type"] == "text", r
 assert tool5("ticket_create", hash="7a5c0002")["isError"] is True  # 실패는 핸들 없이 오류
-assert tool5("ticket_create", UNDECL, hash="7a5c0004", fm={"title": "h"}, body="x")["resultType"] == "complete"
+assert tool5("ticket_create", UNDECL, hash="7a5c0004", fm={"title": "h", "kind": "request"}, body="x")["resultType"] == "complete"
 assert not mcp_server.declares_tasks({"_meta": {CC: {"extensions": {TX: {}}}}}), "2026 버전 표지가 없으면 선언이 아니다"
 
 # 4: tasks/get 넷 + tasks/update + cancel
@@ -656,21 +656,31 @@ assert diff == "", "tickets.py가 바뀌었다"
 print("OK")
 
 
-# P608-1: ticket_create 기본값 - 거절 - 스키마
-r, err = call("ticket_create", hash="608a0001", fm={"title": "x"})
-assert not err and r["defaulted"] == {"kind": "request", "persona": "pm"} and "dispatch" in r, (r, err)
-txt = open(os.path.join(root, "tickets", "608a0001.md"), encoding="utf-8").read()
+# P613-1: ticket_create kind 필수 - 목록 밖 반려 - 스키마
+def _n():
+    return len(os.listdir(os.path.join(root, "tickets")))
+n = _n()
+for i, fmx in enumerate(({"title": "x"}, {"title": "x", "kind": "  "}), 1):
+    r, err = call("ticket_create", hash="613a000%d" % i, fm=fmx)
+    assert err and "kind" in r["error"] and "request" in r["error"], (r, err)
+for i, kv in enumerate(("answer", "Request", "tc"), 3):
+    r, err = call("ticket_create", hash="613a000%d" % i, fm={"title": "x", "kind": kv})
+    assert err and kv in r["error"], (r, err)
+assert _n() == n, "반려는 파일을 만들지 않는다"
+r, err = call("ticket_create", hash="613b0001", fm={"title": "x", "kind": " request "})
+assert not err and r["defaulted"] == {"persona": "pm"} and "dispatch" in r, (r, err)
+txt = open(os.path.join(root, "tickets", "613b0001.md"), encoding="utf-8").read()
 assert "kind: request" in txt and "persona: pm" in txt, txt
-r, err = call("ticket_create", hash="608a0002", fm={"title": "x", "kind": "request", "persona": "qa"})
-assert not err and "defaulted" not in r and "persona: qa" in open(r["path"], encoding="utf-8").read(), (r, err)
-n = len(os.listdir(os.path.join(root, "tickets")))
-r, err = call("ticket_create", hash="608a0003", fm={"title": "x", "kind": "work"})
+r, err = call("ticket_create", hash="613b0002", fm={"title": "x", "kind": "work", "persona": "developer"})
+assert not err and "defaulted" not in r, (r, err)
+r, err = call("ticket_create", hash="613b0003", fm={"title": "x", "kind": "work"})
 assert err and "persona" in r["error"], (r, err)
-r, err = call("ticket_create", hash="608a0004", fm={"kind": "request"})
+r, err = call("ticket_create", hash="613b0004", fm={"kind": "request"})
 assert err, (r, err)
-assert len(os.listdir(os.path.join(root, "tickets"))) == n, "거절은 파일을 만들지 않는다"
 sch = next(t for t in out[1]["result"]["tools"] if t["name"] == "ticket_create")
 fmp = sch["inputSchema"]["properties"]["fm"]
-assert {"title", "kind", "persona"} <= set(fmp["properties"]) and fmp["required"] == ["title"], fmp
-assert "kind: request" in sch["description"], sch["description"]
-print("P608-1 ok")
+assert {"title", "kind", "persona"} <= set(fmp["properties"]) and fmp["required"] == ["title", "kind"], fmp
+d = sch["description"]
+assert "필수" in d and all(k in d for k in ("request", "work", "feedback")), d
+assert "kind는 필수" in INS_TEXT or "kind는 필수" in open(os.path.join(HERE, "mcp_server.py"), encoding="utf-8").read()
+print("P613-1 ok")
