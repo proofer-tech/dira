@@ -29,7 +29,7 @@ Common operations are named tools.
 | `unassign` | Releases a ticket. Arguments `hash` and `force` |
 | `ticket_find` | Finds a ticket's path by hash (`tickets.py find`) |
 | `ticket_read` | Reads a ticket's full body |
-| `ticket_create` | Creates a new `<8-char hash>.md` from frontmatter and body. `title` is required in `fm`. A missing `kind` becomes `request`, and a `request` without `persona` gets `pm`; the response reports what was filled in `defaulted`. When `kind` is not `request`, `persona` is required. To build on a remote commit, put its SHA in `requires`. Fails if the hash exists. See [Handing work over](#handing-work-over-ticket-create) |
+| `ticket_create` | Creates a new `<8-char hash>.md` from frontmatter and body. `title` and `kind` are required in `fm`. A missing `kind`, or one outside `request`, `work`, and `feedback`, is refused. A `request` without `persona` gets `pm`, and the response reports it in `defaulted`. When `kind` is not `request`, `persona` is required. To build on a remote commit, put its SHA in `requires`. Fails if the hash exists. See [Handing work over](#handing-work-over-ticket-create) |
 | `ticket_append` | Looks up the hash's current filename again and appends a section. Fails on zero or two-plus files |
 | `ticket_done` | Renames `.wip` to `.done`. No other rename |
 | `interject` | Sends one interjection line to a running session, by the same path as the screen's interject |
@@ -68,26 +68,36 @@ For example, to claim a ticket by hand with `handclaim`, set `program` to `ticke
 
 ### Handing work over - `ticket_create`
 
-An outside agent hands work to this queue with `ticket_create`. Create work a person is asking for as
-`kind: request`. pm splits the request into work tickets, and qa judges the result when the work is
-done. The three keys in `fm` are handled like this.
+An outside agent hands work to this queue with `ticket_create`. The three keys in `fm` are handled like
+this.
 
 | Key | Required | When left out |
 |---|---|---|
 | `title` | Yes | The ticket is refused and not created. An empty string is refused too |
-| `kind` | No | Filled with `request` |
+| `kind` | Yes | The ticket is refused and not created. An empty string, or any value other than the three below, is refused too |
 | `persona` | Only when `kind` is not `request` | Filled with `pm` if `kind` is `request`; refused otherwise |
 
-When keys are filled in, the response carries `defaulted`, holding only the keys that were filled.
-Call it with just `title` and you get `"defaulted": {"kind": "request", "persona": "pm"}`. A ticket
-whose `kind` is `request` is dispatched right after it is created, and the result is in the
-response's `dispatch`. If every worker is busy, it is assigned on cron's next tick.
+Pick `kind` by how you are handing the work over.
 
-To create a `work` or `feedback` ticket directly, put the persona that should take it in `persona`.
-Without it, no ticket is created and you get the error "`persona`가 필요합니다. 요구를 맡기려면
-`kind`를 빼거나 `request`로 두세요" ("`persona` is required. To hand over a request, leave out
-`kind` or set it to `request`"). If you don't know who should take it, leave out `kind` and let pm
-handle it.
+- `request` - something a person is asking for. pm splits it into work tickets, and qa judges the
+  result when the work is done. If you don't know who should take it, pick this.
+- `work` - a job for a persona you already know. It goes straight to that persona.
+- `feedback` - a report or critique. The persona that receives it opens follow-ups or closes it.
+
+Leave out `kind` and no ticket is created; you get the error "`kind`가 필요합니다. 사람이 맡기는 요구는
+`request`(pm이 쪼갭니다), 페르소나에게 바로 시키는 일은 `work`, 보고와 비평은 `feedback`입니다" ("`kind` is
+required. A request a person hands over is `request` (pm splits it), a job you give a persona directly
+is `work`, and a report or critique is `feedback`"). Other values such as `answer` or `tc` are refused
+as well, and the error shows the value you sent and the allowed list. Leading and trailing spaces are
+ignored, but case is not, so `Request` is refused.
+
+A `request` without `persona` gets `pm`, and the response says so with `"defaulted": {"persona": "pm"}`.
+If nothing was filled in, there is no `defaulted`. A ticket whose `kind` is `request` is dispatched
+right after it is created, and the result is in the response's `dispatch`. If every worker is busy, it
+is assigned on cron's next tick.
+
+A `work` or `feedback` ticket needs the persona that should take it in `persona`. Without it, no ticket
+is created and the error says `persona` is required.
 
 #### Building on a commit just merged on the remote
 

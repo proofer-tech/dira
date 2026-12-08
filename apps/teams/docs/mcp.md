@@ -27,7 +27,7 @@ MCP를 지원하는 클라이언트(Claude Code, Claude Desktop, Cursor 등)에�
 | `unassign` | 티켓 할당을 풉니다. 인자는 `hash`, `force` |
 | `ticket_find` | 해시로 티켓 경로를 찾습니다(`tickets.py find`) |
 | `ticket_read` | 티켓 본문 전문을 읽습니다 |
-| `ticket_create` | frontmatter와 본문으로 새 `<8자 해시>.md`를 만듭니다. `fm`에 `title`은 꼭 넣고, `kind`를 빼면 `request`로, `request`에서 `persona`를 빼면 `pm`으로 채워 응답의 `defaulted`에 알립니다. `kind`가 `request`가 아니면 `persona`가 필요합니다. 원격 커밋을 기준으로 삼으면 그 SHA를 `requires`에 넣습니다. 같은 해시가 있으면 실패합니다. 아래 [일을 맡기기](#일을-맡기기-ticket-create) |
+| `ticket_create` | frontmatter와 본문으로 새 `<8자 해시>.md`를 만듭니다. `fm`에 `title`과 `kind`는 꼭 넣습니다. `kind`가 없거나 `request` - `work` - `feedback` 밖이면 반려합니다. `request`에서 `persona`를 빼면 `pm`으로 채워 응답의 `defaulted`에 알립니다. `kind`가 `request`가 아니면 `persona`가 필요합니다. 원격 커밋을 기준으로 삼으면 그 SHA를 `requires`에 넣습니다. 같은 해시가 있으면 실패합니다. 아래 [일을 맡기기](#일을-맡기기-ticket-create) |
 | `ticket_append` | 그 해시의 현재 파일명을 다시 찾아 끝에 절을 더합니다. 파일이 0개거나 2개 이상이면 실패합니다 |
 | `ticket_done` | `.wip`을 `.done`으로 바꿉니다. 다른 rename은 하지 않습니다 |
 | `interject` | 진행 중인 세션에 참견 한 줄을 보냅니다. 화면의 참견과 같은 길로 갑니다 |
@@ -66,23 +66,32 @@ MCP를 지원하는 클라이언트(Claude Code, Claude Desktop, Cursor 등)에�
 
 ### 일을 맡기기 - `ticket_create`
 
-외부 에이전트가 이 큐에 일을 넘길 때는 `ticket_create`를 부릅니다. 사람이 맡기는 일은 `kind: request`로
-만드세요. pm이 그 요구를 작업 티켓으로 쪼개고 작업이 끝나면 qa가 판정합니다. `fm`에 넣는 키 셋은 이렇게
-다룹니다.
+외부 에이전트가 이 큐에 일을 넘길 때는 `ticket_create`를 부릅니다. `fm`에 넣는 키 셋은 이렇게 다룹니다.
 
 | 키 | 필수 | 빼면 |
 |---|---|---|
 | `title` | 예 | 티켓을 만들지 않고 거절합니다. 빈 문자열도 거절합니다 |
-| `kind` | 아니요 | `request`로 채웁니다 |
+| `kind` | 예 | 티켓을 만들지 않고 거절합니다. 빈 문자열과 아래 세 값 밖의 값도 거절합니다 |
 | `persona` | `kind`가 `request`가 아닐 때만 | `kind`가 `request`면 `pm`으로 채우고, 아니면 거절합니다 |
 
-키를 채운 경우에는 응답에 `defaulted`가 붙습니다. 그 안에는 채운 키만 들어 있습니다. `title`만 넣고 부르면
-`"defaulted": {"kind": "request", "persona": "pm"}`가 옵니다. `kind`가 `request`인 티켓은 만들자마자 디스패치를
-시도하고 그 결과를 응답의 `dispatch`에 싣습니다. 워커가 모두 바쁘면 cron의 다음 틱에 배정됩니다.
+`kind`는 맡기는 방식에 따라 셋 중 하나를 고릅니다.
 
-`work`나 `feedback` 티켓을 직접 만들려면 맡을 페르소나를 `persona`에 적어야 합니다. 빠지면 티켓을 만들지
-않고 "`persona`가 필요합니다. 요구를 맡기려면 `kind`를 빼거나 `request`로 두세요"라는 오류를 돌려줍니다. 누구에게
-줄지 모르겠으면 `kind`를 빼서 pm에게 맡기세요.
+- `request` - 사람이 맡기는 요구입니다. pm이 작업 티켓으로 쪼개고, 작업이 끝나면 qa가 판정합니다. 누구에게
+  줄지 모르겠으면 이것을 고르세요.
+- `work` - 맡을 페르소나가 정해진 일입니다. 그 페르소나에게 바로 갑니다.
+- `feedback` - 보고나 비평입니다. 받는 페르소나가 후속 티켓을 내거나 닫습니다.
+
+`kind`를 빼면 티켓은 만들어지지 않고 "`kind`가 필요합니다. 사람이 맡기는 요구는 `request`(pm이 쪼갭니다),
+페르소나에게 바로 시키는 일은 `work`, 보고와 비평은 `feedback`입니다"라는 오류가 돌아옵니다. `answer`나 `tc`처럼
+다른 값을 넣어도 거절하고, 오류 문구에 받은 값과 허용 목록을 적어 줍니다. 앞뒤 공백은 무시하지만 대소문자는
+구분하므로 `Request`도 거절됩니다.
+
+`request`에서 `persona`를 빼면 `pm`으로 채우고, 응답에 `"defaulted": {"persona": "pm"}`을 붙여 알립니다. 채운 키가
+없으면 `defaulted`도 없습니다. `kind`가 `request`인 티켓은 만들자마자 디스패치를 시도하고 그 결과를 응답의
+`dispatch`에 싣습니다. 워커가 모두 바쁘면 cron의 다음 틱에 배정됩니다.
+
+`work`나 `feedback` 티켓에는 맡을 페르소나를 `persona`에 적어야 합니다. 빠지면 티켓을 만들지 않고 `persona`가
+필요하다는 오류를 돌려줍니다.
 
 #### 원격에서 막 병합된 커밋을 기준으로 삼을 때
 
