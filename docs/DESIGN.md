@@ -9048,10 +9048,10 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P614-1 | `tunnel.py` 재현 테스트, 같은 이름 찾기 - 내리기 - 락(결정 1 - 3) + `test_tunnel.py` | developer | - | 발행 |
-| P614-2 | `tunnel.py status`의 `processes` - `duplicate`와 `up` 판정(결정 4) + `test_tunnel.py` | developer | - | 발행 |
-| P614-3 | 설정 화면 MCP 외부 접속 칸의 중복 경고(결정 5) + `lib/tunnel.test.ts` | developer | - | 발행 |
-| P614-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P614-1 P614-2 P614-3 | 발행 |
+| P614-1 | `tunnel.py` 재현 테스트, 같은 이름 찾기 - 내리기 - 락(결정 1 - 3) + `test_tunnel.py` | developer | - | 발행 `0e004e90` |
+| P614-2 | `tunnel.py status`의 `processes` - `duplicate`와 `up` 판정(결정 4) + `test_tunnel.py` | developer | - | 발행 `ce09a091` |
+| P614-3 | 설정 화면 MCP 외부 접속 칸의 중복 경고(결정 5) + `lib/tunnel.test.ts` | developer | - | 발행 `74102d82` |
+| P614-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P614-1 P614-2 P614-3 | 발행 `6721564e` |
 
 #### 수용조건
 
