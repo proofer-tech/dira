@@ -9001,6 +9001,74 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P613. MCP `ticket_create`는 `kind`가 없거나 목록 밖이면 반려하고, 엔진이 바뀌면 상주 HTTP MCP 서버가 새 코드로 다시 뜬다 (요구 `a7cebf80`, 왕복 0회)
+
+사람 요구(2026-12-08): *"MCP 로 생성할때 티켓타입이 안들어오는것같은데 MCP에 가이드 보완하고 어기면 반려해주세요"*. 첨부 화면은
+콰이어리 보드다. 대기 칸의 `56020136`과 완료 칸의 `b77fb184` - `f58ac476` - `20990060`에 종류 표시가 없다.
+
+#### 원인 - 2026-12-08 실측
+
+- 콰이어리 `b77fb184` - `f58ac476` - `20990060`(2026-12-07 23:36 - 12-08 00:02 생성)의 fm에는 `kind`와 `persona`가 둘 다 없고, 셋 다
+  `owner: agent / w<n>-...`로 페르소나 없이 수행되었다. 이 사람의 Claude Code 대화 기록에는 이 해시를 만든 호출이 없어, 외부 MCP
+  클라이언트가 HTTP MCP로 만든 티켓으로 본다.
+- P608(2026-12-03 커밋 `8badc0d1`)이 이미 빠진 `kind`를 `request`로, `persona`를 `pm`으로 채우게 고쳤고, 설치본
+  `~/Library/Application Support/dira/engine/mcp_tools.py`에도 그 코드가 있다. 그런데 `~/.config/dira/run/mcp.json`이 가리키는 HTTP
+  MCP 서버(포트 47823, pid 1289)는 **2026-11-23부터 한 번도 다시 뜨지 않았다.** 파이썬은 모듈을 기동할 때 한 번 읽으므로 이 서버는
+  P608 이전 코드로 티켓을 만든다. `apps/desktop/mcp-keepalive.sh`의 `pid_alive`는 pid가 살아 있는지만 보고, 엔진 파일이 바뀌었는지는
+  보지 않는다. 그래서 엔진 MCP를 고쳐도 HTTP 입구에는 반영되지 않는다.
+- `56020136`은 완료 티켓 `b77fb184`의 이어받기(`apps/teams/lib/followup.ts`)다. 이어받기는 원본의 `kind` - `persona`를 그대로 베끼므로
+  빈 값도 그대로 이어졌다.
+- 덧붙여 `/tmp/kal-*/engine/mcp_server.py --http 127.0.0.1:0` 프로세스가 11월 24일부터 여러 벌 살아 있다. `mcp-keepalive.test.ts`가
+  임시 HOME(`kal-`)에서 띄운 서버가 실패한 테스트나 중단된 실행에서 정리되지 않고 남은 것이다(2026-12-08 `/tmp/kal-*` 55개).
+
+#### 결정
+
+1. **`ticket_create`는 `kind`가 없거나 빈 문자열이면 반려한다.** P608 결정 1의 `kind` 기본값을 걷어 낸다. 오류 문구는 고를 값과
+   기준을 함께 적는다: "`kind`가 필요합니다. 사람이 맡기는 요구는 `request`(pm이 쪼갭니다), 페르소나에게 바로 시키는 일은 `work`,
+   보고와 비평은 `feedback`입니다". 티켓 파일은 만들지 않는다.
+2. **`kind`가 `request` - `work` - `feedback` 밖이면 반려한다.** `answer`는 `ticket_answer`가, `tc`는 qa가 만드는 값이라 이 입구로
+   받지 않는다. 앞뒤 공백은 떼고 비교하며, 대소문자가 다르면 목록 밖으로 본다. 오류 문구에 받은 값과 허용 목록을 적는다.
+3. **`persona`는 P608 그대로다.** `request`에 없으면 `pm`으로 채우고 응답 `defaulted`에 `persona`만 싣는다. `request`가 아닌데
+   없으면 반려한다. P608 결정 4(엔진 fm 문법은 `kind` 값을 강제하지 않는다)는 그대로 두고, 이 검사는 MCP 입구 하나의 검사다.
+4. **안내 세 곳을 고친다.** (가) `ticket_create` 도구 설명과 스키마 - `fm.required`를 `["title", "kind"]`로, `kind` 설명에서
+   "기본 request"를 지우고 세 값의 쓰임을 한 줄씩 적는다. 설명 첫 줄에 "`kind`는 필수다. 빠지면 반려한다"를 더한다. (나)
+   `mcp_server.py`의 `INSTRUCTIONS`에 같은 규칙을 한 줄로 적는다. (다) 매뉴얼 `apps/teams/docs/mcp.md`와 `apps/teams/en/docs/mcp.md`의
+   `ticket_create` 설명에서 `kind` 기본값 문장을 "필수, 없으면 반려"로 바꾼다.
+5. **keepalive는 엔진의 MCP 파일이 서버보다 새로우면 서버를 다시 띄운다.** 띄울 때 `mcp.json`에 `engine_mtime`(그 순간
+   `mcp_server.py` - `mcp_tools.py` 중 큰 mtime, 정수 초)을 함께 적는다. 매분 `pid_alive`가 참이어도 지금 두 파일의 mtime 최댓값이
+   `engine_mtime`보다 크거나 `engine_mtime`이 없으면(옛 서버) 그 pid에 `SIGTERM`을 보내고 같은 회차에 기존 띄우기 갈래로 다시
+   띄운다. 토큰 파일과 포트 우선순위(47823 먼저)는 그대로라 연결된 클라이언트는 주소를 바꾸지 않고 다시 붙는다. `tunnel.py mcp`도
+   같은 규칙으로 `tunnel-mcp.json`에 `engine_mtime`을 적고 `tunnel.py`가 새로우면 다시 띄운다.
+6. **`mcp-keepalive.test.ts`는 띄운 서버를 반드시 죽인다.** 테스트마다 `after`(또는 `t.after`)에서 그 임시 HOME의 `run/mcp.json` -
+   `run/tunnel-mcp.json` pid를 `SIGKILL`하고 임시 HOME을 지운다. 실패한 단언이 있어도 정리가 돈다. 이미 남은 고아 프로세스(명령줄이
+   `/tmp/kal-`로 시작하는 `mcp_server.py` - `tunnel.py`)는 이 티켓을 수행하는 세션이 한 번 죽인다.
+
+주도성 5 판단: 되묻지 않았다. 사람이 "어기면 반려"라고 정했으므로 P608 결정 1의 기본값 채움을 반려로 바꾼다. 화면 접수 폼은 사람이 종류를 고르는 입구라 그대로 둔다.
+주도성 5 판단: `kind` 목록 밖 값도 반려에 넣었다. "티켓타입이 안 들어온다"의 같은 결과(보드에 종류가 없거나 엉뚱한 종류)를 막으려면 빈 값만 막아서는 부족하다.
+주도성 5 판단: `mcp_tools.py` - `mcp_server.py`는 엔진 디렉터리 파일이지만 `tick.sh` - `tickets.py`의 디스패치 문법과 상태 규칙은 건드리지 않는다. P608이 같은 모듈을 같은 방식으로 고쳤으므로 사람 승인 없이 진행한다.
+주도성 5 판단: 원인이 HTTP 서버의 옛 코드였으므로 가이드와 반려만 고치면 같은 일이 되풀이된다. 결정 5를 범위에 넣었다. 지금 떠 있는 pid 1289는 이 요구를 처리한 pm 세션이 `SIGTERM`으로 내려 keepalive가 새 코드로 다시 띄우게 했다(결과는 요구 티켓 `## 결과`).
+주도성 5 판단: 이어받기(`followup.ts`)가 빈 `kind`를 베끼는 것은 고치지 않는다. 입구가 막히면 빈 원본이 더 생기지 않고, 이미 끝난 원본의 값을 추측해 채울 근거가 없다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P613-1 | `mcp_tools.py` `ticket_create` 반려 둘과 스키마 - 설명, `mcp_server.py` `INSTRUCTIONS`(결정 1 - 4가 - 4나) + 테스트 | developer | - | - |
+| P613-2 | `mcp-keepalive.sh` `engine_mtime` 기록과 새 엔진이면 다시 띄우기(결정 5) + 테스트 정리 보강과 고아 서버 정리(결정 6) | developer | - | - |
+| P613-3 | 매뉴얼 - `mcp.md` 한국어와 영어판의 `kind` 필수 문장(결정 4다) | writer | - | - |
+| P613-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P613-1 P613-2 P613-3 | - |
+
+#### 수용조건
+
+- [ ] 임시 큐에서 `tools/call ticket_create`에 `fm: {"title": "x"}`만 주면 오류 응답이고 문구에 `kind`와 `request`가 들어 있으며, `tickets/`에 새 파일이 없다.
+- [ ] `fm: {"title": "x", "kind": "answer"}`와 `fm: {"title": "x", "kind": "Request"}`를 주면 각각 오류 응답이고 문구에 받은 값이 있으며, 새 파일이 없다.
+- [ ] `fm: {"title": "x", "kind": "request"}`를 주면 fm에 `kind: request`와 `persona: pm`이 있고, 응답 `defaulted`가 `{"persona": "pm"}`이다.
+- [ ] `fm: {"title": "x", "kind": "work", "persona": "developer"}`를 주면 티켓이 만들어지고 응답에 `defaulted`가 없다.
+- [ ] `tools/list`의 `ticket_create` 스키마에서 `fm.required`가 `["title", "kind"]`이고 설명에 "필수"와 `request` - `work` - `feedback`이 있다. `initialize` 응답 `result.instructions`에 `kind`가 필수라는 문장이 있다.
+- [ ] 임시 HOME에서 keepalive로 서버를 띄운 뒤 `mcp.json`에 `engine_mtime`이 있다. 엔진의 `mcp_tools.py` mtime을 1분 뒤로 `touch`하고 keepalive를 한 번 더 돌리면 `mcp.json`의 pid가 바뀌고 옛 pid는 죽어 있다. 파일을 건드리지 않고 다시 돌리면 pid가 그대로다.
+- [ ] `mcp.json`에 `engine_mtime`이 없는 옛 서버가 떠 있을 때 keepalive를 돌리면 다시 띄운다.
+- [ ] `cd apps/desktop && node --test mcp-keepalive.test.ts`를 돌린 뒤 `pgrep -f '/kal-.*mcp_server.py'`가 아무것도 내지 않는다.
+- [ ] `apps/teams/docs/mcp.md`와 `apps/teams/en/docs/mcp.md`의 `ticket_create` 설명에 `kind`가 필수이고 없으면 반려된다는 문장이 있고, "기본 `request`"류 문장이 없다.
+- [ ] 고친 엔진 파일이 들어간 `test_*.py`가 `python3 <파일>`로 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
+
 ### P612. 온톨로지 루트에 새로 생긴 노트가 `미분류`로 쌓이면 dira가 분류 티켓을 스스로 내고, 공용 패키지 태그를 한 커밋에 모아 큐의 규약 사본이 다시 따라간다 (요구 `a647025d`, 왕복 0회)
 
 사람 요구(2026-12-06, 첨부 화면): *"이렇게 분류가 없는데 노드는 계속 생기고 분류는 영원히 안되고. 괘씸한데요 뭔가
