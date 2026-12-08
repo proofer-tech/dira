@@ -155,7 +155,7 @@ def t_ticket_create(a):
         fm["kind"] = defaulted["kind"] = "request"
     if not str(fm.get("persona") or "").strip():
         if str(fm["kind"]).strip() != "request":
-            raise ToolError("persona가 필요합니다. 요구를 맡기려면 kind를 빼거나 request로 두세요")
+            raise ToolError("persona가 필요합니다. 요구를 맡기려면 kind를 request로 두세요")
         fm["persona"] = defaulted["persona"] = "pm"
     fm["ticket"] = h
     req = a.get("requires")
