@@ -9001,6 +9001,69 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P614. `tunnel.py <이름>`은 이름마다 한 벌만 뜬다 - 시작할 때 경로 표기와 무관하게 같은 이름의 옛 프로세스를 내리고, 설정 화면이 중복 프로세스와 시작 시각을 보인다 (요구 `b703f9b8`, 왕복 0회)
+
+사람 요구(2026-12-09): 클라우드 Claude 세션에서 원격 MCP 커넥터(`dira_hsol`)가 계속 `CONNECT_TIMEOUT`이었다. claude.ai 커넥터 설정에는
+"연결됨"으로 보였다. 앱에서 터널을 다시 켠 뒤에도 `tunnel.py mcp`가 두 벌(PID 2825, 상대경로 실행 - PID 52534, 2026-12-01 10:51:47
+시작, 절대경로 실행)이었고, 52534를 죽이자 커넥터가 붙었다. 요청은 셋이다: (1) 시작 - 재시작할 때 같은 역할의 기존 프로세스를 경로
+표기와 무관하게 찾아 내리거나 단일 인스턴스 락을 건다 (2) 상태 화면에 중복 프로세스와 시작 시각을 드러낸다 (3) 재현을 확인한 뒤 고친다.
+
+#### 원인 - 2026-12-09 실측과 코드
+
+- 프로세스를 띄우는 입구가 둘이고 경로가 다르다. 앱의 `startTunnel`(`apps/teams/lib/tunnel.ts`)은 `tunnelPy()`가 고른 파일(엔진 저장소가
+  있으면 그 `tunnel.py`, 절대경로)을 띄우고, `apps/desktop/mcp-keepalive.sh`의 `tunnel_keep`은 `$(dirname "$engine")/tunnel.py`를 띄운다.
+  두 프로세스는 같은 `~/.config/dira/run/tunnel-mcp.json`을 쓴다.
+- 옛 프로세스를 내리는 길은 둘 다 `tunnel-mcp.json`의 `pid` 하나만 본다: `tunnel.py`의 `replace_old`, keepalive의 `kill_wait "$tp"`.
+  그 파일을 다른 프로세스가 덮어쓴 뒤에는 앞 프로세스를 아무도 찾지 못한다.
+- 스스로 물러나는 장치(`serve` 루프가 `tunnel-mcp.json`의 pid가 자기가 아니면 끝남)는 P591-1(커밋 `bbd52361`, 2026-12-01)에서 들어왔다.
+  52534는 그날 10:51에 떠서 그 장치가 없는 코드로 6일을 돌았다. `run/tunnel.log`에는 `2026-12-03T11:30:35 tunnel mcp: replaced by pid
+  2825`가 있지만 52534는 그 뒤에도 살아 있었다.
+- 두 에이전트가 같은 `tunnel_id`의 `/next`를 나눠 당기므로, 옛 코드가 받은 요청은 옛 OAuth - 게이트 규칙으로 처리된다. 커넥터의
+  시간 초과와 재로그인 요구는 이것으로 본다(재현은 P614-1이 한다).
+- `tunnel.py status`의 `up`은 `os.kill(pid, 0)`만 보고, 중복 여부는 어디에도 드러나지 않는다.
+
+#### 결정
+
+1. **같은 이름의 `tunnel.py`를 명령줄로 찾는다.** `ps -axo pid=,lstart=,command=`의 각 줄을 공백으로 나눠, 어떤 인자의 basename이
+   `tunnel.py`이고 바로 다음 인자가 그 이름(`mcp` - `app` - 숫자 포트)인 프로세스를 같은 이름의 터널로 본다. 경로가 상대든 절대든,
+   엔진 저장소든 설치본이든 같다. `down` - `status`는 다음 인자가 이름이 아니므로 걸리지 않는다. 결과는
+   `[{pid, started_at, command}]`이고 `started_at`은 ISO 8601이다.
+2. **`serve`는 시작할 때 결정 1로 찾은 자기 밖의 프로세스를 모두 내린다.** `SIGTERM`, 5초 안에 안 죽으면 `SIGKILL`이다. `replace_old`의
+   pid 파일 경로는 이 검사로 대체한다. 내린 pid마다 `run/tunnel.log`에 한 줄 남긴다.
+3. **`serve`는 살아 있는 동안 `run/tunnel-<이름>.lock`에 `fcntl.flock(LOCK_EX | LOCK_NB)`을 쥔다.** 결정 2 뒤에 잡는다. 5초 동안 못
+   잡으면 `dira tunnel: <이름> 터널이 이미 떠 있습니다 (pid ...)`를 stderr로 내고 코드 1로 끝난다. 프로세스가 죽으면 락은 커널이
+   푼다. 기존 pid 파일과 "pid가 자기가 아니면 물러남" 장치는 그대로 둔다(상태 표시와 keepalive가 읽는다).
+4. **`tunnel.py status`는 터널마다 `processes`(결정 1의 목록)와 `duplicate`(`len(processes) > 1`)를 더한다.** `up`은 pid 파일의 pid가
+   살아 있고 결정 1의 목록에 있을 때만 참이다.
+5. **설정 화면 MCP 외부 접속 칸은 `tunnel.py mcp`가 두 벌 이상이면 경고 한 줄과 각 pid - 시작 시각을 보인다.** 판정은 앱 서버가
+   결정 1과 같은 규칙으로 `ps`를 읽어 `readRemote` 결과에 `processes`를 싣는다(엔진 코드를 부르지 않는다, 앱과 엔진은 코드를 나누지
+   않는다). 한 벌 이하면 아무것도 보이지 않는다. 문구는 한국어와 영어 두 벌이고, "터널 다시 켜기" 버튼은 더하지 않는다(스위치를 껐다
+   켜면 결정 2가 정리한다).
+
+주도성 5 판단: 되묻지 않았다. 요청 1의 두 갈래(찾아서 내림 - 락)를 둘 다 넣었다. 락만으로는 락이 없던 옛 코드의 프로세스를 못 찾고, 찾아서 내리기만으로는 동시에 뜬 두 벌이 서로를 놓칠 수 있다.
+주도성 5 판단: `tunnel.py`는 엔진 디렉터리 파일이지만 `tick.sh` - `tickets.py`의 디스패치 문법과 상태 규칙을 건드리지 않는다. P591 - P613이 같은 파일을 같은 방식으로 고쳤으므로 사람 승인 없이 진행한다.
+주도성 5 판단: 요청 2의 "상태 화면이나 `ops_status`" 중 설정 화면과 `tunnel.py status`를 골랐다. `ops_status`는 실행기(`ops.json`) 상태 도구라 터널과 관계가 없다.
+주도성 5 판단: keepalive(`mcp-keepalive.sh`)는 고치지 않는다. keepalive가 띄우는 것도 `tunnel.py <이름>`이라 결정 2 - 3이 중복을 정리하고, 남은 옛 코드 프로세스는 P613 결정 5(엔진이 새로우면 다시 띄움)가 다음 회차에 새 프로세스를 띄우면서 결정 2로 내려간다.
+주도성 5 판단: 요청 3의 "재현 확인"은 P614-1의 첫 단계로 넣었다. 테스트에서 옛 코드 흉내(pid 파일을 무시하는 `tunnel.py mcp` 프로세스)를 띄워 두 벌이 되는 것을 확인한 뒤 고친다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P614-1 | `tunnel.py` 재현 테스트, 같은 이름 찾기 - 내리기 - 락(결정 1 - 3) + `test_tunnel.py` | developer | - | 발행 |
+| P614-2 | `tunnel.py status`의 `processes` - `duplicate`와 `up` 판정(결정 4) + `test_tunnel.py` | developer | - | 발행 |
+| P614-3 | 설정 화면 MCP 외부 접속 칸의 중복 경고(결정 5) + `lib/tunnel.test.ts` | developer | - | 발행 |
+| P614-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P614-1 P614-2 P614-3 | 발행 |
+
+#### 수용조건
+
+- [ ] 임시 HOME에서 `python3 <다른 경로>/tunnel.py mcp`와 같은 모양의 프로세스(pid 파일을 쓰지 않는 가짜)를 띄운 뒤 `tunnel.py mcp`를 시작하면, 5초 안에 가짜가 죽고 `run/tunnel.log`에 그 pid가 적힌다.
+- [ ] 같은 임시 HOME에서 `tunnel.py app`이나 `tunnel.py status`로 띄운 프로세스는 `tunnel.py mcp` 시작 뒤에도 살아 있다.
+- [ ] 다른 프로세스가 `run/tunnel-mcp.lock`을 쥔 채 `tunnel.py mcp`를 시작하면 5초 뒤 코드 1로 끝나고 stderr에 "이미 떠 있습니다"가 있다.
+- [ ] `tunnel.py mcp` 두 벌을 1초 간격으로 띄우면 10초 뒤 `ps`에 `tunnel.py mcp`가 한 벌만 남는다.
+- [ ] `tunnel.py status` 출력의 각 터널에 `processes`(원소마다 `pid` - `started_at` - `command`)와 `duplicate`가 있다. 가짜 `tunnel.py mcp`를 하나 더 띄우면 `duplicate`가 `true`다.
+- [ ] pid 파일의 pid가 `tunnel.py`가 아닌 살아 있는 프로세스면 `up`이 `false`다.
+- [ ] 설정 화면 MCP 외부 접속 칸에서 `tunnel.py mcp`가 두 벌이면 경고 한 줄과 pid 둘 - 시작 시각 둘이 보이고, 한 벌이면 경고가 없다. 영어 화면에도 같은 경고가 영어로 나온다.
+- [ ] `python3 test_tunnel.py`가 통과하고, `cd apps/teams && pnpm test lib/tunnel.test.ts`와 `pnpm exec tsc --noEmit`이 통과하며, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
+
 ### P613. MCP `ticket_create`는 `kind`가 없거나 목록 밖이면 반려하고, 엔진이 바뀌면 상주 HTTP MCP 서버가 새 코드로 다시 뜬다 (요구 `a7cebf80`, 왕복 0회)
 
 사람 요구(2026-12-08): *"MCP 로 생성할때 티켓타입이 안들어오는것같은데 MCP에 가이드 보완하고 어기면 반려해주세요"*. 첨부 화면은
