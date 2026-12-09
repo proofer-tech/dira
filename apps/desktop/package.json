@@ -145,6 +145,10 @@
         "to": "engine/ontology_read.py"
       },
       {
+        "from": "../../tunnel.py",
+        "to": "engine/tunnel.py"
+      },
+      {
         "from": "../../agy-gui.sh",
         "to": "engine/agy-gui.sh"
       },

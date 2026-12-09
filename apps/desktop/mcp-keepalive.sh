@@ -90,7 +90,9 @@ app_present() { # 앱 삭제 판정 (P570 결정 3) - 하나라도 있으면 0
 
 tunnel_keep() { # P584 상주: 켬 표시(tunnel/<이름>.json)가 있고 tunnel-<이름>.json의 pid가 tunnel.py가 아니면 띄운다. mcp와 app(P585), 실패해도 MCP 갈래를 막지 않는다
   local tl=$run/tunnel.lock tp py n
+  # 번들 엔진에 없으면 앱 스위치(tunnelPy)와 같은 자리, tick.sh가 굽는 bin/engines를 본다. 못 찾아 조용히 넘어가면 터널이 죽은 채 남는다
   py=$(dirname "$engine")/tunnel.py
+  [ -f "$py" ] || py=$local_dir/bin/engines/tunnel.py
   [ -f "$py" ] || return 0
   for n in mcp app; do
     [ -f "$local_dir/tunnel/$n.json" ] || continue
