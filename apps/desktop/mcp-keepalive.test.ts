@@ -263,6 +263,31 @@ test("tunnel/mcp.json이 있을 때만 tunnel.py를 띄우고 살아 있으면 �
   }
 });
 
+test("번들 엔진에 tunnel.py가 없으면 ~/.config/dira/bin/engines/tunnel.py로 살린다", async () => {
+  const s = setup("* * * * * x\n");
+  const run = join(s.home, ".config/dira/run");
+  const baked = join(s.home, ".config/dira/bin/engines");
+  mkdirSync(baked, { recursive: true });
+  writeFileSync(
+    join(baked, "tunnel.py"),
+    `import json, os, time\nr = os.path.expanduser("~/.config/dira/run")\njson.dump({"pid": os.getpid()}, open(os.path.join(r, "tunnel-mcp.json"), "w"))\ntime.sleep(60)\n`,
+  );
+  mkdirSync(join(s.home, ".config/dira/tunnel"), { recursive: true });
+  writeFileSync(join(s.home, ".config/dira/tunnel/mcp.json"), "{}");
+  const tj = join(run, "tunnel-mcp.json");
+  try {
+    assert.ok(!existsSync(join(s.engine, "tunnel.py")));
+    assert.equal(s.run(s.tick).status, 0);
+    for (let i = 0; i < 25 && !existsSync(tj); i++) await new Promise((r) => setTimeout(r, 200));
+    assert.ok(existsSync(tj), "번들에 없어도 bin/engines의 tunnel.py를 띄운다");
+  } finally {
+    try {
+      process.kill(JSON.parse(readFileSync(tj, "utf8")).pid, "SIGTERM");
+    } catch {}
+    s.kill();
+  }
+});
+
 // ---- P613 결정 5: 엔진 MCP 파일이 서버보다 새로우면 다시 띄운다 ----
 const alive = (pid: number) => {
   try {
