@@ -156,6 +156,76 @@ class T(unittest.TestCase):
         self.assertFalse(os.path.exists(tunnel.tunnel_file("p4")))
 
 
+class Pinger(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        try:
+            while True:
+                self.wfile.write(b": ping\n\n"); self.wfile.flush(); time.sleep(0.05)
+        except OSError:
+            pass
+    def log_message(self, *a): pass
+
+
+class Listen(T):
+    """P616: subscriptions/listen 비중계, 읽기 전체 시한."""
+    LISTEN = {"jsonrpc": "2.0", "id": 7, "method": "subscriptions/listen", "params": {}}
+
+    def setup_mcp(self, srv):
+        d = os.path.join(self.home, ".config", "dira")
+        tunnel.ensure_tunnel("mcp", "mcp"); self.static("pub")
+        os.makedirs(os.path.join(d, "run"), exist_ok=True); os.makedirs(os.path.join(d, "mcp"), exist_ok=True)
+        json.dump({"url": "http://127.0.0.1:%d/mcp" % srv.server_port}, open(os.path.join(d, "run", "mcp.json"), "w"))
+        open(os.path.join(d, "mcp", "token"), "w").write("local-tok\n")
+        return d
+
+    def lreq(self):
+        return req("/mcp", body_b64=base64.b64encode(json.dumps(self.LISTEN).encode()).decode())
+
+    def test_listen_not_relayed(self):
+        self.setup_mcp(self.local)
+        out = tunnel.forward("mcp", "mcp", self.lreq())
+        self.assertEqual(Local.seen, [])
+        self.assertEqual(out["status"], 200)
+        d = json.loads(base64.b64decode(out["body_b64"]))
+        self.assertEqual((d["id"], d["error"]["code"]), (7, -32601))
+        self.assertEqual(out["headers"]["Content-Type"], "application/json")
+
+    def test_ping_stream_cut(self):
+        srv = serve(Pinger)
+        d = self.setup_mcp(srv)
+        r = req("/mcp", body_b64=base64.b64encode(b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}').decode())
+        with mock.patch.object(tunnel, "READ_DEADLINE", 0.5):
+            t0 = time.monotonic()
+            out = tunnel.forward("mcp", "mcp", r)
+            self.assertLess(time.monotonic() - t0, 3)
+        self.assertEqual(out["status"], 200)
+        self.assertIn(b": ping", base64.b64decode(out["body_b64"]))
+        self.assertIn("read cut", open(os.path.join(d, "run", "tunnel.log")).read())
+
+    def test_workers_stay_free(self):
+        srv = serve(Pinger)
+        self.setup_mcp(srv)
+        t = tunnel.ensure_tunnel("mcp", "mcp")
+        r = req("/mcp", body_b64=base64.b64encode(b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}').decode())
+        with mock.patch.object(tunnel, "READ_DEADLINE", 1.5):
+            pool = ThreadPoolExecutor(8)
+            for i in range(8):
+                pool.submit(tunnel.forward, "mcp", "mcp", dict(r, req_id="s%d" % i))
+            time.sleep(0.3)
+            meta = req("/.well-known/oauth-authorization-server/t/" + t["tunnel_id"], method="GET",
+                       body_b64="", headers={})
+            ex = ThreadPoolExecutor(1)
+            t0 = time.monotonic()
+            # 일꾼 8개가 다 차 있어도 읽기가 시한에 끊겨 풀리므로 시한 안쪽에 200
+            out = ex.submit(tunnel.forward, "mcp", "mcp", meta).result(timeout=5)
+            pool.shutdown(wait=True)
+        self.assertEqual(out["status"], 200, out)
+
+
 class OAuth(unittest.TestCase):
     PUB = "https://r/t/tX"
     CB = "http://localhost:5555/cb"

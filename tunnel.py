@@ -1049,6 +1049,32 @@ def reply(status, body=b"", headers=None):
     return {"status": status, "headers": headers or {}, "body_b64": base64.b64encode(body).decode()}
 
 
+READ_DEADLINE = 45  # P616: 로컬 응답 본문 읽기 전체 시한(초). 중계 maxDuration 70초 안쪽
+
+
+def read_capped(resp):
+    """본문을 시한까지만 읽는다. (본문, 시한에 걸려 끊었는지)."""
+    end, buf = time.monotonic() + READ_DEADLINE, []
+    # ponytail: 청크 사이에서만 시한을 본다. 바이트가 한동안 안 오면 urlopen 간격 시한(30초)만큼 더 걸릴 수 있다
+    while time.monotonic() < end:
+        c = resp.read1(65536)
+        if not c:
+            return b"".join(buf), False
+        buf.append(c)
+    return b"".join(buf), True
+
+
+def listen_probe(req):
+    """MCP 본문이 단일 JSON 객체의 subscriptions/listen이면 그 id를 (id,)로, 아니면 None."""
+    try:
+        d = json.loads(base64.b64decode(req.get("body_b64") or "") or b"null")
+    except ValueError:
+        return None
+    if isinstance(d, dict) and d.get("method") == "subscriptions/listen":
+        return (d.get("id"),)
+    return None
+
+
 def forward(name, target, req):
     """요청 하나를 대상에 보내 {status, headers, body_b64}를 돌려준다."""
     if name == "app" and req.get("method", "GET").upper() == "GET" and "text/html" in hget(req, "accept") \
@@ -1062,6 +1088,12 @@ def forward(name, target, req):
         return reply(denied[0], denied[2], denied[1])
     headers = {k: v for k, v in (req.get("headers") or {}).items() if k.lower() not in HOP}
     if name == "mcp":
+        lp = listen_probe(req)
+        if lp:
+            log_line("tunnel mcp: listen not relayed")
+            err = {"jsonrpc": "2.0", "id": lp[0], "error": {"code": -32601,
+                   "message": "subscriptions/listen is not available through the dira relay"}}
+            return reply(200, json.dumps(err).encode(), {"Content-Type": "application/json"})
         url, tok = mcp_target()
         if not url:
             return reply(502, b"mcp not running")
@@ -1094,9 +1126,15 @@ def forward(name, target, req):
     try:
         try:
             with urllib.request.urlopen(r, timeout=30) as resp:
-                st, hd, body = resp.status, resp.headers, resp.read()
+                st, hd = resp.status, resp.headers
+                body, cut = read_capped(resp)
         except urllib.error.HTTPError as e:
-            st, hd, body = e.code, e.headers, e.read()
+            st, hd = e.code, e.headers
+            body, cut = read_capped(e)
+        if cut:
+            log_line("tunnel %s: read cut after %ss %s" % (name, READ_DEADLINE, req["path"]))
+            if "text/event-stream" not in (hd.get("Content-Type") or ""):
+                return reply(504)
     except (urllib.error.URLError, OSError) as e:
         if "timed out" in str(e):
             return reply(504)
