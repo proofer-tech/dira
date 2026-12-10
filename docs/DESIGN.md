@@ -9041,8 +9041,8 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P617-1 | 엔진 - `mcp_server.py` `SERVER_INFO`에 값 표의 `title` - `websiteUrl` - `icons`를 더한다(결정 1 - 2) + `test_mcp_server.py` | developer | - | 발행 예정 |
-| P617-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P617-1 | 발행 예정 |
+| P617-1 | 엔진 - `mcp_server.py` `SERVER_INFO`에 값 표의 `title` - `websiteUrl` - `icons`를 더한다(결정 1 - 2) + `test_mcp_server.py` | developer | - | 발행 `c9230021` |
+| P617-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P617-1 | 발행 `93974959` |
 
 #### 수용조건
 
