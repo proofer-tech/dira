@@ -9042,7 +9042,7 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 | 항목 | 값 |
 |---|---|
 | 결정 1 응답 | HTTP 200, `Content-Type: application/json`, 본문 `{"jsonrpc": "2.0", "id": <요청 id>, "error": {"code": -32601, "message": "subscriptions/listen is not available through the dira relay"}}`. 본문이 JSON이 아니거나 배열이면 지금처럼 로컬로 넘긴다 |
-| 결정 2 전체 시한 | 45초. 중계 `maxDuration` 70초와 `poll_once`의 25초 대기 안쪽이다 |
+| 결정 2 전체 시한 | 45초. 중계 공개 요청의 `maxDuration` 70초 안쪽이다 |
 | 결정 3 로그 줄 | `tunnel mcp: listen not relayed` - `tunnel <이름>: read cut after 45s <path>` |
 
 주도성 5 판단: 엔진 파일 `tunnel.py`를 사람 승인 없이 고친다. 큐 상태 규칙과 서브커맨드는 그대로고, 중계 일꾼이 묶이는 결함을 막는 일이라 P604 - P606 - P614와 같은 성격이다.
@@ -9052,8 +9052,8 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P616-1 | 엔진 - `tunnel.py` `forward`가 `subscriptions/listen`을 중계하지 않고, 로컬 응답 읽기에 전체 시한을 걸고, 끊은 일을 로그에 남긴다(결정 1 - 3) + `test_tunnel.py` | developer | - | 발행 예정 |
-| P616-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P616-1 | 발행 예정 |
+| P616-1 | 엔진 - `tunnel.py` `forward`가 `subscriptions/listen`을 중계하지 않고, 로컬 응답 읽기에 전체 시한을 걸고, 끊은 일을 로그에 남긴다(결정 1 - 3) + `test_tunnel.py` | developer | - | 발행 `2ee37bac` |
+| P616-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P616-1 | 발행 `d8c5ba31` |
 
 #### 수용조건
 
