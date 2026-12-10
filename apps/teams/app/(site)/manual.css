@@ -275,7 +275,16 @@ body {
   border-right: 1px solid var(--border);
   background: var(--bg);
 }
-.sidebar section + section {
+.sidebar ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sidebar li {
+  margin: 0;
+  padding: 0;
+}
+.sidebar > ul > li + li {
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
@@ -558,16 +567,23 @@ body {
   gap: 16px;
   margin-top: 24px;
 }
-.prevnext a {
+.prevnext .prev,
+.prevnext .next {
+  position: relative;
   min-height: 66px;
   padding: 12px 16px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  text-decoration: none;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
+}
+/* 카드 전체 클릭: 앵커 텍스트는 제목뿐이고 ::after가 카드를 덮는다. */
+.prevnext .title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 .prevnext .side {
   font-size: 12px;
@@ -577,6 +593,7 @@ body {
   font-size: 14px;
   font-weight: 500;
   color: var(--link);
+  text-decoration: none;
 }
 .prevnext .next {
   grid-column: 2;

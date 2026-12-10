@@ -272,16 +272,22 @@ export function Shell({
         {sidebar && (
           <>
             <aside className="sidebar" aria-label={t(locale, "manualShell.sidebarAriaLabel")}>
-              {sidebar.map((g) => (
-                <section key={g.text}>
-                  <h2>{g.text}</h2>
-                  {g.items.map((i) => (
-                    <a key={i.link} href={lp(i.link)} aria-current={i.link === path ? "page" : undefined}>
-                      {i.text}
-                    </a>
-                  ))}
-                </section>
-              ))}
+              <ul>
+                {sidebar.map((g) => (
+                  <li key={g.text}>
+                    <h2>{g.text}</h2>
+                    <ul>
+                      {g.items.map((i) => (
+                        <li key={i.link}>
+                          <a href={lp(i.link)} aria-current={i.link === path ? "page" : undefined}>
+                            {i.text}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
             </aside>
             <div className="backdrop" />
           </>
@@ -297,16 +303,20 @@ export function Shell({
             {(prev || next) && (
               <nav className="prevnext" aria-label={t(locale, "manualShell.prevNextAriaLabel")}>
                 {prev && (
-                  <a className="prev" href={lp(prev.link)}>
+                  <div className="prev">
                     <span className="side">{t(locale, "manualShell.prevLabel")}</span>
-                    <span className="title">{prev.text}</span>
-                  </a>
+                    <a className="title" href={lp(prev.link)}>
+                      {prev.text}
+                    </a>
+                  </div>
                 )}
                 {next && (
-                  <a className="next" href={lp(next.link)}>
+                  <div className="next">
                     <span className="side">{t(locale, "manualShell.nextLabel")}</span>
-                    <span className="title">{next.text}</span>
-                  </a>
+                    <a className="title" href={lp(next.link)}>
+                      {next.text}
+                    </a>
+                  </div>
                 )}
               </nav>
             )}
