@@ -682,12 +682,12 @@ export default function Landing({
     <figure>
       <a className="zoom" href="/shots/07-qa-thread.png" target="_blank" rel="noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/07-qa-thread.png" loading="lazy" alt={t("landing.gallery.qaAlt")} width="1440" height="904"/></a>
       <figcaption>{t("landing.gallery.qaCaption")}</figcaption>
-      <p className="arrows"><a href={lp("/docs/requirements#되묻기와-답변-대기")}>{t("landing.gallery.qaArrowLink")}</a></p>
+      <p className="arrows"><a href={lp("/docs/requirements#" + (locale === "en" ? "asking-back-and-awaiting-answer" : "되묻기와-답변-대기"))}>{t("landing.gallery.qaArrowLink")}</a></p>
     </figure>
     <figure>
       <a className="zoom" href="/shots/04-ticket-running.png" target="_blank" rel="noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/04-ticket-running.png" loading="lazy" alt={t("landing.gallery.runningAlt")} width="1600" height="1254"/></a>
       <figcaption>{t("landing.gallery.runningCaption")}</figcaption>
-      <p className="arrows"><a href={lp("/docs/screens#티켓-상세")}>{t("landing.gallery.runningArrowLink")}</a></p>
+      <p className="arrows"><a href={lp("/docs/screens#" + (locale === "en" ? "the-ticket-page" : "티켓-상세"))}>{t("landing.gallery.runningArrowLink")}</a></p>
     </figure>
     {/* 넷째는 12열을 통째로 쓴다. `.gallery`가 3열이라 넷이 한 줄에 못 뜨는데, 열을 넷으로
         줄이는 쪽은 §랜딩 §갤러리가 이미 버린 안이다(1열 1032px에서도 캡처가 0.65로 줄어
@@ -730,7 +730,7 @@ export default function Landing({
         {t("landing.install.item1Prefix")}{" "}
         <code>{t("persona.engine.label")}</code> {t("landing.install.item1Mid")} <code>claude</code>{t("landing.install.item1Suffix")}</li>
         <li><b>{t("landing.install.item2Bold")}</b> {t("landing.install.item2Prefix")}{" "}
-        <a href={lp("/docs/install#앱-없이-엔진만-쓰기")}>{t("landing.install.item2LinkText")}</a>{t("landing.install.item2Suffix")}</li>
+        <a href={lp("/docs/install#" + (locale === "en" ? "running-the-engine-without-the-app" : "앱-없이-엔진만-쓰기"))}>{t("landing.install.item2LinkText")}</a>{t("landing.install.item2Suffix")}</li>
       </ul>
       <p className="arrows">
         <a href={lp("/docs/install")}>{t("landing.install.fullGuideLink")}</a>
