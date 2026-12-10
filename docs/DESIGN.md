@@ -9001,6 +9001,58 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P617. MCP 서버가 `initialize` 응답의 `serverInfo`에 dira 아이콘과 제목을 실어, 커넥터 화면이 머리글자 대신 dira 아이콘을 그릴 근거를 준다 (요구 `20c60183`, 왕복 0회)
+
+사람 요구(2026-12-10): *"mcp 로드하면 파비콘이 안보입니다"*. 첨부 `341d2e9e-image.png`는 Claude 설정의 커넥터 상세 화면이다.
+사용자 지정 커넥터 `dira(hsol)`의 아이콘 자리에 dira 아이콘 대신 회색 머리글자 `D`가 있다.
+
+#### 실측 - 2026-12-10 21:10
+
+- 공개 도메인은 아이콘을 내준다. `https://dira.im/favicon.ico`(200, 16 - 32px), `/icon.svg`(200), `/apple-touch-icon.png`(200, 180px)이고,
+  첫 화면 HTML에 `rel="icon"` 둘과 `rel="apple-touch-icon"` 하나가 있다. `dira.proofer.tech/favicon.ico`도 200이다.
+- Google 파비콘 서비스도 dira 아이콘을 안다. `t0.gstatic.com/faviconV2?...&url=https://dira.im/t/<id>/mcp&size=64`는 64px dira 아이콘을
+  돌려준다(옛 `s2/favicons?domain=dira.im`만 404).
+- MCP 서버는 아이콘을 내지 않는다. `mcp_server.py`의 `SERVER_INFO`는 `{"name": "dira-engine", "version": "1"}`뿐이다. MCP 사양
+  2025-11-25(SEP-973)는 `serverInfo`에 `icons`(`src` - `mimeType` - `sizes`) - `title` - `websiteUrl`을 둘 수 있게 했고, 서버는 이미
+  `2025-11-25`를 협상한다.
+- 정리: 도메인 쪽 파비콘은 갖춰져 있으므로, 우리 쪽에서 아직 안 한 일은 서버 메타데이터의 아이콘이다. Claude 사용자 지정 커넥터가
+  `serverInfo.icons`를 읽는지는 공개 문서로 확정되지 않았다(anthropics/claude-ai-mcp 이슈 152가 같은 증상을 보고한다). 그래서 실제
+  화면 판정을 수용조건에 넣고, 실패하면 클라이언트 한계로 기록한다.
+
+#### 결정
+
+1. **`SERVER_INFO`에 `title` - `websiteUrl` - `icons`를 더한다.** `name`과 `version`은 그대로 둔다. 같은 객체가 `initialize` 응답과
+   무상태 경로(`server/discover`, `_meta.serverInfo`)에 똑같이 실린다.
+2. **아이콘 주소는 `dira.im`의 절대 https 주소다.** 터널 주소나 로컬 주소를 쓰지 않는다. 랜딩이 이미 내주는 파일을 가리키며,
+   새 이미지 파일은 만들지 않는다.
+3. 엔진은 `mcp_server.py` - `test_mcp_server.py`만 고친다. 떠 있는 상주 MCP 서버는 P613 결정에 따라 엔진이 바뀌면 새 코드로 다시 뜬다.
+   Claude는 커넥터를 다시 연결해야 새 `serverInfo`를 받는다.
+
+#### 값
+
+| 항목 | 값 |
+|---|---|
+| `title` | `dira` |
+| `websiteUrl` | `https://dira.im` |
+| `icons` | `[{"src": "https://dira.im/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"]}, {"src": "https://dira.im/apple-touch-icon.png", "mimeType": "image/png", "sizes": ["180x180"]}]` |
+
+주도성 5 판단: 엔진 파일 `mcp_server.py`를 사람 승인 없이 고친다. 큐 상태 규칙과 도구 목록은 그대로고, 사양이 허용하는 선택 필드를 응답에 더하는 일이라 P613 - P616과 같은 성격이다.
+주도성 5 판단: 원인을 클라이언트 한계로 단정하지 않았다. 우리 쪽에서 할 수 있는 마지막 일(서버 메타데이터 아이콘)을 먼저 하고, 화면 판정이 실패하면 그 사실을 남겨 클라이언트 쪽 문제로 확정한다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P617-1 | 엔진 - `mcp_server.py` `SERVER_INFO`에 값 표의 `title` - `websiteUrl` - `icons`를 더한다(결정 1 - 2) + `test_mcp_server.py` | developer | - | 발행 예정 |
+| P617-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P617-1 | 발행 예정 |
+
+#### 수용조건
+
+- [ ] `python3 test_mcp_server.py`가 통과한다. 그 안에 `initialize` 응답의 `result.serverInfo`가 값 표의 `title` - `websiteUrl` - `icons`와 같고 `name`이 `dira-engine`인 시험이 있다.
+- [ ] 같은 파일에 무상태 경로(`server/discover`)의 `serverInfo`에도 같은 `icons`가 있는지 보는 시험이 있다.
+- [ ] `icons`의 두 `src`를 `curl -s -o /dev/null -w '%{http_code} %{content_type}'`로 받으면 각각 `200 image/svg+xml`, `200 image/png`다.
+- [ ] `git diff --stat master`에 `mcp_server.py` - `test_mcp_server.py` 말고는 엔진 파일이 없다.
+- [ ] 상주 MCP 서버가 새 코드로 뜬 뒤 공개 MCP URL에 `initialize`를 보내면(인증이 필요하면 정적 토큰 `?key=`) 응답 `serverInfo.icons`가 값 표와 같다.
+- [ ] Claude 설정에서 `dira(hsol)` 커넥터를 끊었다가 다시 연결한 뒤 상세 화면 아이콘 자리에 dira 아이콘이 보인다. 여전히 머리글자 `D`이면 그 화면을 `## 결과`에 남기고 "Claude 사용자 지정 커넥터가 `serverInfo.icons`를 읽지 않는다"로 기록한다.
+
 ### P616. 외부 접속 MCP 터널의 일꾼이 SSE 응답 하나에 무기한 묶이지 않는다 - `subscriptions/listen`은 중계하지 않고, 로컬 응답 읽기에 전체 시한을 건다 (요구 `3b162005`, 왕복 0회)
 
 사람 요구(2026-12-10): *"이거 해결해주세요"*. 첨부 `48a8325a-image.png`는 Claude 설정의 커넥터 목록이다. 사용자 지정 커넥터
