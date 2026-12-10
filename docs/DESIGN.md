@@ -9001,6 +9001,69 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P616. 외부 접속 MCP 터널의 일꾼이 SSE 응답 하나에 무기한 묶이지 않는다 - `subscriptions/listen`은 중계하지 않고, 로컬 응답 읽기에 전체 시한을 건다 (요구 `3b162005`, 왕복 0회)
+
+사람 요구(2026-12-10): *"이거 해결해주세요"*. 첨부 `48a8325a-image.png`는 Claude 설정의 커넥터 목록이다. 사용자 지정 커넥터
+`dira(hsol)`(`dira.proofer.tech`)가 `주의 필요` 칸에 `연결할 수 없음`으로 있고, `연결`을 누르면 "dira(hsol) 로그인 서비스에
+등록하지 못했습니다"(참조 코드 `ofid_8da2fabadfba2b48`)가 뜬다.
+
+#### 실측 - 2026-12-10 18:05~18:09
+
+- 중계는 살아 있었다. `https://dira.im/`은 200, `https://dira.proofer.tech/`는 308로 바로 답했다.
+- 터널 경로는 전부 시간 초과였다. `dira.im`과 `dira.proofer.tech` 두 도메인 모두
+  `/.well-known/oauth-authorization-server/t/mizx5fuhvmu2rfkf`, `/.well-known/oauth-protected-resource/...`, `/t/<id>/mcp`,
+  `/t/<id>/oauth/register`가 15~20초 안에 한 바이트도 오지 않았다. Claude는 메타데이터나 등록 끝점을 받지 못해 위 오류를 냈다.
+- 로컬 `tunnel.py mcp`(pid 76597, 2026-12-09 18:34 시작)는 살아 있었다. 이 프로세스는 로컬 MCP(`127.0.0.1:47823`)와 TCP
+  연결 8개를 맺은 채였는데, 이 수는 `serve`의 `ThreadPoolExecutor(max_workers=8)`와 같다.
+- 원인은 코드에서 확인된다. `mcp_server.py`는 `subscriptions/listen` POST의 응답을 `text/event-stream`으로 열어 두고 `_tick`마다
+  `: ping`을 쓴다. `tunnel.py` `forward`는 그 응답을 `resp.read()`로 끝까지 읽으려 한다. `urlopen(timeout=30)`은 바이트 사이의
+  간격에만 걸리는 시한이라 ping이 오는 동안에는 끝나지 않는다. 이런 요청 8개가 일꾼 8개를 모두 차지하자, 뒤에 온 OAuth
+  메타데이터와 등록 요청은 큐에서 영영 처리되지 않았다.
+- 즉시 복구: 같은 엔진으로 `tunnel.py mcp`를 새로 띄웠다(P614 `replace_old`가 옛 pid를 내렸다). 그 뒤 두 도메인 모두 보호 자원
+  메타데이터와 인가 서버 메타데이터가 200이고, `/oauth/register` GET은 405(끝점 응답)다. 원인을 고치지 않으면 `subscriptions/listen`
+  8번 뒤에 다시 막힌다.
+- 덧붙여 확인한 것: `dira.proofer.tech`로 받은 보호 자원 메타데이터의 `resource`는 `https://dira.im/t/<id>/mcp`다(P610). 커넥터는
+  옛 주소로 등록되어 있다. 이 어긋남이 Claude 연결을 막는지는 복구 뒤 실제 연결로만 판정할 수 있어 수용조건에 넣었다.
+
+#### 결정
+
+1. **`subscriptions/listen`은 중계하지 않는다.** 중계는 요청 하나에 응답 하나를 돌려주는 구조라 스트림을 실어 나르지 못한다.
+   `forward`는 MCP 대상에서 본문의 JSON-RPC `method`가 `subscriptions/listen`이면 로컬로 보내지 않고 곧바로 JSON-RPC 오류를
+   돌려준다(아래 값 표). 게이트(인증 검사)는 지금처럼 먼저 탄다.
+2. **로컬 응답 읽기에 전체 시한을 건다.** 바이트 간격 시한과 별개로, 응답 본문을 읽기 시작한 때부터 전체 시한을 넘기면 읽기를
+   끊는다. `Content-Type`이 `text/event-stream`이면 그때까지 읽은 본문을 그대로 돌려주고, 그 밖이면 504다. 어떤 요청도 일꾼
+   하나를 시한보다 오래 쥐지 못한다.
+3. **끊은 일을 남긴다.** 결정 1과 2로 끊을 때 `run/tunnel.log`에 한 줄을 쓴다. 토큰과 본문은 쓰지 않는다.
+4. 엔진은 `tunnel.py` - `test_tunnel.py`만 고친다. `mcp_server.py`의 `subscriptions/listen`과 일꾼 수 8은 그대로 둔다. 떠 있는
+   `tunnel.py mcp`는 옛 코드로 돌고, `외부 접속`을 껐다 켜면 새 코드로 뜬다(P604 결정 4).
+
+#### 값
+
+| 항목 | 값 |
+|---|---|
+| 결정 1 응답 | HTTP 200, `Content-Type: application/json`, 본문 `{"jsonrpc": "2.0", "id": <요청 id>, "error": {"code": -32601, "message": "subscriptions/listen is not available through the dira relay"}}`. 본문이 JSON이 아니거나 배열이면 지금처럼 로컬로 넘긴다 |
+| 결정 2 전체 시한 | 45초. 중계 `maxDuration` 70초와 `poll_once`의 25초 대기 안쪽이다 |
+| 결정 3 로그 줄 | `tunnel mcp: listen not relayed` - `tunnel <이름>: read cut after 45s <path>` |
+
+주도성 5 판단: 엔진 파일 `tunnel.py`를 사람 승인 없이 고친다. 큐 상태 규칙과 서브커맨드는 그대로고, 중계 일꾼이 묶이는 결함을 막는 일이라 P604 - P606 - P614와 같은 성격이다.
+주도성 5 판단: 즉시 복구로 `tunnel.py mcp`를 직접 다시 띄웠다. 외부 접속을 껐다 켠 것과 같은 결과이며, 새 프로세스는 같은 터널 id와 같은 OAuth 파일을 쓴다.
+주도성 5 판단: 진단 중 `/oauth/register`에 `diag-probe2` 동적 클라이언트 등록 요청을 보냈다. 당시 터널이 막혀 있어 등록되지 않았을 수 있다. 등록됐다면 `oauth.json`에 `kind: dynamic` 행 하나가 늘었을 뿐이고 승인 없이는 아무 권한이 없다.
+주도성 5 판단: 일꾼 수를 늘리는 방법은 택하지 않았다. 일꾼 수를 늘려도 `subscriptions/listen`이 그만큼 더 오면 똑같이 막힌다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P616-1 | 엔진 - `tunnel.py` `forward`가 `subscriptions/listen`을 중계하지 않고, 로컬 응답 읽기에 전체 시한을 걸고, 끊은 일을 로그에 남긴다(결정 1 - 3) + `test_tunnel.py` | developer | - | 발행 예정 |
+| P616-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P616-1 | 발행 예정 |
+
+#### 수용조건
+
+- [ ] `python3 test_tunnel.py`가 통과한다. 그 안에 MCP 대상으로 `subscriptions/listen` POST를 보내면 로컬 가짜 서버가 요청을 받지 않고, 응답이 값 표의 JSON-RPC 오류(`code` -32601, 같은 `id`)인 시험이 있다.
+- [ ] 같은 파일에 `text/event-stream`으로 ping만 계속 쓰는 가짜 로컬 서버를 두고 그 요청을 `forward`에 넣으면, 시한(시험에서는 줄인 값) 안에 돌아오고 `run/tunnel.log`에 `read cut` 줄이 생기는 시험이 있다.
+- [ ] 같은 파일에 일꾼 수만큼 그런 요청을 동시에 넣은 뒤에도 `/.well-known/oauth-authorization-server/t/<id>` 요청이 시한 안에 200으로 돌아오는 시험이 있다.
+- [ ] `git diff --stat master`에 `tunnel.py` - `test_tunnel.py` 말고는 엔진 파일이 없다.
+- [ ] 외부 접속을 껐다 켠 뒤 `curl -s -m 20 -X POST -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":7,"method":"subscriptions/listen","params":{}}' <공개 MCP URL>`을 10번 연달아 보내도, 이어서 보낸 `curl -s -m 20 -o /dev/null -w '%{http_code}' https://dira.im/.well-known/oauth-authorization-server/t/<id>`가 200이다(인증 없는 listen이 401이면 그 사실을 적고, 정적 토큰 `?key=`를 붙여 같은 판정을 한다).
+- [ ] Claude 설정의 커넥터 목록에서 `dira(hsol)`의 `연결`을 누르면 "로그인 서비스에 등록하지 못했습니다"가 뜨지 않고 dira 승인 대기로 넘어간다. 실패하면 그 화면과 오류 문구를 `## 결과`에 남기고, `resource`가 `dira.im`이라 어긋난다는 내용이면 커넥터 URL을 `https://dira.im/t/<id>/mcp`로 바꿔 다시 판정한 뒤 그 결과도 남긴다.
+
 ### P615. dira.im 사이트링크 후보 다섯 장을 내비와 푸터에 같은 이름으로 고정하고, 앵커 텍스트가 목적지를 말하게 한다 (요구 `89bf4a3d`, 왕복 0회)
 
 사람 요구(2026-12-10): 구글에서 "디라 dira"를 검색하면 dira.im이 1~3위에 나오지만 홈 결과 아래 사이트링크가 뜨지 않는다.
