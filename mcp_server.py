@@ -39,7 +39,9 @@ CAPS_NEW = dict(CAPS_STDIO, extensions={TASKS_EXT: {}})  # 2026-07-28은 subscri
 STDIO = False
 SUBID = "io.modelcontextprotocol/subscriptionId"
 WATCH_S = float(os.environ.get("DIRA_MCP_WATCH_S") or 2)
-SERVER_INFO = {"name": "dira-engine", "version": "1"}
+SERVER_INFO = {"name": "dira-engine", "version": "1", "title": "dira", "websiteUrl": "https://dira.im",
+               "icons": [{"src": "https://dira.im/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"]},
+                         {"src": "https://dira.im/apple-touch-icon.png", "mimeType": "image/png", "sizes": ["180x180"]}]}
 _out_lock = threading.Lock()  # stdio 쓰기는 write_line 하나로 모아 응답과 알림이 섞여도 줄이 깨지지 않게 한다
 JSON_MIME = "application/json"
 MAX_BODY = 8 * 1024 * 1024
