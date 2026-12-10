@@ -847,3 +847,8 @@ h1, h2, h3, h4, h5, h6, li, p { overflow-wrap: break-word; }
   }
   .dira-landing .eyebrow, .dira-landing .sig, .dira-landing .stats-note { font-size: 12px; }
 }
+
+/* P615 사이트링크 후보 다섯 장 - 좁은 화면에서는 footer 문서 열이 같은 링크를 회수한다. */
+@media (max-width: 1100px) {
+  .dira-landing header nav .btn-site { display: none; }
+}

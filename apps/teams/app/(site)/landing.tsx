@@ -447,7 +447,11 @@ export default function Landing({
       {/* ② 640 이하에서 `매뉴얼`을 걷는다 — 이 페이지에서 회수된다(footer §문서 열.
           §비주얼 §46 ③). `btn-manual`은 풀 모드에서만 붙는다 — 랜딩-only 헤더(넷 이하)는
           이 접힘 규칙 밖이다. */}
+      <a className="btn btn-site" href={lp("/docs/what-is-dira")}>{t("landing.nav.siteWhatIs")}</a>
+      <a className="btn btn-site" href={lp("/docs/install")}>{t("landing.nav.siteInstall")}</a>
+      <a className="btn btn-site" href={lp("/docs/first-ticket")}>{t("landing.nav.siteFirst")}</a>
       <a className={fullMode ? "btn btn-manual" : "btn btn-manual-lo"} href={lp("/docs/")}>{t("landing.nav.manualLink")}</a>
+      <a className="btn btn-site" href={lp("/docs/troubleshooting")}>{t("landing.nav.siteTrouble")}</a>
       {/* 들어오는 링크 둘 중 하나(DESIGN.md §페르소나 마켓 §화면 - 다이얼로그로 연다). 페이지
           이동 대신 `MarketDialog`를 연다(티켓 `71c41084`) — 랜딩-only에서는 마켓 저장소가
           없어 `fullMode`에서만 붙이는 것은 그대로다. */}
@@ -627,7 +631,7 @@ export default function Landing({
       `.gallery` 밖이라 `figure`는 margin 0이다 — 위 `.body`와 **같은 인라인 24**를 준다
       (새 CSS 규칙 0). `.zoom`은 갤러리 셋과 같은 부품이다(§랜딩 §갤러리 ③ — 라이트박스 0). */}
   <figure style={{ marginTop: 24 }}>
-    <a className="zoom" href="/shots/10-archiving.png" target="_blank" rel="noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/10-archiving.png" loading="lazy" alt={t("landing.archiving.shotAlt")} width="1368" height="300"/></a>
+    <a className="zoom" href="/shots/10-archiving.png" target="_blank" rel="nofollow noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/10-archiving.png" loading="lazy" alt={t("landing.archiving.shotAlt")} width="1368" height="300"/></a>
     <figcaption>{t("landing.archiving.shotCaption")}</figcaption>
   </figure>
   <p className="arrows"><a href={lp("/docs/ontology")}>{t("landing.archiving.arrowLink")}</a></p>
@@ -650,7 +654,7 @@ export default function Landing({
       때의 `/`»고 그것이 설치 후 첫 화면이다(로드맵 §P235-1). alt는 `docs/first-ticket.md:14`가
       이미 쓰던 문장에서 이 절이 가리키는 것만 남겼다. 자리·간격은 위 절과 같다. */}
   <figure style={{ marginTop: 24 }}>
-    <a className="zoom" href="/shots/08-onboarding.png" target="_blank" rel="noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/08-onboarding.png" loading="lazy" alt={t("landing.noAccount.shotAlt")} width="1600" height="700"/></a>
+    <a className="zoom" href="/shots/08-onboarding.png" target="_blank" rel="nofollow noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/08-onboarding.png" loading="lazy" alt={t("landing.noAccount.shotAlt")} width="1600" height="700"/></a>
     <figcaption>{t("landing.noAccount.shotCaption")}</figcaption>
   </figure>
   <p className="arrows"><a href={lp("/docs/analytics")}>{t("landing.noAccount.arrowLink")}</a></p>
@@ -673,19 +677,19 @@ export default function Landing({
 <section className="wrap reveal no-hi">
   <div className="gallery">
     <figure>
-      <a className="zoom" href="/shots/barge.gif" target="_blank" rel="noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/barge.gif" loading="lazy" alt={t("landing.gallery.bargeAlt")} width="928" height="672"/></a>
+      <a className="zoom" href="/shots/barge.gif" target="_blank" rel="nofollow noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/barge.gif" loading="lazy" alt={t("landing.gallery.bargeAlt")} width="928" height="672"/></a>
       <figcaption>
         {t("landing.gallery.bargeCaption")}
       </figcaption>
       <p className="arrows"><a href={lp("/docs/barge-in")}>{t("landing.gallery.bargeArrowLink")}</a></p>
     </figure>
     <figure>
-      <a className="zoom" href="/shots/07-qa-thread.png" target="_blank" rel="noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/07-qa-thread.png" loading="lazy" alt={t("landing.gallery.qaAlt")} width="1440" height="904"/></a>
+      <a className="zoom" href="/shots/07-qa-thread.png" target="_blank" rel="nofollow noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/07-qa-thread.png" loading="lazy" alt={t("landing.gallery.qaAlt")} width="1440" height="904"/></a>
       <figcaption>{t("landing.gallery.qaCaption")}</figcaption>
       <p className="arrows"><a href={lp("/docs/requirements#" + (locale === "en" ? "asking-back-and-awaiting-answer" : "되묻기와-답변-대기"))}>{t("landing.gallery.qaArrowLink")}</a></p>
     </figure>
     <figure>
-      <a className="zoom" href="/shots/04-ticket-running.png" target="_blank" rel="noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/04-ticket-running.png" loading="lazy" alt={t("landing.gallery.runningAlt")} width="1600" height="1254"/></a>
+      <a className="zoom" href="/shots/04-ticket-running.png" target="_blank" rel="nofollow noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/04-ticket-running.png" loading="lazy" alt={t("landing.gallery.runningAlt")} width="1600" height="1254"/></a>
       <figcaption>{t("landing.gallery.runningCaption")}</figcaption>
       <p className="arrows"><a href={lp("/docs/screens#" + (locale === "en" ? "the-ticket-page" : "티켓-상세"))}>{t("landing.gallery.runningArrowLink")}</a></p>
     </figure>
@@ -696,7 +700,7 @@ export default function Landing({
         ①과 같이 상태가 아닌 것이다. 앞 셋과의 간격 24는 `landing.css` 갤러리 주석 ⑤
         (`.gallery figure:last-child`의 margin-top)가 준다. */}
     <figure style={{ gridColumn: "1 / -1" }}>
-      <a className="zoom" href="/shots/09-ontology.png" target="_blank" rel="noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/09-ontology.png" loading="lazy" alt={t("landing.gallery.ontologyAlt")} width="1600" height="912"/></a>
+      <a className="zoom" href="/shots/09-ontology.png" target="_blank" rel="nofollow noopener" title={t("landing.gallery.openOriginal")}><img className="shot" src="/shots/09-ontology.png" loading="lazy" alt={t("landing.gallery.ontologyAlt")} width="1600" height="912"/></a>
       <figcaption>{t("landing.gallery.ontologyCaption")}</figcaption>
       <p className="arrows"><a href={lp("/docs/ontology")}>{t("landing.archiving.arrowLink")}</a></p>
     </figure>
@@ -846,8 +850,11 @@ export default function Landing({
       <div className="fcol">
         <h4>{t("landing.footer.docsHeading")}</h4>
         <ul>
+          <li><a href={lp("/docs/what-is-dira")}>{t("landing.nav.siteWhatIs")}</a></li>
+          <li><a href={lp("/docs/install")}>{t("landing.nav.siteInstall")}</a></li>
+          <li><a href={lp("/docs/first-ticket")}>{t("landing.nav.siteFirst")}</a></li>
           <li><a href={lp("/docs/")}>{t("landing.nav.manualLink")}</a></li>
-          <li><a href={lp("/docs/install")}>{t("landing.nav.installGuide")}</a></li>
+          <li><a href={lp("/docs/troubleshooting")}>{t("landing.nav.siteTrouble")}</a></li>
           <li><a href="https://github.com/proofer-tech/dira#readme">README</a></li>
           <li><a href="https://github.com/proofer-tech/dira/tree/master/templates">{t("landing.footer.templatesLink")}</a></li>
         </ul>

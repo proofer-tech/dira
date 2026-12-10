@@ -2952,6 +2952,10 @@ export const ko: Record<string, string> = {
   "landing.banner.text": "자동 업데이트를 켜고 최신 버전(v{count})의 dira를 써보세요!",
   "landing.banner.releasesLink": "릴리스 보기",
 
+  "landing.nav.siteWhatIs": "디라란?",
+  "landing.nav.siteInstall": "설치",
+  "landing.nav.siteFirst": "첫 프로젝트 만들기",
+  "landing.nav.siteTrouble": "트러블슈팅",
   "landing.nav.manualLink": "매뉴얼",
   "landing.nav.createLabel": "새로 만들기",
   "landing.nav.downloadAppLabel": "앱 다운로드",
@@ -6169,6 +6173,10 @@ export const en: Record<string, string> = {
   "landing.banner.text": "Turn on auto-update and run the newest dira (v{count})!",
   "landing.banner.releasesLink": "See the releases",
 
+  "landing.nav.siteWhatIs": "What is dira?",
+  "landing.nav.siteInstall": "Install",
+  "landing.nav.siteFirst": "Create your first project",
+  "landing.nav.siteTrouble": "Troubleshooting",
   "landing.nav.manualLink": "Manual",
   "landing.nav.createLabel": "New project",
   "landing.nav.downloadAppLabel": "Download the app",

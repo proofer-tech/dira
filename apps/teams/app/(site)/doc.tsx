@@ -240,9 +240,13 @@ export function Shell({
         <nav className="nav-menu">
           {/* 매뉴얼 밖(`/privacy`·`/terms`)에서는 켜지지 않는다 — 기본 테마의 `activeMatch`가
               그 링크의 경로(`/docs/`)라 두 장에서 활성 항목이 0이었다. */}
+          <a href={lp("/docs/what-is-dira")}>{t(locale, "landing.nav.siteWhatIs")}</a>
+          <a href={lp("/docs/install")}>{t(locale, "landing.nav.siteInstall")}</a>
+          <a href={lp("/docs/first-ticket")}>{t(locale, "landing.nav.siteFirst")}</a>
           <a className={path.startsWith("/docs") ? "on" : undefined} href={lp("/docs/")}>
             {t(locale, "landing.nav.manualLink")}
           </a>
+          <a href={lp("/docs/troubleshooting")}>{t(locale, "landing.nav.siteTrouble")}</a>
           {/* 매뉴얼 → 기능(§상호 링크). 22장 + privacy + terms가 같은 셸이라 여기 한 곳에
               넣으면 25장에 뜬다. 랜딩-only에는 이 자리가 없다 — §홈의 히어로 목록 절과
               같은 버튼이라 href도 그 앵커와 같다. */}
