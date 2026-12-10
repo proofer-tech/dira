@@ -267,7 +267,11 @@ dist 스크립트가 electron-builder 앞에서 이 파일을 돌린다. 하나�
 
     def referenced(tick_text):
         # ponytail: 정규식 스캔. 변수로 조립한 이름($CODE/$f)은 못 잡으니 그런 파일은 명시 목록으로 옮긴다
-        return sorted(set(re.findall(r'\$CODE/([A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:py|sh|example))', tick_text)))
+        names = set(re.findall(r'\$CODE/([A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:py|sh|example))', tick_text))
+        # P476 굽기 목록(for f in ... ; do)은 $CODE/$f라 위 스캔에 안 잡힌다. keepalive는 이 파일들을 번들 엔진 옆에서 찾는다
+        for m in re.finditer(r'for f in (mcp_server\.py[^;]*);', tick_text):
+            names.update(m.group(1).split())
+        return sorted(names)
 
 
     def bundled(pkg):
