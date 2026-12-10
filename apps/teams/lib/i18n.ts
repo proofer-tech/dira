@@ -3007,14 +3007,14 @@ export const ko: Record<string, string> = {
     "진행 기록이 도구 호출을 한 줄씩 늘려 가는 동안 아래 입력창에 «정렬은 최신순으로 해 줘»를 치고 보내기를 누르자, 그 문장이 «사람» 말풍선으로 기록에 들어갑니다. 세션이 정렬 기준을 바꾸겠다고 답하고, 이어서 Edit 호출로 코드를 고칩니다.",
   "landing.gallery.bargeCaption":
     '"그럴 수 있죠 이해해요, 어떻게 사람이 완벽할까요?" 반드시 완벽한 요구사항을 줄 필요가 없습니다. 가볍게 요구하고 작업 중에도 참견할 수 있습니다.',
-  "landing.gallery.bargeArrowLink": "도는 세션에 말 걸기",
+  "landing.gallery.bargeArrowLink": "도는 Claude Code 세션에 말 걸기",
   "landing.gallery.qaAlt": "완료된 티켓 상세의 진행 기록. 세션 기록 로그 아래 오른쪽에 사람이 쓴 «답변 1» 말풍선(1.(a))이 붙어 있고, 오른쪽 단에는 frontmatter 표와 관계, 요구사항이 있습니다.",
   "landing.gallery.qaCaption": "어련히 모르면 물어보지 않겠어요? 에이전트들도 일하다 모르는 게 생기면 물어봅니다. 질문에 대답해주세요. 그럼 또 알아서 하러 갑니다.",
-  "landing.gallery.qaArrowLink": "문의 · 답변",
+  "landing.gallery.qaArrowLink": "요구사항 접수: 되묻기와 답변 대기",
   "landing.gallery.runningAlt": "진행중 티켓 상세. 왼쪽 위에 할당 해제 버튼이 달린 잠금 안내, 그 아래 계획 단계 네 줄이 선 진행 기록과 도는 세션에 말 거는 입력창, 다시 그 아래 본문의 Goal과 Done when 체크리스트가 있습니다. 오른쪽 단에는 frontmatter 표와 관계, 요구사항이 있습니다.",
   "landing.gallery.runningCaption":
     "일이 어떻게 흘러가는지 티켓 단위로 들여다볼 수 있습니다. 생각과 다른 방향으로 가고 있으면 티켓을 할당 해제해 중단시킵니다. 아직 시작하지 않은 티켓은 본문을 고쳐 원하는 방향을 자세히 적어 둘 수도 있습니다.",
-  "landing.gallery.runningArrowLink": "업무 투명성",
+  "landing.gallery.runningArrowLink": "화면 소개: 티켓 상세",
   "landing.gallery.ontologyAlt":
     "온톨로지 화면. 제목 아래에 카드가 든 폴더 경로가 회색 한 줄로 있고, 그 아래는 왼쪽이 카드 파일트리, 오른쪽이 고른 파일 _ontology/SCHEMA.md를 위지윅으로 연 편집기입니다. 트리에서는 그 파일이 든 _ontology만 펴져 있습니다.",
   "landing.gallery.ontologyCaption": "티켓이 끝날 때마다 그 일에서 추린 사실이 한 장씩 여기 쌓입니다. 프로젝트 폴더 안에 마크다운으로 남아서 다음 세션도 사람도 같은 폴더를 열어 봅니다.",
@@ -3066,9 +3066,9 @@ export const ko: Record<string, string> = {
   "landing.install.item1Mid": "열을 눌러 바꿉니다. 참견은",
   "landing.install.item1Suffix": "에만 있고 세션 스트림은 claude와 grok에 있습니다. 앱은 Apple Silicon 맥에서만 돕니다",
   "landing.install.item2Bold": "화면 없이 엔진만 돌릴 수도 있습니다.",
-  "landing.install.item2Prefix": "Linux에서 굴리거나 화면이 필요 없으면 레포를 직접 받는",
-  "landing.install.item2LinkText": "그 갈래",
-  "landing.install.item2Suffix": "로 가세요",
+  "landing.install.item2Prefix": "Linux에서 굴리거나 화면이 필요 없으면",
+  "landing.install.item2LinkText": "설치 가이드의 앱 없이 엔진만 쓰는 법",
+  "landing.install.item2Suffix": "을 따라 레포를 직접 받으세요",
   "landing.install.fullGuideLink": "전체 설치 가이드",
   "landing.install.firstTicketLink": "첫 프로젝트 만들기",
   "landing.install.cronOnlyLink": "엔진만으로 돌리기",
@@ -6219,21 +6219,21 @@ export const en: Record<string, string> = {
   "landing.archiving.shotAlt":
     "The Open, In progress and Done lanes of the dira board. Open and In progress are empty. The second card in Done, a732ce19, carries a filing-cabinet icon and an «Archiving» line in its bottom row, with the worker chip w2 at the far right. The card above it, 3f81d0c4, has no such line.",
   "landing.archiving.shotCaption": "That line is a link. Press it and you land on the archive ticket, where you can see how far its worker has got.",
-  "landing.archiving.arrowLink": "Archiving and the ontology",
+  "landing.archiving.arrowLink": "Archiving and ontology",
 
   "landing.gallery.openOriginal": "Open at full size",
   "landing.gallery.bargeAlt":
     "While the progress record adds one tool call after another, a line asking to sort newest first is typed into the box below and Send is pressed, and that sentence enters the record as a «Person» bubble. The session replies that it will change the sort order, then goes on to fix the code with an Edit call.",
   "landing.gallery.bargeCaption":
     "\"Fair enough, nobody's perfect.\" Your request doesn't have to be perfect. Ask loosely, and interject while the work is running.",
-  "landing.gallery.bargeArrowLink": "Talking to a running session",
+  "landing.gallery.bargeArrowLink": "Talk to a running Claude Code session",
   "landing.gallery.qaAlt": "The progress record on a finished ticket page. Below the session's log lines, an «Answer 1» bubble written by a person (1.(a)) sits on the right, and the right column holds the frontmatter table, relations and the requirement.",
   "landing.gallery.qaCaption": "Of course they ask when they don't know. Agents run into things they can't decide, and then they ask. Answer the question and they go straight back to work.",
-  "landing.gallery.qaArrowLink": "Asking back and answering",
+  "landing.gallery.qaArrowLink": "Submit a request: asking back and awaiting an answer",
   "landing.gallery.runningAlt": "An in-progress ticket page. Top left is the lock notice with an Unassign button; below it the progress record with four plan steps and the box for talking to the running session; below that the body's Goal and Done when checklist. The right column holds the frontmatter table, relations and the requirement.",
   "landing.gallery.runningCaption":
     "You can look into the work one ticket at a time. If it's heading somewhere you didn't mean, unassign the ticket and it stops. On a ticket that hasn't started yet, edit the body and spell out the direction you want.",
-  "landing.gallery.runningArrowLink": "Work you can see",
+  "landing.gallery.runningArrowLink": "The screens: the ticket page",
   "landing.gallery.ontologyAlt":
     "The ontology screen. Under the title, one grey line gives the path of the folder holding the cards. Below it the card file tree is on the left, and on the right an editor has the selected file _ontology/SCHEMA.md open in rich text. In the tree only the _ontology directory holding that file is open.",
   "landing.gallery.ontologyCaption": "Every time a ticket ends, the facts picked out of that job pile up here, one card at a time. They stay as markdown inside the project folder, so the next session and you open the same place.",
@@ -6287,12 +6287,12 @@ export const en: Record<string, string> = {
   "landing.install.item1Mid": "column on the workers screen to change it. Interject is on",
   "landing.install.item1Suffix": " only, and the session stream is on claude and grok. The app runs on Apple Silicon Macs only",
   "landing.install.item2Bold": "You can also run the engine alone, with no screen.",
-  "landing.install.item2Prefix": "On Linux, or when you don't need a screen, follow",
-  "landing.install.item2LinkText": "the route that gets the repo directly",
+  "landing.install.item2Prefix": "On Linux, or when you don't need a screen, get the repo directly with",
+  "landing.install.item2LinkText": "the install guide's section on running the engine without the app",
   "landing.install.item2Suffix": ".",
   "landing.install.fullGuideLink": "Full install guide",
   "landing.install.firstTicketLink": "Create your first project",
-  "landing.install.cronOnlyLink": "Running the engine alone",
+  "landing.install.cronOnlyLink": "Run the engine alone with crontab",
 
   "landing.plan.eyebrow": "Plans",
   "landing.plan.cycleResumeAriaLabel": "Resume the plan card cycle",
