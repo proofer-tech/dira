@@ -200,15 +200,14 @@ MCP로 티켓을 만든 뒤에도 그 티켓이 어떻게 되는지 같은 대�
 
 | 호스트가 지원하는 것 | 받는 방법 |
 |---|---|
-| MCP 규격 `2026-07-28`과 tasks 확장(`io.modelcontextprotocol/tasks`) | [작업 핸들 따라가기](#작업-핸들-따라가기) |
+| MCP 규격 `2026-07-28`과 tasks 확장(`io.modelcontextprotocol/tasks`) | [링크로 작업 따라가기](#링크로-작업-따라가기) |
 | 리소스 구독. 이전 규격(`2025-06-18` `2025-11-25`)이면 stdio로 붙였을 때만 해당합니다 | [리소스 구독](#리소스-구독) |
 | 둘 다 없거나, 이전 규격 호스트를 HTTP로 붙였을 때 | [도구로 폴링](#도구로-폴링) |
 
 어디에 해당하는지는 호스트 문서에서 지원하는 MCP 규격 버전과 "tasks", "resource subscriptions" 항목을
-찾아 보면 압니다. 문서로 가리기 어려우면 `ticket_create`를 한 번 불러 응답을 봅니다. 응답이
-`"resultType": "task"`와 `task` 객체로 오면 첫째 경우입니다. 평소처럼 결과 JSON이 오고 끝에
-`dira://ticket/...` 링크(`resource_link`)가 붙어 있으면 호스트가 tasks 확장을 선언하지 않은 것입니다.
-이때는 그 링크를 구독할 수 있느냐가 둘째와 셋째를 가릅니다.
+찾아 보면 압니다. 도구 응답으로는 가릴 수 없습니다. 어느 호스트에서 불러도 `ticket_create`는 같은 결과
+JSON을 돌려주고, 끝에 그 티켓의 `dira://ticket/...` 링크(`resource_link`)를 붙입니다. 세 방법 모두 이
+링크에서 시작합니다.
 
 셋째 방법은 어느 호스트에서나 됩니다. 앞의 두 방법이 되는지 확신이 서지 않으면 `ticket_wait`부터 쓰세요.
 
@@ -246,35 +245,44 @@ MCP로 티켓을 만든 뒤에도 그 티켓이 어떻게 되는지 같은 대�
 같은 내용이 `structuredContent`에 `{hash, state, result, followups}`로도 실립니다. 후속 티켓의 상태도
 알고 싶으면 그 링크를 같은 방법으로 다시 따라가면 됩니다.
 
-#### 작업 핸들 따라가기
+#### 링크로 작업 따라가기
 
 호스트가 요청의 `_meta`에 `io.modelcontextprotocol/protocolVersion: "2026-07-28"`을 싣고, 요청의
 `clientCapabilities.extensions`에 `io.modelcontextprotocol/tasks`를 선언하면 이 방법을 씁니다.
-선언하지 않은 요청에는 작업 핸들을 돌려주지 않습니다. 이 경우 도구 셋이 평소 결과 대신 작업 핸들을
-돌려줍니다.
+도구 결과에 붙은 `resource_link`의 URI가 그 티켓의 작업 ID(`taskId`)입니다. 링크가 붙는 도구는
+이렇습니다.
 
-| 도구 | 핸들이 가리키는 티켓 |
+| 도구 | 링크가 가리키는 티켓 |
 |---|---|
 | `ticket_create` | 만든 티켓 |
 | `ticket_answer` | 답을 단 원래 티켓 |
-| `dispatch_now`(워커를 지금 띄웁니다) | `hash`로 지목한 티켓. `hash`를 빼면 핸들 없이 평소 결과가 옵니다 |
+| `dispatch_now`(워커를 지금 띄웁니다) | `hash`로 지목한 티켓. `hash`를 빼면 링크가 붙지 않습니다 |
+| `ticket_append` `ticket_done` `unassign` | 인자 `hash`로 지목한 티켓 |
 
-핸들은 이렇게 생겼습니다.
+`ticket_create`의 결과는 이렇게 끝납니다.
 
 ```json
-{"resultType": "task",
- "task": {"taskId": "dira://ticket/caff757c?root=%2FUsers%2F<나>%2FProjects%2Fapp%2F.dira",
-          "ticketHash": "caff757c", "status": "working",
-          "statusMessage": "대기 - 아직 워커가 안 잡았다",
-          "ttlMs": null, "pollIntervalMs": 5000}}
+{"content": [
+  {"type": "text", "text": "{\"hash\": \"caff757c\", ...}"},
+  {"type": "resource_link",
+   "uri": "dira://ticket/caff757c?root=%2FUsers%2F<나>%2FProjects%2Fapp%2F.dira",
+   "name": "caff757c"}],
+ "isError": false}
 ```
 
-호스트는 `taskId`를 그대로 들고 `tasks/get`을 불러 상태를 다시 읽습니다. `pollIntervalMs`가 5000이므로
-5초에 한 번이면 충분합니다. 기다리지 않고 바뀔 때만 받으려면 `subscriptions/listen`의
-`notifications.taskIds`에 `taskId`를 넣습니다. 그러면 상태가 바뀔 때마다 `notifications/tasks`로 작업
-상태 전체가 옵니다. tasks 확장을 선언하지 않은 요청에서 `taskIds`를 신청하면 오류(-32021)가 납니다.
+호스트는 `uri`를 그대로 `taskId`에 넣어 `tasks/get`을 부릅니다.
 
-`taskId`는 티켓 해시와 큐 루트를 담은 URI라서 만료되지 않고(`ttlMs`가 `null`), MCP 서버가 다시 떠도
+```json
+{"jsonrpc": "2.0", "id": 7, "method": "tasks/get",
+ "params": {"taskId": "dira://ticket/caff757c?root=%2FUsers%2F<나>%2FProjects%2Fapp%2F.dira"}}
+```
+
+응답은 [상태 넷](#상태-넷)의 작업 상태입니다. `pollIntervalMs`가 5000이므로 5초에 한 번 부르면
+충분합니다. 바뀔 때만 받으려면 `subscriptions/listen`의 `notifications.taskIds`에 같은 URI를 넣습니다.
+그러면 상태가 바뀔 때마다 `notifications/tasks`로 작업 상태 전체가 옵니다. tasks 확장을 선언하지 않은
+요청에서 `taskIds`를 신청하면 오류(-32021)가 납니다.
+
+이 URI는 티켓 해시와 큐 루트를 담고 있어서 만료되지 않고(`ttlMs`가 `null`), MCP 서버가 다시 떠도
 그대로 통합니다. `tasks/cancel`은 빈 응답만 돌려주고 티켓은 건드리지 않습니다. 티켓은 큐에 그대로
 남아 워커가 계속 처리합니다.
 
