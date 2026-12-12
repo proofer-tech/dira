@@ -9033,9 +9033,9 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P618-1 | 엔진 - `mcp_server.py` `handle_old`의 도구 결과 바꿔치기를 없앤다(결정 1) + `test_mcp_server.py` P571-5 시험을 결정 1 - 2로 고친다 | developer | - | 발행 예정 |
-| P618-2 | 매뉴얼 `apps/teams/docs/mcp.md` - 도구 결과가 작업 핸들로 오는 경우를 지우고, `resource_link` URI로 작업을 따라가는 법으로 고친다(결정 3, 한국어) | writer | - | 발행 예정 |
-| P618-3 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P618-1, P618-2 | 발행 예정 |
+| P618-1 | 엔진 - `mcp_server.py` `handle_old`의 도구 결과 바꿔치기를 없앤다(결정 1) + `test_mcp_server.py` P571-5 시험을 결정 1 - 2로 고친다 | developer | - | 발행 `f943c4be` |
+| P618-2 | 매뉴얼 `apps/teams/docs/mcp.md` - 도구 결과가 작업 핸들로 오는 경우를 지우고, `resource_link` URI로 작업을 따라가는 법으로 고친다(결정 3, 한국어) | writer | - | 발행 `fc0ee837` |
+| P618-3 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P618-1, P618-2 | 발행 `75af4ab4` |
 
 #### 수용조건
 
