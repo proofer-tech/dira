@@ -564,8 +564,11 @@ def tu(h):
 
 # 3: 핸들 반환, 미선언이면 기존 결과
 r = tool5("ticket_create", hash="7a5c0001", fm={"title": "h", "kind": "work", "persona": "developer"}, body="## Goal\nx")
-assert r["resultType"] == "task" and r["task"]["taskId"] == tu("7a5c0001") and r["task"]["status"] == "working", r
-assert "7a5c0001" in r["_meta"]["io.modelcontextprotocol/model-immediate-response"], r
+assert r["resultType"] == "complete" and "task" not in r and r["content"][0]["type"] == "text", r
+link = [c for c in r["content"] if c["type"] == "resource_link"]
+assert link and link[0]["uri"] == tu("7a5c0001"), r
+g = R5("tasks/get", taskId=link[0]["uri"])["result"]
+assert g["status"] == "working" and g["taskId"] == link[0]["uri"], g
 r = tool5("ticket_create", UNDECL, hash="7a5c0002", fm={"title": "h", "kind": "work", "persona": "developer"}, body="## Goal\nx")
 assert r["resultType"] == "complete" and "task" not in r and r["content"][0]["type"] == "text", r
 assert tool5("ticket_create", hash="7a5c0002")["isError"] is True  # 실패는 핸들 없이 오류

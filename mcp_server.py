@@ -98,19 +98,6 @@ def declares_tasks(p):
     return isinstance(ext, dict) and TASKS_EXT in ext
 
 
-def task_handle_hash(p, out, err):
-    """핸들이 가리킬 티켓 해시. ticket_create는 만든 티켓, ticket_answer와 dispatch_now는 인자의 hash."""
-    if err or not isinstance(out, dict):
-        return None
-    a = p.get("arguments") or {}
-    return {"ticket_create": out.get("hash"), "ticket_answer": a.get("hash"),
-            "dispatch_now": a.get("hash")}.get(p.get("name"))
-
-
-def out_root(p):
-    return {"root": (p.get("arguments") or {}).get("root")}
-
-
 def handle_old(i, method, p):
     if method == "ping":
         return reply(i, {})
@@ -125,12 +112,6 @@ def handle_old(i, method, p):
             out, err, links = {"error": str(e)}, True, None
         except Exception as e:  # 도구 하나의 실패가 서버를 죽이지 않는다
             out, err, links = {"error": "%s: %s" % (type(e).__name__, e)}, True, None
-        h = task_handle_hash(p, out, err)
-        if h and declares_tasks(p):
-            t = mcp_tools.ticket_task(mcp_tools.get_root(out_root(p)), h)
-            return reply(i, {"resultType": "task", "task": t, "_meta": {
-                "io.modelcontextprotocol/model-immediate-response":
-                    "티켓 %s을 만들었고 상태는 작업 핸들(taskId)로 이어진다" % h}})
         content = [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]
         content += [{"type": "resource_link", "uri": u, "name": u.split("?")[0].rsplit("/", 1)[-1]} for u in links or []]
         return reply(i, {"content": content, "isError": err})
