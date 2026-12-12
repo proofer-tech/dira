@@ -9001,6 +9001,51 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P618. MCP 도구 호출은 언제나 완료 결과를 돌려준다 - 티켓이 만들어졌는데 클라이언트에 `Unsupported result type 'task'`가 뜨지 않는다 (요구 `20c500eb`, 왕복 0회)
+
+사람 요구(2026-12-13): *"Unsupported result type 'task' 뜨는데 티켓은 정상적으로 만들어진다고 합니다. 최근 콰이어리 프로젝트에서 발생함"*.
+
+#### 실측 - 2026-12-13 01:20
+
+- 문구의 출처는 MCP TypeScript SDK(2026-07-28 규격판)의 클라이언트다. Claude Code 2.1.337 바이너리와 `mcp-remote` 0.18.3 번들에
+  같은 코드가 있다. 클라이언트는 결과의 `resultType`이 `"task"`이면, 그 요청을 보낼 때 로컬 옵션 `allowTask: true`를 주었고
+  자기 capability에 `io.modelcontextprotocol/tasks`를 선언했을 때만 받는다. 둘 중 하나라도 없으면 이 오류로 요청을 실패시킨다.
+- `allowTask`는 클라이언트 안의 옵션이라 요청에 실리지 않는다. 서버가 보는 것은 요청 `_meta`의 `clientCapabilities`뿐이다.
+- Claude Code는 연결 capability에 tasks 확장을 선언하지만, 모델이 부르는 MCP 도구 호출에는 `disallowTasks: true`를 건다.
+- 서버(`mcp_server.py` `handle_old`)는 P571 결정 4에 따라 요청이 tasks 확장을 선언하면 `ticket_create` - `ticket_answer` -
+  `dispatch_now`의 결과를 `resultType: "task"`인 작업 핸들로 바꿔 돌려준다. 이 바꿔치기는 도구를 실행한 다음에 일어나므로
+  티켓은 이미 생겼고, 클라이언트는 실패로 받는다. 에이전트가 실패로 알고 다시 부르면 같은 티켓이 두 장 생긴다.
+- 정리: 선언은 "이 연결이 tasks를 안다"는 뜻일 뿐, "이 도구 호출의 결과를 핸들로 받겠다"는 뜻이 아니다. 서버는 요청만 보고 둘을
+  구분할 수 없다.
+
+#### 결정
+
+1. **`tools/call`은 선언과 무관하게 언제나 완료 결과(`resultType: "complete"`)를 돌려준다.** 도구 셋의 결과는 지금 선언하지 않은
+   요청이 받는 결과와 같다 - 결과 JSON 텍스트 + 그 티켓의 `resource_link`. P571 결정 4를 이 결정으로 대체한다.
+2. **tasks 확장의 나머지는 그대로 둔다.** `resource_link`의 URI가 곧 `taskId`이므로, 확장을 쓰는 클라이언트는 그 URI로
+   `tasks/get` - `tasks/update` - `tasks/cancel`을 부르고 `subscriptions/listen`의 `taskIds`로 `notifications/tasks`를 받는다.
+3. 엔진은 `mcp_server.py` - `test_mcp_server.py`만 고친다. 매뉴얼 `apps/teams/docs/mcp.md`의 "작업 핸들 따라가기" 절은 핸들을
+   도구 결과의 `resource_link`에서 얻는다는 내용으로 바뀐다.
+
+주도성 5 판단: P571 결정 4(선언하면 핸들을 돌려준다)를 사람에게 묻지 않고 뒤집는다. 실제 클라이언트(Claude Code)가 그 결정 때문에 실패하고, 실패가 부작용(티켓 생성) 뒤에 나서 중복 티켓을 부른다. 핸들이 담던 정보(`taskId`)는 `resource_link`로 그대로 전달되므로 잃는 기능이 없다.
+주도성 5 판단: 엔진 파일 `mcp_server.py`를 사람 승인 없이 고친다. 큐 상태 규칙과 도구 목록은 그대로고, P613 - P617과 같은 MCP 응답 층 수정이다.
+주도성 5 판단: 요구가 "콰이어리 프로젝트"를 짚었지만 원인은 프로젝트가 아니라 클라이언트 종류에 있다. dira MCP는 머신 전역 설정 하나(`dira mcp`)라 어느 프로젝트에서 불러도 같다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P618-1 | 엔진 - `mcp_server.py` `handle_old`의 도구 결과 바꿔치기를 없앤다(결정 1) + `test_mcp_server.py` P571-5 시험을 결정 1 - 2로 고친다 | developer | - | 발행 예정 |
+| P618-2 | 매뉴얼 `apps/teams/docs/mcp.md` - 도구 결과가 작업 핸들로 오는 경우를 지우고, `resource_link` URI로 작업을 따라가는 법으로 고친다(결정 3, 한국어) | writer | - | 발행 예정 |
+| P618-3 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P618-1, P618-2 | 발행 예정 |
+
+#### 수용조건
+
+- [ ] `python3 test_mcp_server.py`가 통과한다. 그 안에 tasks 확장을 선언한 2026-07-28 요청으로 `ticket_create`를 부르면 결과의 `resultType`이 `complete`이고 `content`에 텍스트와 `resource_link`가 있으며 `task` 키가 없는 시험이 있다.
+- [ ] 같은 파일에서 그 `resource_link`의 `uri`로 `tasks/get`을 부르면 `status`가 `working`이고 `taskId`가 그 `uri`와 같다.
+- [ ] `grep -n '"resultType": "task"' mcp_server.py`가 아무것도 내지 않는다.
+- [ ] `git diff --stat master`에 `mcp_server.py` - `test_mcp_server.py` 말고는 엔진 파일이 없다.
+- [ ] `grep -n 'resultType": "task"' apps/teams/docs/mcp.md`가 아무것도 내지 않고, 같은 문서에 `resource_link`의 URI로 `tasks/get`을 부르는 예가 있다.
+- [ ] 상주 MCP 서버가 새 코드로 뜬 뒤 Claude Code 세션에서 dira MCP `ticket_create`를 부르면 오류 없이 결과가 오고, 큐에 티켓이 한 장만 생긴다.
+
 ### P617. MCP 서버가 `initialize` 응답의 `serverInfo`에 dira 아이콘과 제목을 실어, 커넥터 화면이 머리글자 대신 dira 아이콘을 그릴 근거를 준다 (요구 `20c60183`, 왕복 0회)
 
 사람 요구(2026-12-10): *"mcp 로드하면 파비콘이 안보입니다"*. 첨부 `341d2e9e-image.png`는 Claude 설정의 커넥터 상세 화면이다.
@@ -11960,7 +12005,7 @@ timeout 인자 없이 실행하게 했다. 모델은 haiku였다.
    - `failed` - `cancelled`는 쓰지 않는다. 티켓 파일을 못 찾으면 `tasks/get`이 JSON-RPC 오류 -32602다.
      `tasks/cancel`은 빈 결과로 응답만 하고 티켓은 건드리지 않는다. 규격이 취소를 협조적(cooperative)이라
      정했고, 티켓 삭제는 큐 규약 밖이기 때문이다.
-4. **작업 핸들을 돌려주는 도구는 셋이다.** 클라이언트가 그 요청의 `clientCapabilities.extensions`에
+4. **(P618 결정 1로 대체 - 도구 호출은 언제나 완료 결과다.)** **작업 핸들을 돌려주는 도구는 셋이다.** 클라이언트가 그 요청의 `clientCapabilities.extensions`에
    `io.modelcontextprotocol/tasks`를 선언했을 때만 핸들을 돌려준다(규격 의무). 선언하지 않았으면 지금과 같은 결과에
    그 티켓의 `resource_link`만 덧붙인다.
 
