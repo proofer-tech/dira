@@ -9042,7 +9042,7 @@ P624-2가 P624-1에 걸린 이유는 판정할 그림과 빌드가 그 티켓에
 
 - [ ] `sips -g pixelWidth -g pixelHeight apps/tauri/src-tauri/icons/trayTemplate-tray.png`가 44와 44를 출력한다.
 - [ ] `grep -n 'include_bytes' apps/tauri/src-tauri/src/main.rs`에서 `create_tray`의 줄이 `trayTemplate-tray.png`를 가리킨다.
-- [ ] `cd apps/tauri && pnpm dev`(또는 `pnpm dist`의 `.app`)로 켜고 메뉴 막대를 `screencapture`로 찍으면, dira 아이콘 글리프의 높이가 옆 시스템 아이콘(제어 센터 - Wi-Fi 등)의 높이와 2pt 넘게 차이 나지 않는다.
+- [ ] `cd apps/tauri && pnpm dev`(또는 `pnpm dist`의 `.app`)로 켜고 메뉴 막대를 `screencapture`로 찍으면, dira 아이콘 글리프의 높이가 16pt(레티나 캡처에서 32 px)이고, 바로 옆에 붙은 아이콘 하나의 글리프 높이와 2pt 넘게 차이 나지 않는다. 제어 센터 - 검색처럼 떨어진 시스템 아이콘은 글리프 높이가 제각각(실측 12.5-13pt)이라 비교 대상이 아니다(근거: TC `95dc6b9e`, 피드백 `7485df26`).
 - [ ] 다크 모드와 라이트 모드에서 아이콘이 메뉴 막대 글자색을 따라간다(템플릿 유지).
 - [ ] `cd apps/tauri/src-tauri && cargo test`가 통과하고, `git diff master -- apps/teams tick.sh tickets.py`가 0줄이다.
 
