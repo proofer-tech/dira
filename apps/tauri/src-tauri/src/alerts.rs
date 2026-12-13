@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(ticket_url(O, "a b", "x.wip"), format!("{O}/p/a%20b/tickets/x.wip"));
     }
     #[test]
-    fn tray_items_match_electron() {
+    fn tray_items_match_old_shell() {
         assert_eq!(TRAY_ITEMS, ["열기", "-", "로그인 시 자동 실행", "남은 일이 있으면 잠자기 방지", "자동 업데이트", "-", "종료"]);
     }
 }

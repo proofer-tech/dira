@@ -730,7 +730,7 @@ mod tests {
     const FIX_EMPTY: &str = "djEwWPqFKFxszn7tEt3dOQuMHw==";
 
     #[test]
-    fn electron_ciphertext_decrypts_and_roundtrips() {
+    fn old_shell_ciphertext_decrypts_and_roundtrips() {
         use base64::Engine;
         let b = |s: &str| base64::engine::general_purpose::STANDARD.decode(s).unwrap();
         assert_eq!(v10_decrypt(b"fixture-password", &b(FIX1)).unwrap(), "ghp_고정값-123\n줄바꿈");
@@ -741,7 +741,7 @@ mod tests {
     }
 
     #[test]
-    fn electron_file_is_read_by_store() {
+    fn old_shell_file_is_read_by_store() {
         // Electron이 쓴 파일 형태(필드 이름과 base64 암호문)를 그대로 읽는다.
         let (dir, root) = (tmp().join("e"), project());
         let (real, key) = resolve_project(&root).unwrap();
