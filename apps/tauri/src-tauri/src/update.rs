@@ -1,6 +1,6 @@
 // 업데이트 (P619-7, 결정 6). Electron `main.ts`의 autoUpdater 블록(T1-T7, U2)을 `tauri-plugin-updater`로 옮긴 것이다.
 // 피드는 GitHub 릴리스의 `latest.json`이고 서명은 minisign(`TAURI_SIGNING_PRIVATE_KEY`)이다.
-// 렌더러와는 `window.dira.updateAction(action)`(초기화 스크립트가 만든다)과 `dira:update` 창 이벤트로 말한다(`update-toast.tsx`).
+// 렌더러와는 `window.dira.updateAction(action)`(P619-2의 다리 `BRIDGE_JS`)과 `dira:update` 창 이벤트로 말한다(`update-toast.tsx`).
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -10,16 +10,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-const FEED: &str = "https://github.com/proofer-tech/dira/releases/latest/download/latest.json";
 const POLL: Duration = Duration::from_secs(60 * 60);
-
-/// 렌더러가 `window.dira.updateAction`을 부르는 길. `window.dira`가 이미 있으면 그 위에 얹는다.
-pub const INIT_SCRIPT: &str = r#"(() => {
-  if (!window.__TAURI_INTERNALS__) return;
-  window.dira = Object.assign(window.dira || {}, {
-    updateAction: (action) => window.__TAURI_INTERNALS__.invoke("update_action", { action }),
-  });
-})();"#;
 
 pub struct State {
     port: u16,
@@ -139,6 +130,11 @@ async fn run_check(app: &AppHandle, manual: bool) -> Result<(), String> {
     *st.restart_asked.lock().unwrap() = false;
     *st.pending.lock().unwrap() = Some((update, bytes));
     surface(app, json!({"kind": "downloaded", "version": v}));
+    // 시험 훅(디버그 빌드 한정): 받자마자 설치하고 다시 뜬다. 렌더러의 `재시작` 클릭과 같은 길(`install_and_restart`)이다.
+    #[cfg(debug_assertions)]
+    if std::env::var("DIRA_UPDATE_SELFTEST").as_deref() == Ok("restart") {
+        install_and_restart(app);
+    }
     Ok(())
 }
 

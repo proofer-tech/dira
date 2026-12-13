@@ -6,6 +6,7 @@ mod alerts;
 mod env;
 mod setup;
 mod shell;
+mod update;
 mod vercel;
 
 use alerts::*;
@@ -145,12 +146,6 @@ fn save_layout(json: String) {
     if let Err(e) = std::fs::write(data_dir().join("layout.json"), ok) {
         eprintln!("[dira] layout.json을 못 썼습니다: {e}");
     }
-}
-
-/// P619-7이 채운다. 지금은 모든 액션에 null(업데이트 없음)이다.
-#[tauri::command]
-fn update_action(_action: String) -> Option<String> {
-    None
 }
 
 #[tauri::command]
@@ -1037,7 +1032,8 @@ fn main() {
     let (beat_port, beat) = start_beat_listener();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![pick_path, save_layout, update_action, close_tab_result])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![pick_path, save_layout, update::update_action, close_tab_result])
         .on_menu_event(|app, e| match e.id().as_ref() {
             "new-window" => { let _ = open_window(app); }
             "close" => close_tab_or_window(app),
@@ -1081,6 +1077,7 @@ fn main() {
             let mut boot = Url::parse("tauri://localhost/boot-shell.html").unwrap();
             boot.query_pairs_mut().append_pair("l", &q);
             let win = build_main_window(&handle, boot, (1280.0, 860.0))?;
+            update::init(&handle, port, data.clone());
 
             app.set_menu(build_menu(app.handle())?)?;
             create_tray(app.handle())?;

@@ -9047,6 +9047,20 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 | P619-9 | 전환 - 릴리스가 Tauri 산출물을 내고, `apps/desktop`의 Electron 의존성과 코드를 걷는다 | developer | P619-8 | 발행 `b9d9fafb` |
 | P619-10 | 매뉴얼과 릴리스 노트 - 설치와 업데이트, 첫 실행 키체인 동의(한국어) | writer | P619-9 | 발행 `158d7d14` |
 
+#### 실측 - 업데이트와 릴리스 (2026-12-13, P619-7 `44efe8ec`)
+
+- 업데이트 경로: 버전 9.0.1 디버그 `.app`이 로컬 `latest.json`(9.0.2)을 받아 minisign 서명을 확인하고, 설치한 뒤 다시 떴다.
+  `Info.plist`가 9.0.1에서 9.0.2로 바뀌었다. 렌더러의 `재시작` 클릭은 시험 훅(`DIRA_UPDATE_SELFTEST=restart`, 디버그 빌드 한정)이 같은 설치 함수를 불러 대신했다.
+  업데이트 상자 자체(`update-toast.tsx`)가 Tauri 창에서 뜨는지는 보지 못했다.
+- 서명과 공증: 릴리스 빌드 `.app`을 `scripts/release.sh`가 서명하고 공증하고 스테이플했다. `codesign --verify --deep --strict` 통과,
+  `spctl -a -vv`가 `accepted, source=Notarized Developer ID`(Hansol Lim, L9E4Y653DY)를 냈고 번들 안 node가 서버를 띄웠다.
+  제약: 에이전트 셸은 키체인 검색목록에 로그인 키체인이 없고 잠겨 있어 `codesign`이 `errSecInternalComponent`로 죽는다.
+  GUI 세션(Terminal.app)에서 돌리면 통과하므로 서명 단계는 `open -a Terminal <스크립트>`로 돌린다.
+- 업데이터 산출물은 번들러가 만든 서명 전 `.app.tar.gz`를 쓰지 못한다. 스테이플된 `.app`을 다시 묶어 `tauri signer sign`을 다시 해야 한다(`release.sh`가 한다).
+- Electron 사용자의 다리: 미측정. 이론상 경로는 마지막 Electron 릴리스의 `latest-mac.yml`이 Tauri `.app`을 담은 zip을 가리키는 것이다
+  (번들 식별자와 서명 팀이 같아 Squirrel.Mac의 서명 요구가 맞는다). 설치본 복사본으로 시험하려 했으나 재서명한 복사본이 기동 직후 종료되어 끝까지 가지 못했다.
+  확정 전까지 안전한 쪽은 내려받기 링크 알림이며, 후속 티켓으로 올렸다.
+
 #### 수용조건
 
 - [ ] `cd apps/tauri && pnpm dist`가 `.app`과 `.dmg`를 내고, 결정 8의 점검이 모두 통과한다. `.app` 크기를 Electron 산출물과 나란히 이 절에 적는다.

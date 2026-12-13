@@ -3,18 +3,43 @@
   "productName": "dira",
   "version": "1.2.94",
   "identifier": "dev.dira.desktop",
-  "build": { "frontendDist": "../web" },
+  "build": {
+    "frontendDist": "../web"
+  },
   "app": {
     "windows": [],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
-    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
     "category": "DeveloperTool",
-    "externalBin": ["binaries/node"],
-    "resources": { "../stage/": "./" },
-    "macOS": { "minimumSystemVersion": "11.0" }
+    "externalBin": [
+      "binaries/node"
+    ],
+    "resources": {
+      "../stage/": "./"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY1MkI3Qzc1MDRDNzg1NjUKUldSbGhjY0VkWHdyWlY5dGRzcEpPeTNRaVZEQkZRVEVrOXlGSDJZZWpUUXQvZnZCa1ZXTFhDNHkK",
+      "endpoints": [
+        "https://github.com/proofer-tech/dira/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
