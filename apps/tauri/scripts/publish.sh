@@ -132,5 +132,17 @@ if ! git push --atomic origin master --follow-tags; then
   fi
   exit 1
 fi
-gh release create "v$ver" "$dmg" "$tgz" "$latest" --title "v$ver" --generate-notes || exit 1
+# 전환 노트 판정: 이미 공개된(초안 아닌) 릴리스에 Tauri 자산 latest.json이 있으면 Tauri 첫 릴리스가 아니다.
+# Electron 릴리스는 latest-mac.yml만 올렸으므로 latest.json은 Tauri에만 있다. 첫 릴리스에만 노트를 맨 앞에 붙인다.
+# 조회가 실패하면 빈 목록으로 보여 노트가 붙는다(빠지는 것보다 한 번 더 붙는 쪽이 싸다).
+# ponytail: 시험용 TAURI_ASSET_NAMES로 조회를 대신할 수 있다. 릴리스가 수백 개가 되면 --paginate 비용을 본다.
+note_args="--generate-notes"
+names="${TAURI_ASSET_NAMES-$(gh api 'repos/{owner}/{repo}/releases' --paginate -q '.[] | select(.draft | not) | .assets[].name' 2>/dev/null)}"
+if ! printf '%s\n' "$names" | grep -qx 'latest.json'; then
+  note_args="--notes-file $here/release-notes/tauri-transition.md --generate-notes"
+  echo "Tauri 첫 공개 릴리스 - 전환 노트를 본문 앞에 붙인다."
+fi
+if [ -n "${PUBLISH_NOTES_DRYRUN:-}" ]; then echo "gh release create ... $note_args"; exit 0; fi
+# shellcheck disable=SC2086
+gh release create "v$ver" "$dmg" "$tgz" "$latest" --title "v$ver" $note_args || exit 1
 echo "v$ver 릴리스 완료 - GitHub Releases에 .dmg, .app.tar.gz, latest.json이 올라갔다."
