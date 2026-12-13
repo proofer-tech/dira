@@ -9001,6 +9001,51 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P624. 메뉴 막대의 dira 트레이 아이콘이 옆 아이콘보다 크다 - Electron 때의 16pt로 되돌린다 (요구 `b7152ec3`, 왕복 0회)
+
+사람 요구(2026-12-14): *"트레이 아이콘 너무 커요"*. 첨부한 메뉴 막대 캡처에서 dira 아이콘이 옆의 시스템 아이콘보다 눈에 띄게 크다.
+
+#### 실측 - 2026-12-14
+
+- Electron 셸(`c116b849^:apps/desktop/main.ts`)은 `nativeImage.createFromPath("trayTemplate.png")`를 썼다. 파일명 규약으로
+  `trayTemplate@2x.png`를 함께 집어서 아이콘은 16pt였다.
+- Tauri 셸(`apps/tauri/src-tauri/src/main.rs`의 `create_tray`)은 `Image::from_bytes(include_bytes!("../icons/trayTemplate@2x.png"))`로
+  32x32 px 한 장만 넘긴다. `Image`에는 배율 정보가 없어서 `tray-icon` 0.27은 이 그림을 배율 1(32pt)로 읽는다.
+- `tray-icon` 0.27(`platform_impl/macos/mod.rs`의 `MAX_ICON_HEIGHT = 22.0`)은 22pt보다 높은 그림을 22pt로 줄인다. 그래서 지금 아이콘은
+  메뉴 막대 높이 전체인 22pt로 그려진다. Electron 때보다 1.375배 크다.
+- `trayTemplate@2x.png`의 글리프는 32x32 캔버스를 여백 없이 꽉 채운다.
+
+#### 결정
+
+1. 트레이 그림을 44x44 px 투명 캔버스 한 장(`icons/trayTemplate-tray.png`)으로 새로 만들고, 가운데에 지금 `trayTemplate@2x.png`의 32x32 글리프를
+   픽셀 그대로 놓는다(사방 여백 6 px). `tray-icon`이 이것을 22pt로 줄이면 글리프는 16pt가 되어 Electron 때와 같고, 레티나에서 1pt = 2px라 흐려지지 않는다.
+2. `create_tray`는 새 파일을 `include_bytes!`한다. 템플릿(`icon_templated`)은 그대로다. 기존 `trayTemplate.png` - `@2x.png`는 지우지 않는다.
+3. 크기 회귀를 막는 `cargo test` 하나를 더한다: 새 PNG의 IHDR이 44x44이고, 불투명 픽셀의 경계 상자가 32x32이며 사방 여백이 6 px다.
+4. `apps/teams` 코드는 0줄이다. Tauri 셸(`apps/tauri/src-tauri/`)만 고친다.
+
+주도성 5 판단: 사람이 크기 목표를 주지 않았다. 셸을 옮기기 전에 문제가 없던 Electron의 16pt를 목표로 삼는다.
+주도성 5 판단: `tray-icon`이나 Tauri를 고쳐 배율을 넘기는 방식은 고르지 않는다. 의존성을 패치해야 하고, 그림 한 장으로 같은 결과가 나온다.
+
+#### 안 하는 것
+
+- 아이콘 모양 다시 그리기. 글리프는 그대로 두고 여백만 더한다.
+- Windows - Linux 트레이 모양 조정. 여백이 생겨 조금 작아지는 것 외에는 바꾸지 않는다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P624-1 | Tauri 셸 - 44x44 여백 트레이 그림, `create_tray`가 그것을 쓰게, 크기 `cargo test` | developer | - | 발행 `ea850b35` |
+| P624-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P624-1 | 발행 `a67ba668` |
+
+P624-2가 P624-1에 걸린 이유는 판정할 그림과 빌드가 그 티켓에서 생기기 때문이다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] `sips -g pixelWidth -g pixelHeight apps/tauri/src-tauri/icons/trayTemplate-tray.png`가 44와 44를 출력한다.
+- [ ] `grep -n 'include_bytes' apps/tauri/src-tauri/src/main.rs`에서 `create_tray`의 줄이 `trayTemplate-tray.png`를 가리킨다.
+- [ ] `cd apps/tauri && pnpm dev`(또는 `pnpm dist`의 `.app`)로 켜고 메뉴 막대를 `screencapture`로 찍으면, dira 아이콘 글리프의 높이가 옆 시스템 아이콘(제어 센터 - Wi-Fi 등)의 높이와 2pt 넘게 차이 나지 않는다.
+- [ ] 다크 모드와 라이트 모드에서 아이콘이 메뉴 막대 글자색을 따라간다(템플릿 유지).
+- [ ] `cd apps/tauri/src-tauri && cargo test`가 통과하고, `git diff master -- apps/teams tick.sh tickets.py`가 0줄이다.
+
 ### P623. 커맨드가 `트리거 하나 -> 액션 n개`의 흐름이 된다 - 트리거와 액션은 종류를 더할 수 있는 인터페이스다 (요구 `bb55459e`, 왕복 0회)
 
 사람 요구(2026-12-14): *"커맨드 UX를 n8n처럼 개선해주세요. 지금은 커맨드와 스케줄로 단순 속성으로 나뉘는데 그게 아니라
