@@ -4736,9 +4736,9 @@ function FlowLine({
   };
 }) {
   const t = useT();
-  const drag = useRef<number | null>(null);
-  const Connector = ({ at }: { at: number }) => (
-    <div className="flex flex-col items-center" aria-hidden={!edit}>
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const connector = (at: number) => (
+    <div key={`c${at}`} className="flex flex-col items-center" aria-hidden={!edit}>
       <span className="h-3 w-px bg-border" />
       {edit && (
         <Button
@@ -4756,7 +4756,7 @@ function FlowLine({
       <span className="h-3 w-px bg-border" />
     </div>
   );
-  const Card = ({
+  const card = ({
     icon: Icon,
     label,
     title,
@@ -4766,7 +4766,9 @@ function FlowLine({
     state,
     onClick,
     dragProps,
+    key,
   }: {
+    key?: string;
     icon: LucideIcon;
     label: string;
     title: string;
@@ -4796,62 +4798,58 @@ function FlowLine({
       </>
     );
     return onClick ? (
-      <button type="button" className={cls} aria-pressed={selected} onClick={onClick} {...dragProps}>
+      <button key={key} type="button" className={cls} aria-pressed={selected} onClick={onClick} {...dragProps}>
         {inner}
       </button>
     ) : (
-      <div className={cls}>{inner}</div>
+      <div key={key} className={cls}>{inner}</div>
     );
   };
   const trigUi = TRIGGER_UI[trigger.kind];
   return (
     <div className="flex flex-col items-stretch">
-      <Card
-        icon={trigUi?.icon ?? CircleHelp}
-        label={t("home.cmd.triggerCard")}
-        title={triggerTitle(trigger, t)}
-        summary={triggerNote ?? triggerSummary(trigger, t)}
-        selected={edit?.sel === "trigger"}
-        invalid={edit?.triggerInvalid}
-        onClick={edit ? () => edit.onSel("trigger") : undefined}
-      />
+      {card({
+        icon: trigUi?.icon ?? CircleHelp,
+        label: t("home.cmd.triggerCard"),
+        title: triggerTitle(trigger, t),
+        summary: triggerNote ?? triggerSummary(trigger, t),
+        selected: edit?.sel === "trigger",
+        invalid: edit?.triggerInvalid,
+        onClick: edit ? () => edit.onSel("trigger") : undefined,
+      })}
       {steps.map((s, i) => (
         <div key={s.key} className="flex flex-col items-stretch">
-          <Connector at={i} />
-          <Card
-            icon={(ACTION_UI[s.kind] ?? ACTION_UI.shell!).icon}
-            label={`${t("home.cmd.actionCard")} ${i + 1}`}
-            title={actionTitle(s.kind, t)}
-            summary={firstLineOf(s.body)}
-            selected={edit?.sel === s.key}
-            state={states?.[i] ?? null}
-            onClick={edit ? () => edit.onSel(s.key) : undefined}
-            dragProps={
-              edit
-                ? {
-                    draggable: true,
-                    onDragStart: (e) => {
-                      drag.current = i;
-                      e.dataTransfer.effectAllowed = "move";
-                    },
-                    onDragOver: (e) => e.preventDefault(),
-                    onDrop: (e) => {
-                      e.preventDefault();
-                      if (drag.current !== null) edit.onMove(drag.current, i);
-                      drag.current = null;
-                    },
-                    onDragEnd: () => {
-                      drag.current = null;
-                    },
-                  }
-                : undefined
-            }
-          />
+          {connector(i)}
+          {card({
+            icon: (ACTION_UI[s.kind] ?? ACTION_UI.shell!).icon,
+            label: `${t("home.cmd.actionCard")} ${i + 1}`,
+            title: actionTitle(s.kind, t),
+            summary: firstLineOf(s.body),
+            selected: edit?.sel === s.key,
+            state: states?.[i] ?? null,
+            onClick: edit ? () => edit.onSel(s.key) : undefined,
+            dragProps: edit
+              ? {
+                  draggable: true,
+                  onDragStart: (e) => {
+                    setDragFrom(i);
+                    e.dataTransfer.effectAllowed = "move";
+                  },
+                  onDragOver: (e) => e.preventDefault(),
+                  onDrop: (e) => {
+                    e.preventDefault();
+                    if (dragFrom !== null) edit.onMove(dragFrom, i);
+                    setDragFrom(null);
+                  },
+                  onDragEnd: () => setDragFrom(null),
+                }
+              : undefined,
+          })}
         </div>
       ))}
       {edit && (
         <>
-          <Connector at={steps.length} />
+          {connector(steps.length)}
           <Button type="button" size="xs" variant="outline" className="self-center" onClick={() => edit.onInsert(steps.length)}>
             <Plus /> {t("home.cmd.addAction")}
           </Button>
@@ -5212,11 +5210,12 @@ function CommandRows({
 }) {
   const t = useT();
   const locale = useLocale();
+  const [openedMs] = useState(() => Date.now());
   return (
     <SidebarMenu aria-label={t("home.schedulesLabel")}>
       {commands.map((c) => {
         const spec = c.editable ? c.spec : null;
-        const time = spec ? triggerRow(spec.trigger ?? { kind: "manual" }, t, locale, Date.now()) : t("home.cmd.notEditable");
+        const time = spec ? triggerRow(spec.trigger ?? { kind: "manual" }, t, locale, openedMs) : t("home.cmd.notEditable");
         return (
           <SidebarMenuItem key={c.id}>
             <SidebarMenuButton
