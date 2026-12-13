@@ -23,7 +23,7 @@ const COVERED: Record<string, string> = {
   saveProtocolAction: "protocol_save", createProtocolAction: "protocol_create", deleteProtocolAction: "protocol_delete",
   renameProtocolAction: "protocol_rename", createEpic: "epic_create", saveEpicReadmeAction: "epic_readme_save",
   deleteEpicMemoryAction: "epic_memory_delete", listCommandsAction: "command_list", createCommandAction: "command_create",
-  updateCommandAction: "command_update", deleteCommandAction: "command_delete", lastCommandRunAction: "command_last_run",
+  updateCommandAction: "command_update", deleteCommandAction: "command_delete", lastCommandRunAction: "command_last_run", resumeCommandAction: "command_resume",
   createSchedule: "schedule_create", deleteSchedule: "schedule_delete",
   // 이미 파이썬 MCP 도구가 있다
   registerProject: "mcp:project_register",

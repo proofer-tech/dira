@@ -8,7 +8,7 @@ import {
   createCommand, deleteCommand, listCommands, updateCommand,
   type CommandEntry, type CommandSpec,
 } from "@/lib/commands";
-import { readLastCommandRun } from "@/lib/home-session";
+import { readLastCommandRun, resumeCommand } from "@/lib/home-session";
 import { getProject } from "@/lib/projects";
 import { readFile } from "node:fs/promises";
 import { findClaude, readOtherEngineAuth, tokenPath } from "@/lib/auth";
@@ -49,6 +49,11 @@ export async function deleteCommandAction(projectId: string, id: string): Promis
 /** 몸통이 그리는 마지막 예약 실행(시각, 종료 코드, 로그 끝 200줄). 아직 안 돌았으면 null. */
 export async function lastCommandRunAction(projectId: string, id: string) {
   return readLastCommandRun(projectId, id);
+}
+
+/** 폭주로 멈춘 커맨드를 다시 켠다(DESIGN.md §P623 결정 6). 멈춘 사이의 이벤트는 따라잡지 않는다. */
+export async function resumeCommandAction(projectId: string, id: string): Promise<CommandResult> {
+  return run(projectId, async () => resumeCommand(projectId, id));
 }
 
 /** 이름 하나로 단계 / 환경변수 / 스케줄 초안을 만든다. 실패는 던지지 않고 `ok: false`로 돌려준다. */

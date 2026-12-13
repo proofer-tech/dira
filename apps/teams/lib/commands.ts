@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import type { Locale } from "./i18n.ts";
+import { judgeSchedule } from "./urls.ts";
 
 /** 트리거 설정. 종류마다 모양이 다르다. `raw`가 있으면 읽지 못한 줄(모르는 종류 등)이라 그대로 다시 쓴다. */
 export type Trigger = { kind: string; raw?: string; [k: string]: unknown };
@@ -16,6 +17,12 @@ export type CommandSpec = { name: string; steps: CommandStep[]; env: string[]; t
 export type CommandEntry =
   | { id: string; editable: true; spec: CommandSpec; extra: string }
   | { id: string; editable: false };
+
+/** 박동이 `due`에 주는 값. `armedMs`는 이 트리거를 처음 본 시각, `cursor`는 마지막으로 발화한 이벤트의 커서다. */
+export type DueCtx = { trigger: Trigger; nowMs: number; armedMs: number; cursor: string | undefined; queueRoot: string };
+/** 발화할 이벤트 하나. `env`는 결정 5의 값, `context`는 `DIRA_TRIGGER_CONTEXT`, `label`은 몸통의 트리거 카드 값이다.
+ *  `dropIfBusy`면 커맨드가 돌고 있을 때 버리고 커서만 올린다(스케줄), 아니면 커서를 안 올려 다음 박동이 잇는다. */
+export type TriggerEvent = { due: string; cursor: string; env: Record<string, string>; context: string; label: string; dropIfBusy?: boolean };
 
 /** 트리거 모듈 - 종류 하나가 파일 해석, 파일 쓰기, 요약을 맡는다(DESIGN.md §P623 결정 4).
  *  ponytail: 설정 칸 컴포넌트와 `due`는 P623-2 - P623-3이 이 인터페이스에 더한다. */
@@ -27,6 +34,8 @@ export type TriggerModule = {
   render(t: Trigger): string;
   omitLine?: boolean;
   summary(t: Trigger, locale: Locale): string;
+  /** 박동이 부른다. 발화할 이벤트를 오래된 순으로 돌려준다. 없으면 이 종류는 박동이 발화하지 않는다. */
+  due?(ctx: DueCtx): Promise<TriggerEvent[]>;
 };
 /** 액션 모듈. `render`는 표지 다음 줄들, `parse`는 블록 줄들 -> 본문이고 못 읽으면 `null`(shell로 보존). */
 export type ActionModule = {
@@ -59,8 +68,53 @@ registerTrigger({
     return t.when.trim();
   },
   summary: (t, l) => `${L(l, "스케줄", "Schedule")} ${String(t.when)}`,
+  async due({ trigger, nowMs, armedMs, cursor }) {
+    const last = cursor ? Date.parse(cursor) : NaN;
+    // armed 이전의 last는 값이 바뀌기 전 것이라 창의 시작으로 쓰지 않는다
+    const at = judgeSchedule({
+      when: String(trigger.when),
+      createdMs: armedMs,
+      lastDueMs: Number.isFinite(last) && last > armedMs ? last : null,
+      nowMs,
+    });
+    if (at === null) return [];
+    const iso = new Date(at).toISOString();
+    return [{ due: iso, cursor: iso, env: { DIRA_TRIGGER: "schedule", DIRA_TRIGGER_DUE: iso }, context: "", label: iso, dropIfBusy: true }];
+  },
 });
 const TICKET_EVENTS = ["created", "done"];
+const fmField = (text: string, key: string) => {
+  const head = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "";
+  return new RegExp(`^${key}:[ \\t]*(.*)$`, "m").exec(head)?.[1]!.trim().replace(/^(["'])(.*)\1$/, "$2") ?? "";
+};
+/** 큐 `tickets/`를 읽어 이벤트를 만든다(결정 6). 시각은 파일 mtime이고, `created`는 birthtime이 더 이르면 그것이다
+ *  (본문을 고쳐 mtime이 올라가도 다시 생성됨으로 안 세려고). 커서는 `<ms 15자리>:<해시>:<이벤트>`로 정렬된다.
+ *  ponytail: 매 박동 전체 readdir + 후보 stat. 티켓 수천 건이 되면 mtime 캐시. */
+async function ticketEvents({ trigger, armedMs, cursor, queueRoot }: DueCtx): Promise<TriggerEvent[]> {
+  const dir = path.join(queueRoot, "tickets");
+  const want = String(trigger.event);
+  const out: (TriggerEvent & { key: string })[] = [];
+  for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
+    const m = /^([0-9a-f]{8})(\.wip|\.done)?\.md$/.exec(name);
+    if (!m || (want === "done" && m[2] !== ".done")) continue;
+    const st = await fs.stat(path.join(dir, name)).catch(() => null);
+    if (!st) continue;
+    const ms = Math.floor(want === "created" ? Math.min(st.mtimeMs, st.birthtimeMs) : st.mtimeMs);
+    const key = `${String(ms).padStart(15, "0")}:${m[1]}:${want}`;
+    if (ms < armedMs || (cursor !== undefined && key <= cursor)) continue;
+    const text = await fs.readFile(path.join(dir, name), "utf8").catch(() => "");
+    const persona = fmField(text, "persona");
+    if (trigger.persona && persona !== trigger.persona) continue;
+    const title = fmField(text, "title");
+    const ko = want === "done" ? "완료됨" : "생성됨";
+    out.push({
+      key, cursor: key, due: new Date(ms).toISOString(), label: `${m[1]} - ${title}`,
+      env: { DIRA_TRIGGER: "ticket", DIRA_TICKET: m[1]!, DIRA_TICKET_EVENT: want, DIRA_TICKET_TITLE: title, DIRA_TICKET_PERSONA: persona },
+      context: `트리거: 티켓 ${m[1]} ${ko} - ${title}\n\n`,
+    });
+  }
+  return out.sort((a, b) => (a.key < b.key ? -1 : 1));
+}
 const PERSONA_RE = /^[^\s=]+$/;
 registerTrigger({
   kind: "ticket",
@@ -77,6 +131,7 @@ registerTrigger({
   summary: (t, l) =>
     `${L(l, "티켓 이벤트", "Ticket event")} ${t.event === "done" ? L(l, "완료됨", "done") : L(l, "생성됨", "created")}` +
     (t.persona ? ` (${String(t.persona)})` : ""),
+  due: ticketEvents,
 });
 
 const PROMPT_OPEN = /^claude -p "(?:\$\{DIRA_TRIGGER_CONTEXT:-\})?\$\(cat <<'(DIRA_PROMPT\d*)'$/;

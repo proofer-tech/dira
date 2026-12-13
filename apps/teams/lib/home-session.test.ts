@@ -2,7 +2,7 @@ import { recordToEvents } from "./transcript.ts";
 import { test } from "node:test";
 import assert from "node:assert";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -54,6 +54,7 @@ const {
   nextScheduleDue,
   SCHEDULE_LOOKBACK_MS,
   runSchedules,
+  resumeCommand,
   migrateSchedulesToCommands,
   readLastCommandRun,
   FLUENT_KO,
@@ -2985,4 +2986,119 @@ test("P601 - 대화 id를 주면 그 대화로만 가고 current는 안 바뀐�
     // 끝난 결과를 칸 읽기가 집어 가서 다음 질문이 busy로 안 막힌다
     assert.strictEqual(await startAsk(project, "또", undefined, undefined, undefined, b), null);
   });
+});
+
+// ── P623-2 - 박동이 트리거 등록부로 발화한다 ──────────────────────────────────────────
+async function ticketFixture(name: string, trigger: string, extraEnv: string[] = []) {
+  const root = fixture();
+  const project = await addProject(name, root, `p623-${name}`);
+  const out = path.join(root, "out.txt");
+  const id = await createCommand(path.join(root, "commands"), {
+    name: "티켓", env: extraEnv,
+    trigger: parseCommand(`#!/usr/bin/env bash\n# dira-command: 1\n# name: x\n# trigger: ${trigger}\n# step: shell\ntrue\n`)!.spec.trigger,
+    steps: [{ kind: "shell", body: `echo "$DIRA_TICKET $DIRA_TICKET_EVENT $DIRA_TRIGGER $DIRA_TICKET_PERSONA" >> ${out}` }],
+  });
+  const t0 = Date.now(); // fixture가 만든 티켓은 이보다 앞선다
+  const ticket = (hash: string, state: ".done" | ".wip" | "", persona: string, atMs: number) => {
+    mkdirSync(path.join(root, "tickets"), { recursive: true });
+    const f = path.join(root, "tickets", `${hash}${state}.md`);
+    writeFileSync(f, `---\nticket: ${hash}\ntitle: 제목 ${hash}\npersona: ${persona}\n---\n`);
+    utimesSync(f, atMs / 1000, atMs / 1000);
+  };
+  const lines = () => (existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean) : []);
+  /** 박동을 거듭해 `n`줄이 찍힐 때까지 돈다(돌고 있으면 이벤트가 다음 박동으로 이어진다) */
+  const beatsUntil = async (n: number, from: number) => {
+    let now = from;
+    for (let i = 0; i < 400 && lines().length < n; i++) {
+      await runSchedules((now += 15_000));
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    return now;
+  };
+  return { root, project, id, t0, ticket, lines, beatsUntil };
+}
+
+test("ticket done 트리거 - armed 이후 .done 셋을 박동마다 하나씩 한 번씩 발화하고 이전 것과 .wip은 안 센다", async () => {
+  const f = await ticketFixture("td", "ticket done");
+  await runSchedules(f.t0); // armed만
+  assert.strictEqual((await readHome(f.project.id)).commandRuns[f.id]?.armed?.when, "ticket done");
+  f.ticket("aaaaaaa0", ".done", "developer", f.t0 - 5_000); // armed 이전
+  f.ticket("aaaaaaa1", ".done", "developer", f.t0 + 1_000);
+  f.ticket("aaaaaaa2", ".done", "qa", f.t0 + 2_000);
+  f.ticket("aaaaaaa3", ".done", "qa", f.t0 + 3_000);
+  f.ticket("aaaaaaa4", ".wip", "qa", f.t0 + 4_000); // 아직 안 끝났다
+  await runSchedules(f.t0 + 15_000); // 박동 하나에 하나
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepStrictEqual(f.lines(), ["aaaaaaa1 done ticket developer"]);
+  await f.beatsUntil(3, f.t0 + 15_000);
+  for (let i = 0; i < 4; i++) await runSchedules(f.t0 + 600_000 + i * 15_000); // 더 돌려도 늘지 않는다
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepStrictEqual(f.lines(), ["aaaaaaa1 done ticket developer", "aaaaaaa2 done ticket qa", "aaaaaaa3 done ticket qa"]);
+  const last = await readLastCommandRun(f.project.id, f.id);
+  assert.strictEqual(last?.label, "aaaaaaa3 - 제목 aaaaaaa3");
+  assert.deepStrictEqual(last?.cards, ["success"]);
+});
+
+test("ticket done persona=qa 필터는 developer 티켓을 거르고, created는 상태와 무관하게 센다", async () => {
+  const f = await ticketFixture("tq", "ticket done persona=qa");
+  await runSchedules(f.t0);
+  f.ticket("bbbbbbb1", ".done", "developer", f.t0 + 1_000);
+  f.ticket("bbbbbbb2", ".done", "qa", f.t0 + 2_000);
+  await f.beatsUntil(1, f.t0);
+  for (let i = 0; i < 4; i++) await runSchedules(f.t0 + 300_000 + i * 15_000);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepStrictEqual(f.lines(), ["bbbbbbb2 done ticket qa"]);
+
+  const c = await ticketFixture("tc", "ticket created");
+  await runSchedules(c.t0);
+  c.ticket("ccccccc1", ".wip", "developer", c.t0 + 1_000);
+  await c.beatsUntil(1, c.t0);
+  assert.deepStrictEqual(c.lines(), ["ccccccc1 created ticket developer"]);
+});
+
+test("ticket 트리거 폭주 방지 - 31번째가 halted로 막히고 다시 켜면 그 뒤 이벤트부터 돈다", async () => {
+  const f = await ticketFixture("th", "ticket done");
+  const now = f.t0 + 1_000_000;
+  await runSchedules(now); // armed
+  const home = await readHome(f.project.id);
+  const run = home.commandRuns[f.id]!;
+  const fires = Array.from({ length: 30 }, (_, i) => new Date(now - 60_000 + i).toISOString()); // 최근 1시간에 이미 30번
+  writeFileSync(sessionsPath(), JSON.stringify({ [f.project.id]: { ...home, commandRuns: { [f.id]: { ...run, fires } } } }));
+  f.ticket("ddddddd1", ".done", "qa", now + 1_000);
+  await runSchedules(now + 15_000);
+  const halted = (await readHome(f.project.id)).commandRuns[f.id]?.halted;
+  assert.match(halted?.reason ?? "", /30회/);
+  assert.strictEqual((await readLastCommandRun(f.project.id, f.id))?.halted?.reason, halted?.reason);
+  await runSchedules(now + 30_000);
+  assert.deepStrictEqual(f.lines(), []); // 멈춘 동안 안 돈다
+  await resumeCommand(f.project.id, f.id);
+  const re = now + 100_000;
+  await runSchedules(re); // 다시 armed - 멈춘 사이 티켓(ddddddd1)은 따라잡지 않는다
+  f.ticket("ddddddd2", ".done", "qa", re + 1_000);
+  await f.beatsUntil(1, re);
+  assert.deepStrictEqual(f.lines(), ["ddddddd2 done ticket qa"]);
+});
+
+test("옛 # schedule: 파일도 박동에서 발화하고 cards는 종료 코드로 정해진다", async () => {
+  const root = fixture();
+  const project = await addProject("옛 줄", root, "p623-old");
+  const dir = path.join(root, "commands");
+  mkdirSync(dir, { recursive: true });
+  const id = "eeeeeeee";
+  writeFileSync(
+    path.join(dir, `${id}.sh`),
+    '#!/usr/bin/env bash\n# dira-command: 1\n# name: 옛\n# schedule: * * * * *\nset -euo pipefail\ncd "$(dirname "$0")/../.."\n# step: shell\n[ -z "${DIRA_STEP_LOG:-}" ] || echo 1 >>"$DIRA_STEP_LOG"\ntrue\n# step: shell\n[ -z "${DIRA_STEP_LOG:-}" ] || echo 2 >>"$DIRA_STEP_LOG"\nfalse\n# step: shell\n[ -z "${DIRA_STEP_LOG:-}" ] || echo 3 >>"$DIRA_STEP_LOG"\ntrue\n',
+    { mode: 0o755 },
+  );
+  const t0 = Date.now();
+  await runSchedules(t0);
+  await runSchedules(t0 + 120_000);
+  let last = await readLastCommandRun(project.id, id);
+  for (let i = 0; i < 200 && last?.code == null; i++) {
+    await new Promise((r) => setTimeout(r, 25));
+    last = await readLastCommandRun(project.id, id);
+  }
+  assert.strictEqual(last?.code, 1);
+  assert.deepStrictEqual(last?.cards, ["success", "fail", "skip"]);
 });

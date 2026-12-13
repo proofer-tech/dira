@@ -113,9 +113,8 @@ import { browserPortPath, isValidCdpHash, LINK_SLOT_HASH, portFromDevToolsFile }
 import { listBrowserPoolSlots } from "./browser-pool.ts";
 import { ptyStatuses, terminalTail } from "./pty.ts";
 import { findStream, findTranscript, lastEvent, sessionIdOf, tailEvents, type StreamEvent } from "./transcript.ts";
-import { COMMAND_ID_RE, createCommand, listCommands, type CommandEntry, type CommandSpec } from "./commands.ts";
+import { COMMAND_ID_RE, TRIGGERS, createCommand, listCommands, type CommandEntry, type CommandSpec, type Trigger, type TriggerEvent } from "./commands.ts";
 
-// ponytail: P623-2가 박동을 트리거 등록부의 `due`로 바꿀 때까지 schedule 트리거만 읽는 임시 도우미
 const scheduleOf = (spec: CommandSpec): string | undefined =>
   spec.trigger?.kind === "schedule" && typeof spec.trigger.when === "string" ? spec.trigger.when : undefined;
 import type { Surface } from "./tabs.ts";
@@ -264,7 +263,19 @@ function parseSchedule(v: unknown): Schedule | null {
 export type { Tab };
 
 /** `armed`는 `# schedule:` 값과 그 값을 처음 본 시각(§P535 결정 9) - 판정 창의 시작이다. `due`·`at`·`code`는 마지막 실행이다. */
-export type CommandRun = { armed?: { when: string; at: string }; due?: string; at?: string; code?: number };
+export type CommandRun = {
+  armed?: { when: string; at: string };
+  due?: string;
+  at?: string;
+  code?: number;
+  /** 마지막으로 발화한 이벤트의 커서(트리거 모듈이 정한 문자열). 옛 스케줄 기록은 `due`가 그 값이다. */
+  cursor?: string;
+  /** 마지막 발화의 트리거 값(몸통의 트리거 카드) */
+  label?: string;
+  /** `ticket` 트리거 발화 시각들(최근 1시간만 남긴다) - 폭주 방지(결정 6) */
+  fires?: string[];
+  halted?: { at: string; reason: string };
+};
 
 export type Home = {
   conversations: Conversation[];
@@ -404,6 +415,12 @@ function parseHome(v: unknown): Home {
       ...(typeof a.when === "string" && typeof a.at === "string" ? { armed: { when: a.when, at: a.at } } : {}),
       ...(typeof x.due === "string" && typeof x.at === "string" ? { due: x.due, at: x.at } : {}),
       ...(typeof x.code === "number" ? { code: x.code } : {}),
+      ...(typeof x.cursor === "string" ? { cursor: x.cursor } : {}),
+      ...(typeof x.label === "string" ? { label: x.label } : {}),
+      ...(Array.isArray(x.fires) ? { fires: x.fires.filter((f): f is string => typeof f === "string") } : {}),
+      ...(x.halted && typeof x.halted === "object" && typeof (x.halted as { at?: unknown }).at === "string"
+        ? { halted: { at: (x.halted as { at: string }).at, reason: String((x.halted as { reason?: unknown }).reason ?? "") } }
+        : {}),
     };
     if (run.armed || run.due) commandRuns[id] = run;
   }
@@ -2478,7 +2495,7 @@ export async function runSchedules(nowMs: number = Date.now()): Promise<void> {
 
 // ── 예약 커맨드 (§P535 결정 7-8) ────────────────────────────────────────────
 //
-// 15초 박동이 `<프로젝트>/.dira/commands/*.sh` 중 `# schedule:`이 있는 파일을 `judgeSchedule`로 판정해
+// 15초 박동이 `<프로젝트>/.dira/commands/*.sh` 중 `due`가 있는 트리거(스케줄 - 티켓 이벤트)의 파일을 판정해
 // 터미널 없이 돌린다. 출력은 `<id>.log`에 덮어쓰고, `last`는 `home-sessions.json`의 `commandRuns`에 둔다.
 
 /** 지금 도는 예약 실행(`<프로젝트>:<id>`). 살아 있으면 이번 차례는 건너뛴다. */
@@ -2493,10 +2510,23 @@ async function patchCommandRun(projectId: string, id: string, run: CommandRun): 
   });
 }
 
-/** 한 커맨드의 예약 실행 하나. env가 있으면 `dira_env.py run --keys`로, 없으면 파일을 바로 돈다(결정 6과 같은 명령). */
-async function runCommandFile(project: Pick<Project, "id" | "root">, id: string, env: string[], due: string, at: string): Promise<void> {
+const HALT_WINDOW_MS = 3_600_000;
+const HALT_LIMIT = 30;
+const HALT_REASON = "1시간에 30회를 넘었습니다";
+
+/** 한 커맨드의 실행 하나. env가 있으면 `dira_env.py run --keys`로, 없으면 파일을 바로 돈다(결정 6과 같은 명령).
+ *  결정 5의 환경변수와 `DIRA_STEP_LOG`(`commands/<id>.steps`, 실행마다 비운다)를 자식에 넣는다. */
+async function runCommandFile(
+  project: Pick<Project, "id" | "root">,
+  id: string,
+  env: string[],
+  ev: TriggerEvent,
+  at: string,
+): Promise<void> {
   const file = path.join(project.root, "commands", `${id}.sh`);
   const log = file.replace(/\.sh$/, ".log");
+  const steps = file.replace(/\.sh$/, ".steps");
+  await writeFile(steps, "").catch(() => {});
   const [cmd, args] = env.length
     ? ["python3", [DIRA_ENV_CLIENT, "run", "--keys", env.join(","), "--", file]]
     : [file, [] as string[]];
@@ -2504,7 +2534,14 @@ async function runCommandFile(project: Pick<Project, "id" | "root">, id: string,
     let out = "";
     const child = spawn(cmd, args, {
       cwd: path.dirname(project.root),
-      env: { ...childEnv(), TICKET_ROOT: project.root },
+      env: {
+        ...childEnv(),
+        TICKET_ROOT: project.root,
+        ...ev.env,
+        DIRA_COMMAND_ID: id,
+        DIRA_TRIGGER_CONTEXT: ev.context,
+        DIRA_STEP_LOG: steps,
+      },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout.on("data", (d) => (out += d));
@@ -2513,63 +2550,106 @@ async function runCommandFile(project: Pick<Project, "id" | "root">, id: string,
     child.on("error", (e) => done(127, `${e.message}\n`));
     child.on("close", (c) => done(c ?? 1));
   });
-  await patchCommandRun(project.id, id, { due, at, code });
+  await patchCommandRun(project.id, id, { due: ev.due, at, code });
 }
 
-/** `# schedule:`이 있는 커맨드를 판정해 때가 된 것을 띄운다. 기다리지 않는다 - 박동이 긴 명령에 묶이면 안 된다. */
+/** 트리거 설정 -> `armed.when`. 스케줄은 §P535 그대로 `when`이고, 나머지는 `<종류> <인자>`다. */
+function armKey(t: Trigger): string | null {
+  const m = TRIGGERS.get(t.kind);
+  if (!m?.due || typeof t.raw === "string") return null;
+  const arg = m.render(t);
+  return t.kind === "schedule" ? arg : `${t.kind} ${arg}`;
+}
+
+/** 등록부 트리거 중 `due`가 있는 커맨드를 판정해 때가 된 것을 띄운다. 기다리지 않는다 - 박동이 긴 명령에 묶이면 안 된다. */
 async function runScheduledCommands(project: Project, home: Home, nowMs: number): Promise<void> {
   for (const e of await listCommands(path.join(project.root, "commands")).catch(() => [])) {
-    const when = e.editable ? scheduleOf(e.spec) : undefined;
-    if (!e.editable || !when) continue;
+    const trigger = e.editable ? e.spec.trigger : undefined;
+    const when = trigger ? armKey(trigger) : null;
+    if (!e.editable || !trigger || when === null) continue;
     const key = `${project.id}:${e.id}`;
     const run = home.commandRuns[e.id];
-    // 파일 birthtime은 `편집`으로 덮어써도 안 바뀌므로 창의 시작이 아니다. 이 `# schedule:` 값을 처음 본 시각(armed)이 시작이다.
+    if (run?.halted) continue; // `다시 켜기`가 지울 때까지 멈춘다
+    // 파일 birthtime은 `편집`으로 덮어써도 안 바뀌므로 창의 시작이 아니다. 이 트리거 값을 처음 본 시각(armed)이 시작이다.
     if (run?.armed?.when !== when) {
       await patchCommandRun(project.id, e.id, { armed: { when, at: new Date(nowMs).toISOString() } });
       continue; // 이 박동은 돌리지 않는다
     }
     const armedMs = Date.parse(run.armed.at);
-    const lastDueMs = run.due ? Date.parse(run.due) : NaN;
-    const due = judgeSchedule({
-      when,
-      createdMs: Number.isFinite(armedMs) ? armedMs : nowMs,
-      // armed 이전의 last는 값이 바뀌기 전 것이라 창의 시작으로 쓰지 않는다
-      lastDueMs: Number.isFinite(lastDueMs) && lastDueMs > armedMs ? lastDueMs : null,
-      nowMs,
-    });
-    if (due === null) continue;
-    const dueIso = new Date(due).toISOString();
+    const events = await TRIGGERS.get(trigger.kind)!
+      .due!({ trigger, nowMs, armedMs: Number.isFinite(armedMs) ? armedMs : nowMs, cursor: run.cursor ?? run.due, queueRoot: project.root })
+      .catch(() => [] as TriggerEvent[]);
+    const ev = events[0]; // 한 번에 하나 - 가장 오래된 것
+    if (!ev) continue;
     const atIso = new Date(nowMs).toISOString();
     if (commandRunning.has(key)) {
-      await patchCommandRun(project.id, e.id, { due: dueIso, at: atIso }); // 건너뛴 차례도 올려 쌓이지 않게 한다
+      // 스케줄은 건너뛴 차례도 올려 쌓이지 않게 하고, 이벤트는 커서를 안 올려 다음 박동이 잇는다(버리지 않는다)
+      if (ev.dropIfBusy) await patchCommandRun(project.id, e.id, { due: ev.due, at: atIso, cursor: ev.cursor });
+      continue;
+    }
+    const fires = [...(run.fires ?? []), ...(trigger.kind === "ticket" ? [atIso] : [])].filter((f) => nowMs - Date.parse(f) < HALT_WINDOW_MS);
+    if (trigger.kind === "ticket" && fires.length > HALT_LIMIT) {
+      await patchCommandRun(project.id, e.id, { halted: { at: atIso, reason: HALT_REASON } });
       continue;
     }
     commandRunning.add(key);
-    void runCommandFile(project, e.id, e.spec.env, dueIso, atIso)
+    void runCommandFile(project, e.id, e.spec.env, ev, atIso)
       .catch(() => {})
       .finally(() => commandRunning.delete(key));
     // 같은 틱에 다시 안 뽑히도록 시작 시점에 `last`를 올린다(종료 코드는 끝나면 채워진다).
-    await patchCommandRun(project.id, e.id, { due: dueIso, at: atIso });
+    await patchCommandRun(project.id, e.id, { due: ev.due, at: atIso, cursor: ev.cursor, label: ev.label, fires });
   }
 }
 
-/** 몸통이 읽는 마지막 예약 실행: 시각, 종료 코드, 로그 끝 200줄. 아직 안 돌았으면 null. */
-export async function readLastCommandRun(
-  projectId: string,
-  id: string,
-): Promise<{ due: string; at: string; code: number | null; log: string; armedMs: number | null; armedWhen: string | null } | null> {
+/** `다시 켜기`(결정 6) - `halted`를 지우고 지금 시각으로 다시 armed한다(멈춘 사이의 이벤트는 따라잡지 않는다). */
+export async function resumeCommand(projectId: string, id: string): Promise<void> {
+  if (!COMMAND_ID_RE.test(id)) throw new Error("커맨드 id가 잘못되었습니다");
+  await withHomeLock(async () => {
+    const home = await readHome(projectId);
+    const { halted: _h, fires: _f, cursor: _c, armed: _a, ...rest } = home.commandRuns[id] ?? {};
+    await writeHome(projectId, { ...home, commandRuns: { ...home.commandRuns, [id]: rest } });
+  });
+}
+
+export type CardState = "success" | "fail" | "skip";
+export type LastCommandRun = {
+  due: string; at: string; code: number | null; log: string; armedMs: number | null; armedWhen: string | null;
+  /** 액션 카드별 결과(결정 8). 실행 중이면 적힌 카드는 success, 나머지는 skip */
+  cards: CardState[];
+  /** 트리거 카드에 보이는 값(티켓이면 `해시 - 제목`) */
+  label: string;
+  halted: { at: string; reason: string } | null;
+};
+
+/** 몸통이 읽는 마지막 실행: 시각, 종료 코드, 로그 끝 200줄, 카드별 상태. 아직 안 돌았으면 null. */
+export async function readLastCommandRun(projectId: string, id: string): Promise<LastCommandRun | null> {
   if (!COMMAND_ID_RE.test(id)) return null;
   const project = (await readProjects().catch(() => [] as Project[])).find((p) => p.id === projectId);
   if (!project) return null;
   const last = (await readHome(projectId)).commandRuns[id];
   if (!last) return null;
   const armedMs = last.armed ? Date.parse(last.armed.at) : NaN;
-  const armed = { armedMs: Number.isFinite(armedMs) ? armedMs : null, armedWhen: last.armed?.when ?? null };
-  if (!last.due || !last.at) return { due: "", at: "", code: null, log: "", ...armed };
-  const text = await readFile(path.join(project.root, "commands", `${id}.log`), "utf8").catch(() => "");
+  const armed = {
+    armedMs: Number.isFinite(armedMs) ? armedMs : null,
+    armedWhen: last.armed?.when ?? null,
+    halted: last.halted ?? null,
+  };
+  if (!last.due || !last.at) return { due: "", at: "", code: null, log: "", cards: [], label: "", ...armed };
+  const dir = path.join(project.root, "commands");
+  const text = await readFile(path.join(dir, `${id}.log`), "utf8").catch(() => "");
   const lines = text.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
-  return { due: last.due, at: last.at, code: last.code ?? null, log: lines.slice(-200).join("\n"), ...armed };
+  const entry = (await listCommands(dir).catch(() => [])).find((c) => c.id === id);
+  const total = entry?.editable ? entry.spec.steps.length : 0;
+  const logged = (await readFile(path.join(dir, `${id}.steps`), "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+  const code = last.code ?? null;
+  const cards: CardState[] = Array.from({ length: total }, (_, i) =>
+    code === 0 ? "success"
+    : i < logged - (code === null ? 0 : 1) ? "success"
+    : code !== null && i === logged - 1 ? "fail"
+    : "skip",
+  );
+  return { due: last.due, at: last.at, code, log: lines.slice(-200).join("\n"), cards, label: last.label ?? "", ...armed };
 }
 
 /** §P535 결정 8 - 옛 `schedules`를 prompt 단계 하나 + 같은 `when`의 커맨드 파일로 옮기고 배열을 비운다.

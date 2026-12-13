@@ -3,7 +3,7 @@
 import path from "node:path";
 import { ACTIONS, COMMAND_ID_RE, TRIGGERS, createCommand, deleteCommand, listCommands, updateCommand, type CommandSpec, type Trigger } from "../commands.ts";
 import { createEpic, deleteEpicMemory, saveEpicReadme } from "../epics.ts";
-import { createSchedule, deleteSchedule, readLastCommandRun, readScheduleViews } from "../home-session.ts";
+import { createSchedule, deleteSchedule, readLastCommandRun, readScheduleViews, resumeCommand } from "../home-session.ts";
 import { createFile, deleteFile, renameFile, saveProtocolFile } from "../protocols.ts";
 import { resolveConfig } from "../projects.ts";
 import type { Op } from "./index.ts";
@@ -175,8 +175,16 @@ export function fileOps(pick: Pick, locale: Loc): Record<string, Op> {
         return { deleted: a.command_id };
       },
     },
+    command_resume: {
+      description: "Re-enable a command whose ticket trigger was halted (more than 30 runs in an hour). Events during the halt are not caught up.",
+      inputSchema: schema({ command_id: S("8-hex id") }, ["command_id"]),
+      async run(a) {
+        await resumeCommand((await pick(a)).id, cmdId(a));
+        return { id: a.command_id };
+      },
+    },
     command_last_run: {
-      description: "Last scheduled run of a command (time, exit code, log tail), or null.",
+      description: "Last triggered run of a command (time, exit code, log tail, per-action cards, halted), or null.",
       inputSchema: schema({ command_id: S("8-hex id") }, ["command_id"]),
       async run(a) {
         return readLastCommandRun((await pick(a)).id, cmdId(a));
