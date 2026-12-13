@@ -9,7 +9,7 @@ import test from "node:test";
 // 여기서 고정하는 것은 그 순서 자체다 — 눈으로 보이지 않는 회귀라 소스 검사로 고정한다.
 const s = readFileSync("components/self-heal.tsx", "utf8");
 const runStart = s.indexOf("async function run<T>(");
-const runBody = s.slice(runStart, s.indexOf("\n  return { error, fixing, setError, run };"));
+const runBody = s.slice(runStart, s.indexOf("\n  return { error: state.error"));
 
 test("useSelfHealRetry — 실패 사유를 먼저 쥔 뒤에야 runSelfHeal을 부른다(카드가 A/S보다 먼저 뜬다)", () => {
   const setErrorIdx = runBody.indexOf("setError(firstError)");
@@ -41,4 +41,22 @@ test("SelfHealAlert — 표식 문구가 fixing이 참일 때만 뜨고, 오류 
   const alertBody = s.slice(alertStart, s.indexOf("export function useSelfHealRetry"));
   assert.match(alertBody, /\{error\}/, "오류 문구가 조건 없이 안 뜬다");
   assert.match(alertBody, /\{fixing && <span[^>]*>\{fixingText\}<\/span>\}/, "fixing 표식이 조건부로 안 뜬다");
+});
+
+// §P620 - 모듈 보관 자리는 순수 .ts라 직접 돌린다.
+import { EMPTY_HELD, getHeld, patchHeld, subscribeHeld } from "./self-heal-store.ts";
+
+test("보관 자리 - 키 있는 fixing과 error가 구독자가 사라져도(언마운트) 남고, 끝난 결과도 남는다", () => {
+  const k = "proj-a";
+  let hits = 0;
+  const off = subscribeHeld(() => hits++);
+  patchHeld(k, { checkoutId: "wt1", busy: "push", error: "boom", fixing: true });
+  off(); // 언마운트
+  assert.equal(hits, 1);
+  const again = getHeld(k); // 재마운트
+  assert.deepEqual([again.checkoutId, again.busy, again.error, again.fixing], ["wt1", "push", "boom", true]);
+  patchHeld(k, { fixing: false, busy: null, error: null, successKey: "home.scm.pushed" });
+  assert.equal(getHeld(k).successKey, "home.scm.pushed");
+  assert.equal(getHeld(k).busy, null);
+  assert.equal(getHeld("other"), EMPTY_HELD); // 다른 키는 비어 있다
 });

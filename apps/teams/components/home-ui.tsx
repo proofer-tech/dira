@@ -128,6 +128,7 @@ import { useLocale, useT } from "@/components/language-provider";
 import { backgroundActivityLabel } from "@/lib/i18n";
 import { Markdown } from "@/components/markdown";
 import { SelfHealAlert, useSelfHealRetry } from "@/components/self-heal";
+import { getHeld } from "@/components/self-heal-store";
 import { chordStep, fabIconKey, fabPlan, fabSlot, newConversationLocked as isNewConversationLocked, type CreateAction } from "@/lib/home-fab";
 import { splitAttachments } from "@/lib/attachment-format";
 import type { RefIndex } from "@/lib/markdown-refs";
@@ -3019,14 +3020,20 @@ function ScmSurface({ project, projectName }: { project: string; projectName: st
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [remotes, setRemotes] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState<ScmBusy>(null);
   const [message, setMessage] = useState("");
-  // 커밋 - push - pull이 막 끝난 자리에만 뜨는 한 줄(§11-18 결정 3) — 다음 액션을 누르거나
-  // 체크아웃을 갈면 지운다. 오류 카드(`opError`)와 배타적이라 항상 둘 중 하나만 쥔다.
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   // 일곱 조작이 전부 §0-25의 A/S를 지난다(결정 7-9) — 오류 카드를 먼저 그리고 그 위에서 A/S가 도는
   // 순서를 이 훅이 쥔다. `opError`가 곧 그 카드 한 장의 내용이고 `fixing`이 뜨는 동안 카드는 안 사라진다.
-  const { error: opError, fixing, setError: setOpError, run: runSelfHealRetry } = useSelfHealRetry();
+  // §P620 - `busy` - 오류 - 표식 - 성공 한 줄 - 체크아웃은 `projectId` 키의 모듈 보관 자리라 표면을
+  // 떠났다 와도 남는다. 성공 한 줄(`successKey`)은 커밋 - push - pull이 막 끝난 자리에만 뜨고
+  // 다음 액션이나 체크아웃 전환이 지운다. 오류 카드와 배타적이다.
+  const { error: opError, fixing, setError: setOpError, run: runSelfHealRetry, held, patch } = useSelfHealRetry<ScmBusy>(project);
+  const busy = held.busy;
+  const setBusy = (b: ScmBusy) => patch({ busy: b });
+  const successMsg = held.successKey ? t(held.successKey) : null;
+  const setSuccessMsg = (k: string | null) => patch({ successKey: k });
+  // 이 인스턴스가 시작한 조작인지 - 아니면(떠난 사이 끝난 조작) 끝날 때 status를 다시 읽는다.
+  const ownRun = useRef(false);
+  const prevBusy = useRef(busy);
 
   const loadStatus = async (id: string) => {
     setFailed(false);
@@ -3044,7 +3051,10 @@ function ScmSurface({ project, projectName }: { project: string; projectName: st
       const list = await scmCheckouts(project);
       if (stop) return;
       setCheckouts(list);
-      const id = list.find((c) => c.isRoot)?.id ?? list[0]?.id ?? null;
+      const h = getHeld(project);
+      const keep = h.busy !== null || h.error !== null ? h.checkoutId : null;
+      const id =
+        (keep && list.some((c) => c.id === keep) ? keep : null) ?? list.find((c) => c.isRoot)?.id ?? list[0]?.id ?? null;
       setSelected(id);
       if (id) await loadStatus(id);
     })();
@@ -3054,10 +3064,21 @@ function ScmSurface({ project, projectName }: { project: string; projectName: st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project]);
 
+  // 떠난 사이 시작된 조작이 열려 있는 동안 끝나면 그 체크아웃의 status를 다시 읽는다(§P620).
+  useEffect(() => {
+    const was = prevBusy.current;
+    prevBusy.current = busy;
+    if (was === null || busy !== null) return;
+    if (ownRun.current) ownRun.current = false;
+    else if (selected) void (async () => loadStatus(selected))();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+
   // 같은 체크아웃의 재조회라 종전 값을 둔 채 갈아 끼운다(§11-18 결정 1) — `status`를 안 비운다.
   const refresh = async () => {
     if (busy) return;
     setSuccessMsg(null);
+    ownRun.current = true;
     setBusy("refresh");
     const list = await scmCheckouts(project);
     setCheckouts(list);
@@ -3071,8 +3092,7 @@ function ScmSurface({ project, projectName }: { project: string; projectName: st
   // 다른 체크아웃을 고르면 앞 status를 즉시 비운다(§11-18 결정 1) — 그 자리가 스켈레톤으로 간다.
   const pick = (id: string) => {
     setSelected(id);
-    setSuccessMsg(null);
-    setOpError(null);
+    patch({ checkoutId: id, successKey: null, error: null });
     setMessage("");
     setStatus(null);
     void loadStatus(id);
@@ -3092,8 +3112,8 @@ function ScmSurface({ project, projectName }: { project: string; projectName: st
   ) => {
     if (!selected || busy) return;
     const checkoutId = selected;
-    setSuccessMsg(null);
-    setBusy(kind);
+    ownRun.current = true;
+    patch({ successKey: null, busy: kind, checkoutId });
     const show = (e: string) =>
       e === "EMPTY_MESSAGE"
         ? t("home.scm.commitEmpty")
@@ -3112,7 +3132,7 @@ function ScmSurface({ project, projectName }: { project: string; projectName: st
         if (r.status) setStatus(r.status);
         if (r.error && local(r.error)) setOpError(show(r.error));
         else if (!r.error) {
-          if (successKey) setSuccessMsg(t(successKey));
+          if (successKey) setSuccessMsg(successKey);
           onSuccess?.();
         }
       })
