@@ -6,7 +6,9 @@ description: "Install the dira app on macOS: download the .dmg from the latest r
 
 Download the `.dmg` from the
 [latest release](https://github.com/proofer-tech/dira/releases/latest), open it, and drag
-`dira.app` into `Applications`. The app fetches updates on its own.
+`dira.app` into `Applications`. The app fetches updates on its own (see [Updates](#updates)
+below). If you were using the old dira app, read
+[Moving from the old app](#moving-from-the-old-app) first.
 
 ## What you need
 
@@ -42,6 +44,60 @@ has appeared. The engine itself needs that dialog, so go ahead and allow it.
 `python3` and `bash` already ship with macOS. The engine itself uses nothing but the standard
 library of those two. The `apm` command that installs persona and protocol packages is something
 dira installs on its own when it needs it (§Installing packages on a new machine below).
+
+## Updates
+
+The app checks for a new version once when it starts and every hour after that. When one is
+out, it downloads it on its own and shows an `Update downloaded` box. Press `Restart now` and
+the app comes back up on the new version. What changed in each version is on the
+[releases page](https://github.com/proofer-tech/dira/releases).
+
+If a worker is running a session when you press `Restart now`, the app asks once more:
+`Something is still running. Restart anyway?` Unless it is urgent, press `Cancel` and restart
+after the work finishes.
+
+To turn off the automatic check, click the dira icon in the menu bar and uncheck
+`자동 업데이트` (Auto update). Click the same item again to turn it back on.
+
+## Moving from the old app
+
+The dira desktop app used to be built with Electron and is now a new app built with Tauri. The
+screens and features are the same. The old app's auto-update does not carry over to the new app,
+though, so you have to download and install it by hand once.
+
+The last version of the old app shows a notification titled `dira 새 앱` (dira new app) once,
+the first time it starts. Click it, or open the
+[latest release](https://github.com/proofer-tech/dira/releases/latest) yourself, and download the
+`.dmg`. Then:
+
+1. Quit the old app: click the dira icon in the menu bar and choose `종료` (Quit).
+2. Open the `.dmg` and drag `dira.app` into `Applications`. When Finder says an item with the
+   same name already exists, choose `Replace`.
+3. Open `dira.app` from `Applications`.
+
+You do not need to move any settings or data. The new app uses the same folders as the old one
+(`~/Library/Application Support/dira` and `~/.config/dira`) in the same format. Your registered
+projects, window layout, project environment variables and worker cron entries all carry over.
+The queue (`<project>/.dira`) lives outside the app, so it never changed in the first place.
+
+### The keychain prompt from the new app
+
+If you saved project environment variables in the old app, macOS shows a keychain access prompt
+the first time the new app reads them. Instead of dira, the prompt names `security`, along with
+the item name `dira Safe Storage`.
+
+Nothing strange is running. The variable values are stored encrypted on disk, and the key that
+decrypts them sits in the `dira Safe Storage` item of your login keychain. The old app created
+that item. The new app reads the same item with the `security` command that ships with macOS, so
+macOS asks for permission the first time.
+
+Enter your Mac login password and choose `Always Allow`, and it will not ask again. If you
+choose `Allow`, it asks again every time the app starts. If you choose `Deny`, the new app cannot
+decrypt the saved values. The values are not deleted; the same prompt appears the next time the
+new app tries to read them, and you can allow it then.
+
+If you never used the old app, or never saved environment variables in it, this prompt does not
+appear.
 
 ## Installing packages on a new machine
 

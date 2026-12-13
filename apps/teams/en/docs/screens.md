@@ -1160,7 +1160,7 @@ When a save fails, one red line appears at the top of the panel. It is one of fo
 | On screen | Cause | What to do |
 |---|---|---|
 | `Cannot reach the desktop app. Check that it is running.` | The dira desktop app is closed or the connection dropped. Values only open while the app is running. | Start the app and try again. The list is not empty; nothing is saved or run while the app is closed. |
-| `The OS key storage is locked or unavailable. Unlock it and try again.` | The Keychain is locked, or the app was denied access to it. | Check that you are logged in to the Mac, allow access if a Keychain prompt appears, and try again. There is no fallback that stores the value in plain text. |
+| `The OS key storage is locked or unavailable. Unlock it and try again.` | The Keychain is locked, or the app was denied access to it. | Check that you are logged in to the Mac, allow access if a Keychain prompt appears, and try again (coming from the old app? see [the keychain prompt](/docs/install#the-keychain-prompt-from-the-new-app)). There is no fallback that stores the value in plain text. |
 | `It was changed elsewhere first. The list was reloaded, try again.` | Another session or window replaced or deleted the same name first. | Press it again on the reloaded list. The value you typed was thrown away, so enter it again. |
 | `That name was already deleted. The list was reloaded.` | Someone deleted it first. | Use `Add` to register it again if you still need it. |
 
