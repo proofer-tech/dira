@@ -5,7 +5,13 @@ cd "$(dirname "$0")/.."
 . "$HOME/.cargo/env" 2>/dev/null || true
 python3 ../../test_fixed_engine.py --bundle
 ./scripts/stage.sh
-pnpm exec tauri build
+# 서명 키가 없으면 updater 산출물(.tar.gz.sig)만 건너뛴다. 키는 DIRA_ENV run --keys TAURI_SIGNING_PRIVATE_KEY,TAURI_SIGNING_PRIVATE_KEY_PASSWORD -- ./scripts/dist.sh
+if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  pnpm exec tauri build
+else
+  echo "TAURI_SIGNING_PRIVATE_KEY 없음 - updater 서명을 건너뛴다(릴리스는 release.sh)" >&2
+  pnpm exec tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+fi
 APP=src-tauri/target/release/bundle/macos/dira.app
 python3 ../../test_fixed_engine.py --bundle --app "$APP"
 RES=$APP/Contents/Resources
