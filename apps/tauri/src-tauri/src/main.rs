@@ -560,8 +560,10 @@ fn start_env_bridge(data: &Path) -> (Option<String>, String) {
     let mut raw = [0u8; 32];
     getrandom::getrandom(&mut raw).expect("난수를 못 받았습니다");
     let secret: String = raw.iter().map(|b| format!("{b:02x}")).collect();
-    let store = std::sync::Arc::new(env::Store::new(data.join("project-env"), Box::new(env::KeychainCipher::new())));
-    let port = match env::listen(store, secret.clone()) {
+    let cipher = std::sync::Arc::new(env::KeychainCipher::new());
+    let store = std::sync::Arc::new(env::Store::new(data.join("project-env"), Box::new(cipher.clone())));
+    let vz = std::sync::Arc::new(env::VercelCtx::new(data.join("project-env"), cipher));
+    let port = match env::listen_with(store.clone(), Some(vz.clone()), secret.clone()) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("[dira] 환경변수 브리지를 못 열었습니다: {e}");
@@ -571,7 +573,12 @@ fn start_env_bridge(data: &Path) -> (Option<String>, String) {
     let local = local_dir();
     env::publish_connections(&local, port, &secret);
     // ponytail: 5초 폴링으로 등록 변경을 따라간다(Electron `watchFile` 5000ms와 같다). 종료 때 지우는 것은 RunEvent::Exit.
-    let sec = secret.clone();
+    let (sec, local2) = (secret.clone(), local.clone());
+    // 켠 직후 한 번, 이후 5분마다 연결된 프로젝트를 동기화한다(꺼져 있던 동안의 변경 포함).
+    std::thread::spawn(move || loop {
+        vz.sync_all(&store, &local2);
+        std::thread::sleep(Duration::from_secs(300));
+    });
     std::thread::spawn(move || {
         let reg = local.join("gui-projects.json");
         let mtime = || std::fs::metadata(&reg).and_then(|m| m.modified()).ok();

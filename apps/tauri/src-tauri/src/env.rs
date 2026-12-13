@@ -1,7 +1,7 @@
 // 프로젝트 환경변수 저장소 + 로컬 브리지 + 연결 파일 (P619-4, 결정 5).
 // Electron `apps/desktop`의 env-store.ts, env-bridge.ts, env-connect.ts를 옮긴 것이다. 디스크 형식과 HTTP 계약은 그대로다.
 // 값은 `dira Safe Storage` 키체인 비밀번호로 만든 Chromium `v10` 암호문(PBKDF2-SHA1 `saltysalt` 1003회, AES-128-CBC, IV 공백 16바이트)만 디스크에 닿는다.
-// 로그를 남기지 않고 오류에도 값을 싣지 않는다. Vercel 경로(`vercel/*`)는 P619-6이라 404를 돌려준다.
+// 로그를 남기지 않고 오류에도 값을 싣지 않는다. Vercel 경로(`vercel/*`)는 `VercelCtx`가 있을 때만 열린다(P619-6b). 없으면 404다.
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -428,7 +428,7 @@ fn read_req(s: &mut TcpStream) -> Option<Req> {
     Some(Req { method, path: path.to_string(), query, headers, body, body_too_large: too_large })
 }
 
-fn handle(store: &Store, secret: &str, port: u16, req: &Req) -> (u16, Value) {
+fn handle(store: &Store, vz: Option<&VercelCtx>, secret: &str, port: u16, req: &Req) -> (u16, Value) {
     let h = |k: &str| req.headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     if h("origin").is_some() || h("host") != Some(&format!("127.0.0.1:{port}")) {
         return (403, json!({"error": "forbidden"}));
@@ -466,19 +466,48 @@ fn handle(store: &Store, secret: &str, port: u16, req: &Req) -> (u16, Value) {
     if !bool::from(want.ct_eq(&Sha256::digest(bearer.as_bytes()))) {
         return (403, json!({"error": "forbidden"})); // 틀린 토큰인지 다른 프로젝트 토큰인지 알려주지 않는다
     }
-    if op.starts_with("vercel/") {
-        return (404, json!({"error": "not_found"})); // ponytail: P619-6에서 연다
-    }
     let s = |k: &str| body[k].as_str();
+    if op.starts_with("vercel/") {
+        let Some(vz) = vz else { return (404, json!({"error": "not_found"})) };
+        let nonnull = |k: &str| Some(&body[k]).filter(|v| !v.is_null());
+        let r: R<Value> = vz.with(store, |link, sync| match op {
+            "vercel/status" => Ok(link.status(&root)),
+            "vercel/connect" => {
+                let r = link.connect(&root, nonnull("projectId"))?;
+                if r["state"] == "connected" {
+                    let _ = sync.sync(&root); // 연결 직후 한 번
+                }
+                Ok(r)
+            }
+            "vercel/redeploy" => sync.redeploy(&root),
+            "vercel/sync" => sync.sync(&root),
+            "vercel/disconnect" => link.disconnect(&root),
+            _ => link.set_token(nonnull("token")),
+        });
+        return match r {
+            Ok(v) => (200, v),
+            Err(e) => fail(e),
+        };
+    }
+    // 쓰기가 성공한 직후 그 키만 Vercel에 반영한다. 실패는 삼킨다(다음 동기화가 이어받는다).
+    let after = |deleted: bool, r: R<Value>| {
+        if let (Some(vz), Some(n), Ok(_)) = (vz, s("name"), &r) {
+            let _ = vz.with(store, |_, sync| sync.after_write(&root, n, deleted));
+        }
+        r
+    };
     let r: R<Value> = (|| match op {
-        "list" => Ok(json!({"items": store.list(&root)?})),
-        "create" => store.create(&root, s("name").ok_or(EnvError("invalid_name"))?, s("value").ok_or(EnvError("invalid_value"))?),
-        "replace" => store.replace(&root, s("name").ok_or(EnvError("invalid_name"))?, s("value").ok_or(EnvError("invalid_value"))?, s("expectedRevision")),
+        "list" => match vz {
+            Some(vz) => vz.with(store, |_, sync| sync.info(&root)),
+            None => Ok(json!({"items": store.list(&root)?})),
+        },
+        "create" => after(false, store.create(&root, s("name").ok_or(EnvError("invalid_name"))?, s("value").ok_or(EnvError("invalid_value"))?)),
+        "replace" => after(false, store.replace(&root, s("name").ok_or(EnvError("invalid_name"))?, s("value").ok_or(EnvError("invalid_value"))?, s("expectedRevision"))),
         "resolve" => {
             let names: Option<Vec<String>> = body["names"].as_array().and_then(|a| a.iter().map(|n| n.as_str().map(String::from)).collect());
             Ok(json!({"values": store.resolve_for_run(&root, &names.ok_or(EnvError("invalid_name"))?)?}))
         }
-        _ => store.delete(&root, s("name").ok_or(EnvError("invalid_name"))?, s("expectedRevision")),
+        _ => after(true, store.delete(&root, s("name").ok_or(EnvError("invalid_name"))?, s("expectedRevision"))),
     })();
     match r {
         Ok(v) => (200, v),
@@ -487,16 +516,21 @@ fn handle(store: &Store, secret: &str, port: u16, req: &Req) -> (u16, Value) {
 }
 
 /// 127.0.0.1의 빈 포트에 열고 접속마다 스레드 하나가 처리한다. 포트를 돌려준다.
+#[cfg(test)]
 pub fn listen(store: Arc<Store>, secret: String) -> std::io::Result<u16> {
+    listen_with(store, None, secret)
+}
+
+pub fn listen_with(store: Arc<Store>, vz: Option<Arc<VercelCtx>>, secret: String) -> std::io::Result<u16> {
     let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = l.local_addr()?.port();
     std::thread::spawn(move || {
         for conn in l.incoming().flatten() {
-            let (store, secret) = (store.clone(), secret.clone());
+            let (store, vz, secret) = (store.clone(), vz.clone(), secret.clone());
             std::thread::spawn(move || {
                 let mut c = conn;
                 let Some(req) = read_req(&mut c) else { return };
-                let (code, body) = handle(&store, &secret, port, &req);
+                let (code, body) = handle(&store, vz.as_deref(), &secret, port, &req);
                 let text = body.to_string();
                 let _ = write!(
                     c,
@@ -507,6 +541,97 @@ pub fn listen(store: Arc<Store>, secret: String) -> std::io::Result<u16> {
         }
     });
     Ok(port)
+}
+
+// ── Vercel 연결 (P619-6b) ────────────────────────────────────────────────
+
+impl Cipher for Arc<KeychainCipher> {
+    fn available(&self) -> bool {
+        <KeychainCipher as Cipher>::available(self)
+    }
+    fn encrypt(&self, plain: &str) -> Result<Vec<u8>, ()> {
+        <KeychainCipher as Cipher>::encrypt(self, plain)
+    }
+    fn decrypt(&self, cipher: &[u8]) -> Result<String, ()> {
+        <KeychainCipher as Cipher>::decrypt(self, cipher)
+    }
+}
+
+impl crate::vercel::Cipher for Arc<KeychainCipher> {
+    fn available(&self) -> bool {
+        <KeychainCipher as Cipher>::available(self)
+    }
+    // ponytail: 암호화가 실패하면 빈 암호문이 되어 복호화에서 None으로 돌아온다(토큰이 없는 것으로 본다).
+    fn encrypt(&self, plain: &str) -> Vec<u8> {
+        <KeychainCipher as Cipher>::encrypt(self, plain).unwrap_or_default()
+    }
+    fn decrypt(&self, cipher: &[u8]) -> Option<String> {
+        <KeychainCipher as Cipher>::decrypt(self, cipher).ok()
+    }
+}
+
+fn to_meta(v: &Value) -> crate::vercel::Meta {
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    crate::vercel::Meta { name: s("name"), updated_at: s("updatedAt"), revision: s("revision") }
+}
+
+impl crate::vercel::Store for Store {
+    fn project(&self, root: &str) -> R<(String, String)> {
+        resolve_project(root)
+    }
+    fn list(&self, root: &str) -> R<Vec<crate::vercel::Meta>> {
+        Ok(Store::list(self, root)?.iter().map(to_meta).collect())
+    }
+    fn resolve_for_run(&self, root: &str, name: &str) -> R<String> {
+        let m = Store::resolve_for_run(self, root, &[name.to_string()])?;
+        m.get(name).and_then(|v| v.as_str()).map(String::from).ok_or(EnvError("not_found"))
+    }
+    fn create(&self, root: &str, name: &str, value: &str) -> R<crate::vercel::Meta> {
+        Ok(to_meta(&Store::create(self, root, name, value)?))
+    }
+    fn replace(&self, root: &str, name: &str, value: &str, revision: &str) -> R<crate::vercel::Meta> {
+        Ok(to_meta(&Store::replace(self, root, name, value, Some(revision))?))
+    }
+    fn delete(&self, root: &str, name: &str, revision: &str) -> R<()> {
+        Store::delete(self, root, name, Some(revision)).map(|_| ())
+    }
+}
+
+/// Vercel 연결과 동기화에 필요한 것. `Link`와 `Sync`는 상태가 파일뿐이라 요청마다 만든다.
+/// ponytail: 연결 스레드와 5분 루프가 전역 뮤텍스 하나로 직렬화한다(Electron은 프로세스 하나라 필요 없던 부분).
+pub struct VercelCtx {
+    pub dir: PathBuf,
+    pub cipher: Arc<KeychainCipher>,
+    lock: Mutex<()>,
+}
+
+impl VercelCtx {
+    pub fn new(dir: PathBuf, cipher: Arc<KeychainCipher>) -> Self {
+        VercelCtx { dir, cipher, lock: Mutex::new(()) }
+    }
+
+    pub fn with<T>(&self, store: &Store, f: impl FnOnce(&crate::vercel::Link, &crate::vercel::Sync) -> T) -> T {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let link = crate::vercel::Link {
+            dir: self.dir.clone(),
+            cipher: Box::new(self.cipher.clone()),
+            http: Box::new(crate::vercel::Curl::new()),
+            auth_paths: crate::vercel::default_auth_paths(&home),
+            origin: Box::new(|cwd| crate::vercel::git_origin(cwd)),
+            project: Box::new(resolve_project),
+        };
+        let sync = crate::vercel::Sync::new(self.dir.clone(), store, &link, Box::new(crate::shell::now_ms));
+        f(&link, &sync)
+    }
+
+    /// 등록된 프로젝트마다 한 번씩 동기화한다. 실패는 그 프로젝트만 건너뛴다.
+    pub fn sync_all(&self, store: &Store, local: &Path) {
+        let reg: Value = std::fs::read_to_string(local.join("gui-projects.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+        for r in reg["projects"].as_array().into_iter().flatten().filter_map(|p| p["root"].as_str()) {
+            let _ = self.with(store, |_, sync| sync.sync(r));
+        }
+    }
 }
 
 // ── 연결 파일 ─────────────────────────────────────────────────────────────

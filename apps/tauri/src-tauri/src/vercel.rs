@@ -2,7 +2,6 @@
 // 토큰은 로그 - 응답 - 상태 파일에 싣지 않는다. 상태 파일은 vercel-link-<키>.json, vercel-sync-<키>.json(0600)이고 메타만 둔다.
 // 환경변수 저장소(P619-4)와 암호화기는 아래 `Store` - `Cipher`로만 만난다: P619-4의 Rust 저장소가 이 둘을 구현해 꽂는다.
 // 네트워크는 `Http`로 갈라 시험이 가짜 Vercel로 돈다. 실제 구현 `Curl`은 /usr/bin/curl을 부른다(새 의존성 0).
-#![allow(dead_code)]
 use crate::shell::{iso_from_ms, now_ms};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,8 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EnvError(pub &'static str);
+pub use crate::env::EnvError;
 type R<T> = Result<T, EnvError>;
 
 pub trait Cipher {
