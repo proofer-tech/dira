@@ -9035,7 +9035,7 @@ claude 세션에만 `--mcp-config`로 붙인다. P461의 `--strict-mcp-config`�
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P621-1 | 매뉴얼 `apps/teams/docs/personas.md` - 페르소나에 MCP 서버 붙이기 절 | writer | - | 발행 `e21e5b8c` |
+| P621-1 | 매뉴얼 `apps/teams/docs/personas.md` - 페르소나에 MCP 서버 붙이기 절 | writer | - | 완료 `e21e5b8c` |
 
 #### 수용조건
 
