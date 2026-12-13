@@ -18,7 +18,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use std::sync::atomic::AtomicU32;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri_plugin_dialog::DialogExt;
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -72,6 +74,167 @@ fn http_ready(port: u16) -> bool {
 }
 
 const READY_TIMEOUT_SEC: u64 = 30;
+
+// ── 순수 로직 (apps/desktop link.ts - layout-save.ts - close-tab.ts - revive-url.ts) ──
+
+#[derive(Debug, PartialEq)]
+enum LinkAction { Internal, External, Ignore }
+
+/// 지금 오리진 안이면 창 안에서, 밖의 http(s)면 기본 브라우저로, 그 밖의 스킴은 무시한다.
+fn classify_link(url: &str, origin: &str) -> LinkAction {
+    if url == origin || url.starts_with(&format!("{origin}/")) {
+        return LinkAction::Internal;
+    }
+    match Url::parse(url) {
+        Ok(u) if u.scheme() == "http" || u.scheme() == "https" => LinkAction::External,
+        _ => LinkAction::Ignore,
+    }
+}
+
+const LAYOUT_MAX_BYTES: usize = 8 * 1024;
+
+/// 8 KB 이하이고 `v: 1`인 JSON 객체 문자열만 그대로 돌려준다.
+fn accept_layout(raw: &str) -> Option<&str> {
+    if raw.len() > LAYOUT_MAX_BYTES {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
+    (v.is_object() && v["v"] == 1).then_some(raw)
+}
+
+#[derive(Debug, PartialEq)]
+enum CloseOutcome { Tab, Window }
+
+/// 홈이 `dira:close-tab`을 preventDefault했으면(false) 탭이 닫힌 것이고, 그 밖은 창을 닫는다.
+fn close_tab_outcome(result: Option<bool>) -> CloseOutcome {
+    if result == Some(false) { CloseOutcome::Tab } else { CloseOutcome::Window }
+}
+
+// ── window.dira 다리 (preload.cjs와 같은 모양) ──
+// 127.0.0.1 출처에서만 만든다. 부팅 셸(tauri://)에는 다리가 없다.
+const BRIDGE_JS: &str = r#"
+(() => {
+  if (location.hostname !== "127.0.0.1" || !window.__TAURI_INTERNALS__) return;
+  const inv = (c, a) => window.__TAURI_INTERNALS__.invoke(c, a);
+  Object.defineProperty(window, "dira", { value: Object.freeze({
+    pickPath: (mode) => inv("pick_path", { mode }),
+    updateAction: (action) => inv("update_action", { action }),
+    saveLayout: (json) => inv("save_layout", { json }),
+  }) });
+})();
+"#;
+
+static WIN_SEQ: AtomicU32 = AtomicU32::new(2);
+
+/// 경로 피커. 고른 절대경로 하나, 취소면 None. mode는 두 글자 말고는 받지 않는다.
+// ponytail: Electron은 showHiddenFiles를 켜지만 rfd에는 그 옵션이 없다. `.dira`는 패널에서 ⌘⇧.로 보인다.
+#[tauri::command]
+async fn pick_path(app: AppHandle, window: WebviewWindow, mode: String) -> Option<String> {
+    let b = app.dialog().file().set_parent(&window);
+    let p = match mode.as_str() {
+        "file" => b.blocking_pick_file(),
+        "directory" => b.blocking_pick_folder(),
+        _ => return None,
+    };
+    p?.into_path().ok()?.to_str().map(String::from)
+}
+
+#[tauri::command]
+fn save_layout(json: String) {
+    let Some(ok) = accept_layout(&json) else { return };
+    if let Err(e) = std::fs::write(data_dir().join("layout.json"), ok) {
+        eprintln!("[dira] layout.json을 못 썼습니다: {e}");
+    }
+}
+
+/// P619-7이 채운다. 지금은 모든 액션에 null(업데이트 없음)이다.
+#[tauri::command]
+fn update_action(_action: String) -> Option<String> {
+    None
+}
+
+#[tauri::command]
+fn close_tab_result(window: WebviewWindow, result: Option<bool>) {
+    if close_tab_outcome(result) == CloseOutcome::Window {
+        let _ = window.close();
+    }
+}
+
+fn close_tab_or_window(app: &AppHandle) {
+    let Some(w) = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false)) else { return };
+    // 렌더러가 응답하지 못하면 호출이 안 오므로 창이 안 닫힌다. ponytail: 멈춤 안내는 P619-6.
+    let _ = w.eval(
+        r#"window.__TAURI_INTERNALS__.invoke("close_tab_result", { result: window.dispatchEvent(new CustomEvent("dira:close-tab", { cancelable: true })) })"#,
+    );
+}
+
+fn open_external(url: &str) {
+    let _ = Command::new("/usr/bin/open").arg(url).spawn();
+}
+
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let app_m = Submenu::with_items(app, "dira", true, &[
+        &PredefinedMenuItem::about(app, None, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::services(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::hide(app, None)?,
+        &PredefinedMenuItem::hide_others(app, None)?,
+        &PredefinedMenuItem::show_all(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::quit(app, None)?,
+    ])?;
+    let file = Submenu::with_items(app, "File", true, &[
+        &MenuItem::with_id(app, "new-window", "New Window", true, Some("CmdOrCtrl+N"))?,
+        &MenuItem::with_id(app, "close", "Close", true, Some("CmdOrCtrl+W"))?,
+    ])?;
+    let edit = Submenu::with_items(app, "Edit", true, &[
+        &PredefinedMenuItem::undo(app, None)?,
+        &PredefinedMenuItem::redo(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::cut(app, None)?,
+        &PredefinedMenuItem::copy(app, None)?,
+        &PredefinedMenuItem::paste(app, None)?,
+        &PredefinedMenuItem::select_all(app, None)?,
+    ])?;
+    let view = Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?;
+    let window = Submenu::with_items(app, "Window", true, &[
+        &PredefinedMenuItem::minimize(app, None)?,
+        &PredefinedMenuItem::maximize(app, None)?,
+    ])?;
+    Menu::with_items(app, &[&app_m, &file, &edit, &view, &window])
+}
+
+
+/// 지금 서버 오리진 안만 창 안에서 열고, 밖의 http(s)는 기본 브라우저로 보낸다. 서버 준비 전에는 번들 부팅 셸(tauri://)만 연다.
+fn nav_allowed(app: &AppHandle, u: &Url) -> bool {
+    if u.scheme() == "tauri" || u.host_str() == Some("tauri.localhost") {
+        return true;
+    }
+    let origin = app.state::<Server>().ready_origin.lock().unwrap().clone();
+    let Some(origin) = origin else { return false };
+    match classify_link(u.as_str(), &origin) {
+        LinkAction::Internal => true,
+        LinkAction::External => { open_external(u.as_str()); false }
+        LinkAction::Ignore => false,
+    }
+}
+
+/// `⌘N` - 서버 오리진을 바로 연다. 서버가 아직 준비 전이면 아무것도 안 한다(main 창이 부팅 셸을 보여 주는 중이다).
+fn open_window(app: &AppHandle) -> tauri::Result<()> {
+    let Some(origin) = app.state::<Server>().ready_origin.lock().unwrap().clone() else { return Ok(()) };
+    let n = WIN_SEQ.fetch_add(1, Ordering::SeqCst);
+    let h = app.clone();
+    WebviewWindowBuilder::new(app, format!("w{n}"), WebviewUrl::External(Url::parse(&origin).unwrap()))
+        .title("dira")
+        .inner_size(1280.0, 860.0)
+        .initialization_script(BRIDGE_JS)
+        .on_navigation(move |u| nav_allowed(&h, u))
+        .build()?;
+    Ok(())
+}
+
+
 
 /// SIGTERM/SIGINT로 죽을 때 자식 그룹이 고아가 안 되게 한다(고정하는 것 3). 시그널 핸들러가 읽는 값이라 전역이다.
 static CHILD_PGID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -358,10 +521,13 @@ fn start_beat_listener() -> (u16, Arc<Mutex<u128>>) {
 fn build_main_window(app: &AppHandle, url: Url, size: (f64, f64)) -> tauri::Result<WebviewWindow> {
     let hb = app.state::<Server>().beat_port;
     *app.state::<Server>().beat.lock().unwrap() = 0;
+    let h = app.clone();
     WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("dira")
         .inner_size(size.0, size.1)
         .initialization_script(format!("setInterval(function(){{new Image().src='http://127.0.0.1:{hb}/hb?'+Date.now()}},1000);"))
+        .initialization_script(BRIDGE_JS)
+        .on_navigation(move |u| nav_allowed(&h, u))
         .build()
 }
 
@@ -870,6 +1036,13 @@ fn main() {
     }
     let (beat_port, beat) = start_beat_listener();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![pick_path, save_layout, update_action, close_tab_result])
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "new-window" => { let _ = open_window(app); }
+            "close" => close_tab_or_window(app),
+            _ => {}
+        })
         // 고정하는 것 6 - 인스턴스는 하나다. 두 번째 실행은 첫 번째 창을 `show_window`로 올린다. 서버 준비 전이면 로그만 남긴다.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if app.state::<Server>().ready_origin.lock().unwrap().is_none() {
@@ -909,6 +1082,7 @@ fn main() {
             boot.query_pairs_mut().append_pair("l", &q);
             let win = build_main_window(&handle, boot, (1280.0, 860.0))?;
 
+            app.set_menu(build_menu(app.handle())?)?;
             create_tray(app.handle())?;
             // ops.json와 MCP 감시는 창이 뜨는 길을 막지 않는다. 엔진 복사와 셸 PATH는 start_server가 이미 끝냈다(둘 다 멱등).
             let h2 = app.handle().clone();
@@ -953,6 +1127,53 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    const O: &str = "http://127.0.0.1:7331";
+    const N: &str = "http://127.0.0.1:7332";
+
+    #[test]
+    fn link_internal() {
+        assert_eq!(classify_link(O, O), LinkAction::Internal);
+        assert_eq!(classify_link("http://127.0.0.1:7331/p/foo", O), LinkAction::Internal);
+        // 다른 포트는 안이 아니다
+        assert_eq!(classify_link("http://127.0.0.1:7332/x", O), LinkAction::External);
+    }
+    #[test]
+    fn link_external() {
+        assert_eq!(classify_link("https://example.com", O), LinkAction::External);
+    }
+    #[test]
+    fn link_ignore() {
+        assert_eq!(classify_link("mailto:a@b.com", O), LinkAction::Ignore);
+        assert_eq!(classify_link("file:///etc/passwd", O), LinkAction::Ignore);
+    }
+    #[test]
+    fn link_after_revive_origin_change() {
+        assert_eq!(classify_link(&format!("{N}/p/foo"), N), LinkAction::Internal);
+        assert_eq!(classify_link(&format!("{O}/p/foo"), N), LinkAction::External);
+    }
+
+    #[test]
+    fn close_tab_handled_is_tab() { assert_eq!(close_tab_outcome(Some(false)), CloseOutcome::Tab); }
+    #[test]
+    fn close_tab_unhandled_is_window() { assert_eq!(close_tab_outcome(Some(true)), CloseOutcome::Window); }
+    #[test]
+    fn close_tab_renderer_failure_is_window() { assert_eq!(close_tab_outcome(None), CloseOutcome::Window); }
+
+    #[test]
+    fn layout_accepts_valid() {
+        let j = r#"{"v":1,"theme":"dark"}"#;
+        assert_eq!(accept_layout(j), Some(j));
+    }
+    #[test]
+    fn layout_rejects_bad() {
+        let big = format!(r#"{{"v":1,"pad":"{}"}}"#, "x".repeat(LAYOUT_MAX_BYTES));
+        assert_eq!(accept_layout(&big), None);
+        for bad in ["{not json", "[1]", r#"{"v":2}"#, "null", ""] {
+            assert_eq!(accept_layout(bad), None, "{bad}");
+        }
+    }
+
+
     use super::*;
 
     #[test]
