@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 import { createEnvBridge } from "./env-bridge.ts";
 import { createVercelLink } from "./vercel-link.ts";
 import { createVercelSync } from "./vercel-sync.ts";
+import { TAURI_DOWNLOAD_URL, TAURI_NOTICE_TEXT, tauriNoticeDue } from "./tauri-bridge.ts";
 import { publishConnections, unpublishConnections } from "./env-connect.ts";
 import { createEnvStore } from "./env-store.ts";
 import { pickPort } from "./server-port.ts";
@@ -1048,6 +1049,16 @@ async function checkForUpdate(manual: boolean) {
   }
 }
 
+/** P619 결정 6 - Tauri 앱 내려받기 링크 알림. 설치본마다 한 번, 표식 파일로 기억한다. */
+function maybeTauriNotice() {
+  const marker = join(app.getPath("userData"), "tauri-notice-shown");
+  if (!tauriNoticeDue(app.isPackaged, existsSync(marker))) return;
+  writeFileSync(marker, "");
+  const n = new Notification({ title: "dira 새 앱", body: TAURI_NOTICE_TEXT });
+  n.on("click", () => shell.openExternal(TAURI_DOWNLOAD_URL));
+  n.show();
+}
+
 /** U2 토글. 상태는 파일이고 켠 직후에만 한 번 검사한다 — 끄면 U1만 남는다(R5). */
 function setAutoUpdate(on: boolean) {
   const flag = autoUpdateFlag();
@@ -1405,6 +1416,7 @@ async function boot() {
   // U2가 켜져 있으면(기본) 켤 때 한 번 검사해 받아둔다. await하지 않는다 — 네트워크가
   // 기동 경로에 앉으면 안 된다. 실패는 `error` 리스너가 로그로만 남긴다 (R5·R6).
   if (!existsSync(autoUpdateFlag())) checkForUpdate(false);
+  maybeTauriNotice();
 
   // T3 — 새 타이머 하나. N6가 말리는 것은 "같은 주기로 같은 서버를 묻는 폴링 둘"이고
   // 이쪽은 주기(1시간)도 대상(원격 릴리스 피드)도 다르다. 개발 실행은 아예 안 건다.
