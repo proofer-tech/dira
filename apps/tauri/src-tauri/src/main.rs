@@ -4,6 +4,7 @@
 
 mod alerts;
 mod env;
+mod setup;
 mod shell;
 mod vercel;
 
@@ -176,6 +177,41 @@ fn stop(server: &Server) {
     let _ = c.wait();
 }
 
+/// 엔진 복사(`.version` 마커로 멱등)와 셸 PATH 설치. 서버 PATH를 돌려준다.
+fn pre_boot(app: &AppHandle) -> (Option<PathBuf>, String) {
+    let res = app.path().resource_dir().unwrap_or_default();
+    let engine = setup::extract_engine(&res, &data_dir(), &app.package_info().version.to_string());
+    let base = format!("/opt/homebrew/bin:/usr/local/bin:{}", std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into()));
+    let path = setup::install_shell_path(Path::new(&home()), &std::env::var("SHELL").unwrap_or_default(), std::env::var("ZDOTDIR").ok().as_deref(), &base)
+        .unwrap_or_else(|e| {
+            eprintln!("[dira] 셸 PATH 설정을 못 했습니다: {e}");
+            base.clone()
+        });
+    (engine, path)
+}
+
+/// ops.json 기록과 MCP 감시 설치. 실패는 로그만 남긴다.
+fn post_boot(app: &AppHandle) {
+    let res = app.path().resource_dir().unwrap_or_default();
+    let (engine, path) = pre_boot(app);
+    let home = PathBuf::from(home());
+    let exe = std::env::current_exe().unwrap();
+    let node = std::env::var("DIRA_NODE").map(PathBuf::from).unwrap_or_else(|_| exe.parent().unwrap().join("node"));
+    let local = std::env::var("TICKET_LOCAL").map(PathBuf::from).unwrap_or_else(|_| home.join(".config/dira"));
+    if let Err(e) = setup::write_packaged_ops(&local, &node, &res, engine.as_deref()) {
+        eprintln!("[dira] ops.json을 못 썼습니다: {e}");
+    }
+    // 앱 번들 경로는 exe의 3단계 위. 격리-DMG 실행은 빈 문자열(앱 삭제 판정 안 함, P570 결정 2)
+    let mut bundle = exe.ancestors().nth(3).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    if bundle.contains("/AppTranslocation/") || bundle.starts_with("/Volumes/") || !bundle.ends_with(".app") {
+        bundle.clear();
+    }
+    let tick = data_dir().join("engine/tick.sh");
+    if let Err(e) = setup::install_mcp_keepalive(&home, &res, &tick, &bundle, &path) {
+        eprintln!("[dira] MCP 감시를 설치하지 못했습니다: {e}");
+    }
+}
+
 /// 서버 자식을 띄운다. 새 자식이라 stdout 꼬리를 비우고, `--report-on-fatalerror`로 진단 보고서를 최신 10개만 남긴다(P550).
 fn start_server(app: &AppHandle, port: u16) -> std::io::Result<Child> {
     use std::os::unix::process::CommandExt;
@@ -188,7 +224,12 @@ fn start_server(app: &AppHandle, port: u16) -> std::io::Result<Child> {
     if let Err(e) = prepare_report_dir(&report_dir) {
         eprintln!("[dira] 보고서 디렉터리를 못 만들었습니다: {e}");
     }
+    // 엔진은 번들 밖(userData)으로 복사해 넘긴다. 서버가 PATH를 물려받기 전에 셸 PATH까지 끝낸다(P484).
+    let (engine, path) = pre_boot(app);
     let mut cmd = Command::new(node);
+    if let Some(e) = &engine {
+        cmd.env("DIRA_ENGINE", e);
+    }
     cmd.arg("--report-on-fatalerror")
         .arg(format!("--report-directory={}", report_dir.display()))
         .arg("server.js")
@@ -196,9 +237,8 @@ fn start_server(app: &AppHandle, port: u16) -> std::io::Result<Child> {
         .process_group(0)
         .env("PORT", port.to_string())
         .env("HOSTNAME", "127.0.0.1")
-        .env("DIRA_ENGINE", res.join("engine"))
         .env("DIRA_APP_VERSION", app.package_info().version.to_string())
-        .env("PATH", format!("/opt/homebrew/bin:/usr/local/bin:{}", std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into())))
+        .env("PATH", &path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -870,6 +910,9 @@ fn main() {
             let win = build_main_window(&handle, boot, (1280.0, 860.0))?;
 
             create_tray(app.handle())?;
+            // ops.json와 MCP 감시는 창이 뜨는 길을 막지 않는다. 엔진 복사와 셸 PATH는 start_server가 이미 끝냈다(둘 다 멱등).
+            let h2 = app.handle().clone();
+            std::thread::spawn(move || post_boot(&h2));
             std::thread::spawn(move || {
                 let sv = handle.state::<Server>();
                 let fail = wait_ready(&handle, port);

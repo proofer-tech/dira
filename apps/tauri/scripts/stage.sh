@@ -7,7 +7,7 @@ T=../teams
 NODE_VER=v24.24.0
 case "$(uname -m)" in arm64) ARCH=arm64; TRIPLE=aarch64-apple-darwin;; *) ARCH=x64; TRIPLE=x86_64-apple-darwin;; esac
 
-rm -rf stage && mkdir -p stage/engine stage/lib src-tauri/binaries .cache
+rm -rf stage && mkdir -p stage/engine stage/lib src-tauri/binaries .cache web
 
 # 1. 서버: next standalone + 정적 파일 (apps/desktop build와 같은 순서)
 git log -1 --format=%ct > stage/engine/source-time
