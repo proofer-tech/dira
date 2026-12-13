@@ -2,19 +2,24 @@
 // 포트 고르기(server-port.ts) -> node sidecar로 standalone 서버 기동 -> 부팅 셸 -> 서버가 뜨면 창이 그 주소를 연다 -> 종료 시 자식 정리.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alerts;
+mod env;
+mod shell;
+mod vercel;
+
+use alerts::*;
+use serde_json::Value;
+use shell::*;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
-use std::sync::Mutex;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-mod env;
-mod alerts;
-use alerts::*;
-use serde_json::Value;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// Electron `app.getPath("userData")`와 같은 자리다(P619 결정 4). 식별자 기본값을 쓰지 않는다.
 fn data_dir() -> PathBuf {
@@ -65,12 +70,100 @@ fn http_ready(port: u16) -> bool {
     s.read_exact(&mut b).is_ok() && b.starts_with(b"HTTP/")
 }
 
-struct Server(Mutex<Option<Child>>);
+const READY_TIMEOUT_SEC: u64 = 30;
 
+/// SIGTERM/SIGINT로 죽을 때 자식 그룹이 고아가 안 되게 한다(고정하는 것 3). 시그널 핸들러가 읽는 값이라 전역이다.
+static CHILD_PGID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+extern "C" fn on_term(_: libc::c_int) {
+    let g = CHILD_PGID.load(Ordering::SeqCst);
+    unsafe {
+        if g > 0 {
+            libc::kill(-g, libc::SIGTERM);
+        }
+        libc::_exit(0);
+    }
+}
+
+/// 앱 전체가 공유하는 셸 상태. Electron `main.ts`의 모듈 스코프 변수(child, stderr, stdoutTail, readyOrigin,
+/// contentDead, killedIntentionally, reviving, booting, sleepProc)를 한 구조체로 모았다.
+struct Server {
+    child: Mutex<Option<Child>>,
+    killed: Mutex<Option<u32>>,
+    stderr: Arc<Mutex<String>>,
+    stdout_tail: Arc<Mutex<String>>,
+    ready_origin: Mutex<Option<String>>,
+    content_dead: AtomicBool,
+    reviving: AtomicBool,
+    booting: AtomicBool,
+    /// 멈춤 감시용: 마지막 박동 시각(ms, 0이면 이 페이지에서 아직 박동 없음)과 박동 수신 포트.
+    beat: Arc<Mutex<u128>>,
+    beat_port: u16,
+    limiter: Mutex<Limiter>,
+    session_id: String,
+    sleep: Mutex<Option<Child>>,
+    /// 프로젝트 환경변수 브리지(P619-4)의 주소와 secret. 서버 자식에게 환경변수로만 간다.
+    env_bridge: Mutex<Option<(String, String)>>,
+}
+
+fn tail_lines(s: &str, n: usize) -> String {
+    let v: Vec<&str> = s.split('\n').collect();
+    v[v.len().saturating_sub(n)..].join("\n")
+}
+
+fn home() -> String {
+    std::env::var("HOME").unwrap_or_default()
+}
+
+/// §0-11 자격값. 레포에 없고 릴리스가 `Resources/ga.json`으로 떨군다(P619-7). 짝일 때만 넘기고 없으면 없는 채로 간다.
+fn ga_credentials(res: &Path) -> Vec<(String, String)> {
+    let v: serde_json::Value = std::fs::read_to_string(res.join("ga.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    match (v["GA_MEASUREMENT_ID"].as_str(), v["GA_API_SECRET"].as_str()) {
+        (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => vec![("GA_MEASUREMENT_ID".into(), a.into()), ("GA_API_SECRET".into(), b.into())],
+        _ => vec![],
+    }
+}
+
+fn child_raw(sv: &Server) -> String {
+    format!("{}\n{}", sv.stderr.lock().unwrap(), sv.stdout_tail.lock().unwrap())
+}
+
+/// P513 오류 제보. 사건 자리에서 기다리지 않고 스레드로 보낸다. 전송은 curl(의존성 0)이고 실패는 버린다.
+fn report(app: &AppHandle, kind: &'static str, message: String) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let sv = app.state::<Server>();
+        let res = app.path().resource_dir().unwrap_or_default();
+        let raw = child_raw(&sv);
+        let url = std::env::var("DIRA_ERROR_REPORT_URL").unwrap_or_else(|_| "https://dira.vercel.app/api/error-report".into());
+        let analytics = PathBuf::from(home()).join(".config/dira/analytics.json");
+        let ver = app.package_info().version.to_string();
+        let mut lim = sv.limiter.lock().unwrap();
+        report_main(&mut lim, !ga_credentials(&res).is_empty(), &analytics, &ver, &sv.session_id, &home(), kind, &message, &raw, |body| {
+            if let Ok(mut c) = Command::new("/usr/bin/curl")
+                .args(["-sS", "-m", "5", "-X", "POST", "-H", "content-type: application/json", "--data-binary", "@-", &url])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut i) = c.stdin.take() {
+                    let _ = i.write_all(body.to_string().as_bytes());
+                }
+                let _ = c.wait();
+            }
+        });
+    });
+}
+
+/// 자식을 죽이기 직전에 그 자식을 `killed`에 적어 둔다(감시 스레드가 우리가 벌인 일로 읽는다).
 fn stop(server: &Server) {
-    let Some(mut c) = server.0.lock().unwrap().take() else { return };
+    hold_sleep(server, false); // 잠자기 방지도 여기서 놓는다. `-w`는 크래시용 그물이다
+    let Some(mut c) = server.child.lock().unwrap().take() else { return };
+    *server.killed.lock().unwrap() = Some(c.id());
     // 서버가 띄운 손자까지 정리하려고 프로세스 그룹에 보낸다(spawn에서 process_group(0)).
     let pid = c.id() as i32;
+    CHILD_PGID.store(0, Ordering::SeqCst);
     unsafe { libc::kill(-pid, libc::SIGTERM) };
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(3) {
@@ -82,6 +175,381 @@ fn stop(server: &Server) {
     unsafe { libc::kill(-pid, libc::SIGKILL) };
     let _ = c.wait();
 }
+
+/// 서버 자식을 띄운다. 새 자식이라 stdout 꼬리를 비우고, `--report-on-fatalerror`로 진단 보고서를 최신 10개만 남긴다(P550).
+fn start_server(app: &AppHandle, port: u16) -> std::io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+    let sv = app.state::<Server>();
+    sv.stdout_tail.lock().unwrap().clear();
+    let res = app.path().resource_dir().map_err(|e| std::io::Error::other(e.to_string()))?;
+    // ponytail: sidecar 경로를 current_exe 옆으로 고정한다. 번들 밖(cargo run)에서는 DIRA_NODE로 바꾼다.
+    let node = std::env::var("DIRA_NODE").map(PathBuf::from).unwrap_or_else(|_| std::env::current_exe().unwrap().parent().unwrap().join("node"));
+    let report_dir = PathBuf::from(home()).join(".config/dira/run/server-reports");
+    if let Err(e) = prepare_report_dir(&report_dir) {
+        eprintln!("[dira] 보고서 디렉터리를 못 만들었습니다: {e}");
+    }
+    let mut cmd = Command::new(node);
+    cmd.arg("--report-on-fatalerror")
+        .arg(format!("--report-directory={}", report_dir.display()))
+        .arg("server.js")
+        .current_dir(res.join("server"))
+        .process_group(0)
+        .env("PORT", port.to_string())
+        .env("HOSTNAME", "127.0.0.1")
+        .env("DIRA_ENGINE", res.join("engine"))
+        .env("DIRA_APP_VERSION", app.package_info().version.to_string())
+        .env("PATH", format!("/opt/homebrew/bin:/usr/local/bin:{}", std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into())))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some((u, sec)) = sv.env_bridge.lock().unwrap().clone() {
+        cmd.env("DIRA_ENV_BRIDGE_URL", u).env("DIRA_ENV_BRIDGE_SECRET", sec);
+    }
+    for (k, v) in ga_credentials(&res) {
+        cmd.env(k, v);
+    }
+    let mut c = cmd.spawn()?;
+    CHILD_PGID.store(c.id() as i32, Ordering::SeqCst);
+    let (out, err) = (c.stdout.take().unwrap(), c.stderr.take().unwrap());
+    let (tail, errs) = (sv.stdout_tail.clone(), sv.stderr.clone());
+    std::thread::spawn(move || pump(out, |s| {
+        print!("{s}");
+        let mut t = tail.lock().unwrap();
+        *t = tail_lines(&format!("{t}{s}"), 20);
+    }));
+    // ponytail: stderr는 뒤 256 KB만 든다(원본은 무제한 문자열).
+    std::thread::spawn(move || pump(err, |s| {
+        let mut e = errs.lock().unwrap();
+        e.push_str(s);
+        let n = e.len();
+        if n > 256 * 1024 {
+            let mut cut = n - 256 * 1024;
+            while !e.is_char_boundary(cut) {
+                cut += 1;
+            }
+            e.drain(..cut);
+        }
+    }));
+    Ok(c)
+}
+
+fn pump(mut r: impl Read, mut f: impl FnMut(&str)) {
+    let mut b = [0u8; 4096];
+    while let Ok(n) = r.read(&mut b) {
+        if n == 0 {
+            break;
+        }
+        f(&String::from_utf8_lossy(&b[..n]));
+    }
+}
+
+/// 준비 판정은 HTTP다(stdout 문자열이 아니다). 30초 안에 자식이 죽거나 응답이 없으면 사유와 단서를 돌려준다.
+fn wait_ready(app: &AppHandle, port: u16) -> Option<(String, String)> {
+    let sv = app.state::<Server>();
+    let origin = format!("http://127.0.0.1:{port}");
+    let deadline = Instant::now() + Duration::from_secs(READY_TIMEOUT_SEC);
+    let fail = |st: ReadyTimeoutState| {
+        let r = (describe_ready_timeout(READY_TIMEOUT_SEC, &origin, &st), ready_timeout_hint(&st));
+        report(app, "ready_timeout", r.0.clone());
+        Some(r)
+    };
+    while Instant::now() < deadline {
+        {
+            use std::os::unix::process::ExitStatusExt;
+            let mut g = sv.child.lock().unwrap();
+            if let Some(Ok(Some(st))) = g.as_mut().map(|c| c.try_wait()) {
+                return fail(ReadyTimeoutState::Exited { code: st.code(), signal: st.signal() });
+            }
+        }
+        if http_ready(port) {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let pid = sv.child.lock().unwrap().as_ref().map(|c| c.id());
+    let stdout_tail = sv.stdout_tail.lock().unwrap().clone();
+    fail(ReadyTimeoutState::Hung { pid, stdout_tail })
+}
+
+fn pct(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// 실패 화면(§비주얼 §6 에러 3요소). 창을 data: 주소로 보낸다 - 흰 창을 그대로 두지 않는다.
+fn show_failure(app: &AppHandle, reason: &str, hint: &str) {
+    let sv = app.state::<Server>();
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let err = sv.stderr.lock().unwrap().trim().to_string();
+    let hint_block = if hint.is_empty() { String::new() } else { format!("<p>다음 행동 단서:</p><pre>{}</pre>", esc(hint)) };
+    let html = format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>dira</title>\n<style>\n  :root {{ color-scheme: light dark }}\n  body {{ font: 13px/1.6 -apple-system, sans-serif; margin: 0; padding: 32px; }}\n  h1 {{ font-size: 15px; margin: 0 0 4px }}\n  p {{ margin: 0 0 16px; opacity: .7 }}\n  pre {{ font: 11px/1.5 ui-monospace, monospace; background: color-mix(in srgb, currentColor 8%, transparent);\n        padding: 12px; border-radius: 6px; white-space: pre-wrap; max-height: 40vh; overflow: auto }}\n</style>\n<h1>dira 서버를 띄우지 못했습니다</h1>\n<p>{}</p>\n<pre>{}</pre>\n{}\n<p>직접 띄워서 원인을 봅니다:</p>\n<pre>cd &lt;앱&gt;/Contents/Resources/server &amp;&amp; PORT=7332 node server.js</pre>",
+        esc(reason),
+        esc(if err.is_empty() { "(서버가 stderr에 아무것도 쓰지 않았습니다)" } else { &err }),
+        hint_block
+    );
+    let url = Url::parse(&format!("data:text/html;charset=utf-8,{}", pct(&html))).unwrap();
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.navigate(url);
+        let _ = w.show();
+    } else if let Ok(w) = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("dira").inner_size(720.0, 520.0).build() {
+        let _ = w.show();
+    }
+}
+
+/// 멈춤 감시용 박동 수신기. 페이지의 초기화 스크립트가 1초마다 이 포트에 이미지 요청을 보낸다(메인 스레드가 멎으면 끊긴다).
+fn start_beat_listener() -> (u16, Arc<Mutex<u128>>) {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("박동 포트를 못 받았습니다");
+    let port = l.local_addr().unwrap().port();
+    let beat = Arc::new(Mutex::new(0u128));
+    let b = beat.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut s = s;
+            let mut buf = [0u8; 256];
+            let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+            *b.lock().unwrap() = now_ms();
+        }
+    });
+    (port, beat)
+}
+
+fn build_main_window(app: &AppHandle, url: Url, size: (f64, f64)) -> tauri::Result<WebviewWindow> {
+    let hb = app.state::<Server>().beat_port;
+    *app.state::<Server>().beat.lock().unwrap() = 0;
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+        .title("dira")
+        .inner_size(size.0, size.1)
+        .initialization_script(format!("setInterval(function(){{new Image().src='http://127.0.0.1:{hb}/hb?'+Date.now()}},1000);"))
+        .build()
+}
+
+/// 고정하는 것 9 개정 - 창이 떠 있는 채로 죽음을 본 자리에서 즉시 되살린다. 창이 없거나 안 보이면 다음 `show_window`에 맡기고,
+/// `reviving`으로 겹침을 막는다(같은 사고로 감시가 둘 울려도 서버를 두 번 안 띄운다).
+fn revive_if_visible(app: &AppHandle, trigger: &str) {
+    let sv = app.state::<Server>();
+    let visible = app.get_webview_window("main").map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false);
+    if sv.booting.load(Ordering::SeqCst) || !visible || sv.reviving.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    println!("[dira] {trigger} - 창이 보이는 채로 죽어 그 자리에서 되살립니다");
+    show_window(app);
+    sv.reviving.store(false, Ordering::SeqCst);
+}
+
+/// 창을 다시 올릴 때마다 무엇이 죽어 있는지 보고 갈린다(`decide_revive`). 되살리기가 실패하면 실패 화면으로 간다.
+/// ponytail: 트레이 `열기` - 독 `activate` - 두 번째 실행(P619-3)이 이 함수를 부르면 Electron과 같은 다섯 경로가 된다.
+pub fn show_window(app: &AppHandle) {
+    let sv = app.state::<Server>();
+    let win = app.get_webview_window("main");
+    let alive = sv.child.lock().unwrap().is_some();
+    let action = decide_revive(win.is_none(), sv.content_dead.load(Ordering::SeqCst), alive);
+    if action == ReviveAction::Show {
+        if let Some(w) = win {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        return;
+    }
+    println!("[dira] 창을 되살립니다 ({action:?})");
+    sv.content_dead.store(false, Ordering::SeqCst);
+    let last_url = win.as_ref().and_then(|w| w.url().ok()).map(|u| u.to_string());
+    let Some(old_origin) = sv.ready_origin.lock().unwrap().clone() else { return };
+    let mut origin = old_origin.clone();
+    if action == ReviveAction::RestartServer {
+        let port = pick_port(&data_dir().join("server-port"));
+        origin = format!("http://127.0.0.1:{port}");
+        match start_server(app, port) {
+            Ok(c) => *sv.child.lock().unwrap() = Some(c),
+            Err(e) => {
+                show_failure(app, &format!("서버를 띄우지 못했습니다: {e}"), "");
+                return;
+            }
+        }
+        if let Some((reason, hint)) = wait_ready(app, port) {
+            stop(&sv);
+            show_failure(app, &reason, &hint);
+            return;
+        }
+        *sv.ready_origin.lock().unwrap() = Some(origin.clone());
+    }
+    let target = Url::parse(&revive_url(&origin, last_url.as_deref(), Some(&old_origin))).unwrap();
+    *sv.beat.lock().unwrap() = 0;
+    let w = match win {
+        Some(w) => {
+            let _ = w.navigate(target);
+            Some(w)
+        }
+        None => build_main_window(app, target, (1440.0, 900.0)).ok(),
+    };
+    if let Some(w) = w {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// 자식이 밖에서 죽는 것을 본다(500ms 폴링). `stop`이 먼저 가져간 자식은 여기 안 보인다.
+/// ponytail: exit 이벤트를 기다리는 스레드를 자식마다 두는 대신 폴링 하나다.
+fn watch_child(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let sv = app.state::<Server>();
+        let exited = {
+            use std::os::unix::process::ExitStatusExt;
+            let mut g = sv.child.lock().unwrap();
+            match g.as_mut().map(|c| (c.id(), c.try_wait())) {
+                Some((pid, Ok(Some(st)))) => {
+                    g.take();
+                    Some((pid, st.code(), st.signal()))
+                }
+                _ => None,
+            }
+        };
+        let Some((pid, code, signal)) = exited else { continue };
+        if !is_external_death(pid, sv.killed.lock().unwrap().take()) {
+            continue;
+        }
+        let c = code.map(|c| c.to_string()).or(signal.map(|s| s.to_string())).unwrap_or("?".into());
+        println!("[dira] 자식 서버가 밖에서 죽었습니다 (code {c}) - 되살리기 대상입니다");
+        // P550 결정 2 - 원격 제보와 별개로 stderr 꼬리를 로컬에 남긴다.
+        let log = PathBuf::from(home()).join(".config/dira/run/server-exit.log");
+        if let Err(e) = append_exit_log(&log, &c, &child_raw(&sv)) {
+            eprintln!("[dira] server-exit.log를 못 썼습니다: {e}");
+        }
+        report(&app, "child_exit", format!("자식 서버가 밖에서 죽었습니다 (code {c})"));
+        hold_sleep(&sv, false);
+        revive_if_visible(&app, "자식 서버가 밖에서 죽었습니다");
+    });
+}
+
+/// 멈춘 렌더러는 사람 동의 없이 안 되살린다(쓰던 입력을 버린다). 박동이 5초 넘게 끊긴 채 창이 보이고 포커스가 있으면
+/// 대화상자로 묻고, 한 번 멎은 동안에는 하나만 띄운다. 박동이 돌아오면 열린 대화상자를 닫는다(되살리지 않는다).
+/// ponytail: Tauri에는 unresponsive 이벤트가 없어 박동으로 대신한다. 창이 가려져 타이머가 멎는 경우를 피하려고 포커스를 본다.
+fn watch_hang(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut asked = false;
+        let mut dialog: Option<Child> = None;
+        let mut since: Option<u128> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let sv = app.state::<Server>();
+            let last = *sv.beat.lock().unwrap();
+            let now = now_ms();
+            let Some(w) = app.get_webview_window("main") else { continue };
+            if let Some(d) = dialog.as_mut() {
+                // 대화상자가 닫혔으면(사람이 눌렀거나 우리가 죽였다) 결과를 읽는다
+                if let Ok(Some(_)) = d.try_wait() {
+                    let mut out = String::new();
+                    if let Some(mut o) = d.stdout.take() {
+                        let _ = o.read_to_string(&mut out);
+                    }
+                    dialog = None;
+                    if out.contains("다시 읽기") {
+                        sv.content_dead.store(true, Ordering::SeqCst);
+                        revive_if_visible(&app, "렌더러가 응답하지 않습니다");
+                    }
+                }
+            }
+            let hung = last != 0 && now - last >= HANG_PROMPT_MS as u128; // 숨은 창의 타이머 절제(1초 남짓)와 구별되는 값
+            if !hung {
+                if since.take().is_some() {
+                    println!("[dira] 렌더러가 다시 응답합니다");
+                }
+                if should_close_dialog_on_responsive(dialog.is_some()) {
+                    if let Some(mut d) = dialog.take() {
+                        let _ = d.kill(); // 죽인 대화상자의 결과는 읽지 않는다
+                        let _ = d.wait();
+                    }
+                }
+                continue;
+            }
+            if since.is_none() {
+                println!("[dira] 렌더러가 응답하지 않습니다");
+                since = Some(last); // 마지막 박동부터 센다
+                asked = asked_after_unresponsive(dialog.is_some());
+            }
+            let visible = w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false);
+            if should_ask_reload((now - since.unwrap()) as u64, asked, visible) {
+                asked = true;
+                dialog = Command::new("/usr/bin/osascript")
+                    .args(["-e", "display dialog \"다시 읽으면 입력 중이던 내용이 사라질 수 있습니다.\" with title \"dira가 응답하지 않습니다\" buttons {\"다시 읽기\", \"기다리기\"} default button \"기다리기\" with icon caution"])
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .ok();
+            }
+        }
+    });
+}
+
+// ── N6 남은 일이 있으면 잠자기 방지 ──
+// 막는 것은 워커가 아니라 cron이다. 그래서 세는 것이 `진행중`만이 아니라 `대기`고, 판정은 서버(`GET /api/work`)가 한다.
+
+pub fn no_sleep_flag() -> PathBuf {
+    data_dir().join("no-sleep")
+}
+
+fn caffeinate() -> std::io::Result<Child> {
+    Command::new("/usr/bin/caffeinate").args(["-is", "-w", &std::process::id().to_string()]).spawn()
+}
+
+/// 이미 그 상태면 아무것도 안 한다(두 번 띄우면 앞의 것을 아무도 못 죽인다). `-i` 유휴 + `-s` 뚜껑이고 화면은 그대로 꺼진다.
+/// `-w <내 pid>`는 크래시용 그물이라 정상 종료의 kill을 대신하지 않는다.
+/// ponytail: `-s`는 배터리에서 무효다(`man caffeinate`). 전원이 천장이고 고칠 것이 아니다.
+fn hold_sleep(sv: &Server, on: bool) {
+    let mut g = sv.sleep.lock().unwrap();
+    if on == g.is_some() {
+        return;
+    }
+    if on {
+        match caffeinate() {
+            Ok(c) => {
+                println!("[dira] 잠자기를 막습니다 - caffeinate -is (#{})", c.id());
+                *g = Some(c);
+            }
+            Err(e) => eprintln!("[dira] caffeinate를 못 띄웠습니다: {e}"),
+        }
+    } else if let Some(mut c) = g.take() {
+        println!("[dira] 잠자기를 놓습니다 (#{})", c.id());
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// `/api/work` 본문에서 `busy`를 읽는다. boolean이 아니면 판정이 아니라 사고라 None이다(truthy로 읽지 않는다).
+fn parse_busy(body: &str) -> Option<bool> {
+    let b = body.split("\r\n\r\n").nth(1).unwrap_or(body);
+    serde_json::from_str::<serde_json::Value>(b).ok()?.get("busy")?.as_bool()
+}
+
+fn http_get(port: u16, path: &str) -> Option<(u16, String)> {
+    let mut s = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_secs(2)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
+    write!(s, "GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").ok()?;
+    let mut t = String::new();
+    s.read_to_string(&mut t).ok()?;
+    Some((t.get(9..12)?.parse().ok()?, t))
+}
+
+/// 폴링 실패는 놓는다. 잡은 채로 두면 서버가 죽은 뒤에도 맥이 영영 안 자는데 그 상태는 화면이 없어 아무도 못 본다.
+/// 토글이 꺼져 있으면 서버에 묻지도 않는다.
+fn poll_work(app: &AppHandle) {
+    let sv = app.state::<Server>();
+    if !no_sleep_flag().exists() {
+        return hold_sleep(&sv, false);
+    }
+    let port = sv.ready_origin.lock().unwrap().as_deref().and_then(|o| o.rsplit(':').next()?.parse::<u16>().ok());
+    let busy = port.and_then(|p| http_get(p, "/api/work")).filter(|(c, _)| *c == 200).and_then(|(_, b)| parse_busy(&b));
+    match busy {
+        Some(b) => hold_sleep(&sv, b),
+        None => {
+            eprintln!("[dira] 일 폴링 실패 - 잠자기를 놓습니다");
+            hold_sleep(&sv, false);
+        }
+    }
+}
+
 
 /// 프로젝트 환경변수 브리지를 열고 연결 파일을 둔다(`main.ts` `startEnvBridge`). 서버 자식에게는 주소와 secret만 환경변수로 간다.
 fn local_dir() -> PathBuf {
@@ -189,11 +657,16 @@ fn pending_items(origin: &str, path: &str) -> Result<Vec<(String, (String, Strin
 }
 
 /// 30초 폴링 하나가 답변 대기 - 게이트 - MCP - 공유 - 팔로우 완료를 돈다(Electron `boot()`와 같다).
-fn poll_loop(h: AppHandle, origin: String) {
+fn poll_loop(h: AppHandle) {
     let (mut seen_a, mut seen_g, mut seen_m, mut seen_s) = (None, None, None, None);
     let (mut c_a, mut c_g) = (0usize, 0usize);
     let _ = notify_rust::set_application("dev.dira.desktop");
     loop {
+        // 되살리기로 포트가 바뀌어도 죽은 포트를 묻지 않도록 부를 때마다 지금 오리진을 읽는다.
+        let Some(origin) = h.state::<Server>().ready_origin.lock().unwrap().clone() else {
+            std::thread::sleep(POLL);
+            continue;
+        };
         match get_json(&origin, "/api/awaiting").and_then(|v| parse_awaiting(&v)) {
             Ok(items) => {
                 c_a = next_count(c_a, Some(items.len()));
@@ -287,7 +760,7 @@ fn tray_menu(h: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         match label {
             "-" => menu.append(&PredefinedMenuItem::separator(h)?)?,
             "로그인 시 자동 실행" => menu.append(&CheckMenuItem::with_id(h, label, label, true, login_item_on(), None::<&str>)?)?,
-            // 마커 파일이 있으면 켬(기본 꺼짐). 실제 잠자기 방지는 P619-6.
+            // 마커 파일이 있으면 켬(기본 꺼짐). 실제 잠자기 방지는 `poll_work`가 한다.
             "남은 일이 있으면 잠자기 방지" => menu.append(&CheckMenuItem::with_id(h, label, label, true, flag("no-sleep").exists(), None::<&str>)?)?,
             // 마커 파일이 있으면 끔(기본 켜짐). 실제 업데이트 검사는 P619-7.
             "자동 업데이트" => menu.append(&CheckMenuItem::with_id(h, label, label, true, !flag("no-auto-update").exists(), None::<&str>)?)?,
@@ -309,7 +782,12 @@ fn on_tray_item(h: &AppHandle, label: &str) {
             show_main(h, None);
         }
         "로그인 시 자동 실행" => set_login_item(!login_item_on()),
-        "남은 일이 있으면 잠자기 방지" => toggle("no-sleep", true),
+        "남은 일이 있으면 잠자기 방지" => {
+            toggle("no-sleep", true);
+            // 켜면 30초를 안 기다리고 그 자리에서 한 번 묻는다. 끄면 첫 줄이 바로 놓는다.
+            let h = h.clone();
+            std::thread::spawn(move || poll_work(&h));
+        }
         "자동 업데이트" => toggle("no-auto-update", false),
         "종료" => h.exit(0),
         _ => {}
@@ -339,56 +817,74 @@ fn create_tray(h: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    unsafe {
+        libc::signal(libc::SIGTERM, on_term as usize);
+        libc::signal(libc::SIGINT, on_term as usize);
+    }
+    let (beat_port, beat) = start_beat_listener();
     let app = tauri::Builder::default()
-        .setup(|app| {
+        // 고정하는 것 6 - 인스턴스는 하나다. 두 번째 실행은 첫 번째 창을 `show_window`로 올린다. 서버 준비 전이면 로그만 남긴다.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if app.state::<Server>().ready_origin.lock().unwrap().is_none() {
+                println!("[dira] 두 번째 실행 - 서버 준비 중입니다. 준비되면 창이 열립니다");
+                return;
+            }
+            println!("[dira] 두 번째 실행 - 첫 번째 창을 엽니다");
+            show_window(app);
+        }))
+        .setup(move |app| {
             let data = data_dir();
             let _ = std::fs::create_dir_all(&data);
-            let port = pick_port(&data.join("server-port"));
-            let res = app.path().resource_dir()?;
-            // ponytail: sidecar 경로를 current_exe 옆으로 고정한다. 번들 밖(cargo run)에서는 DIRA_NODE로 바꾼다.
-            let node = std::env::var("DIRA_NODE").map(PathBuf::from).unwrap_or_else(|_| {
-                std::env::current_exe().unwrap().parent().unwrap().join("node")
-            });
-            let server_dir = res.join("server");
             let (env_url, env_secret) = start_env_bridge(&data);
-            use std::os::unix::process::CommandExt;
-            let child = Command::new(node)
-                .arg("server.js")
-                .current_dir(&server_dir)
-                .process_group(0)
-                .env("PORT", port.to_string())
-                .env("HOSTNAME", "127.0.0.1")
-                .env("DIRA_ENGINE", res.join("engine"))
-                .envs(env_url.map(|u| [("DIRA_ENV_BRIDGE_URL", u), ("DIRA_ENV_BRIDGE_SECRET", env_secret)]).into_iter().flatten())
-                .env("DIRA_APP_VERSION", app.package_info().version.to_string())
-                .env(
-                    "PATH",
-                    format!(
-                        "/opt/homebrew/bin:/usr/local/bin:{}",
-                        std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".into())
-                    ),
-                )
-                .spawn()?;
-            app.manage(Server(Mutex::new(Some(child))));
+            app.manage(Server {
+                child: Mutex::new(None),
+                killed: Mutex::new(None),
+                stderr: Arc::default(),
+                stdout_tail: Arc::default(),
+                ready_origin: Mutex::new(None),
+                content_dead: AtomicBool::new(false),
+                reviving: AtomicBool::new(false),
+                booting: AtomicBool::new(true),
+                beat,
+                beat_port,
+                limiter: Mutex::new(Limiter::default()),
+                session_id: now_ms().to_string(),
+                sleep: Mutex::new(None),
+                env_bridge: Mutex::new(env_url.map(|u| (u, env_secret))),
+            });
+            let port = pick_port(&data.join("server-port"));
+            let handle = app.handle().clone();
+            let child = start_server(&handle, port)?;
+            *app.state::<Server>().child.lock().unwrap() = Some(child);
 
             let q = boot_query(&data.join("layout.json"));
             let mut boot = Url::parse("tauri://localhost/boot-shell.html").unwrap();
             boot.query_pairs_mut().append_pair("l", &q);
-            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(boot))
-                .title("dira")
-                .inner_size(1280.0, 860.0)
-                .build()?;
+            let win = build_main_window(&handle, boot, (1280.0, 860.0))?;
 
             create_tray(app.handle())?;
-            let h = app.handle().clone();
             std::thread::spawn(move || {
-                // ponytail: 시간 상한 없이 기다린다. 준비 시간 초과 안내는 P619-6.
-                while !http_ready(port) {
-                    std::thread::sleep(Duration::from_millis(150));
+                let sv = handle.state::<Server>();
+                let fail = wait_ready(&handle, port);
+                sv.booting.store(false, Ordering::SeqCst);
+                if let Some((reason, hint)) = fail {
+                    stop(&sv);
+                    show_failure(&handle, &reason, &hint);
+                    return;
                 }
                 let origin = format!("http://127.0.0.1:{port}");
+                *sv.ready_origin.lock().unwrap() = Some(origin.clone()); // 여기부터 두 번째 실행이 창을 열 수 있다
+                *sv.beat.lock().unwrap() = 0;
                 let _ = win.navigate(Url::parse(&origin).unwrap());
-                poll_loop(h, origin);
+                watch_child(handle.clone());
+                watch_hang(handle.clone());
+                // ponytail: 알림 폴링(P619-3)과 일 폴링(N6)이 각자 30초 스레드다. Electron은 타이머 하나를 나눠 썼다.
+                let h2 = handle.clone();
+                std::thread::spawn(move || loop {
+                    poll_work(&h2);
+                    std::thread::sleep(POLL);
+                });
+                poll_loop(handle);
             });
             Ok(())
         })
@@ -423,6 +919,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&f).unwrap().trim(), q.to_string());
         std::fs::write(&f, "junk").unwrap();
         assert!(pick_port(&f) > 0);
+    }
+
+    #[test]
+    fn busy_must_be_boolean() {
+        assert_eq!(parse_busy(r#"{"busy":true}"#), Some(true));
+        assert_eq!(parse_busy("HTTP/1.0 200 OK\r\n\r\n{\"busy\":false}"), Some(false));
+        assert_eq!(parse_busy(r#"{"busy":"yes"}"#), None);
+        assert_eq!(parse_busy("{}"), None);
+        assert_eq!(parse_busy("nope"), None);
+    }
+
+    #[test]
+    fn caffeinate_shows_in_pmset_and_disappears() {
+        let assertions = || String::from_utf8_lossy(&Command::new("pmset").args(["-g", "assertions"]).output().unwrap().stdout).into_owned();
+        let mut c = caffeinate().unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let on = assertions();
+        let me = format!("pid {}(caffeinate)", c.id());
+        assert!(on.contains(&me) && on.contains("PreventUserIdleSystemSleep"), "{on}");
+        c.kill().unwrap();
+        c.wait().unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!assertions().contains(&me));
     }
 
     #[test]
