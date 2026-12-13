@@ -90,7 +90,9 @@ const fmField = (text: string, key: string) => {
 /** 큐 `tickets/`를 읽어 이벤트를 만든다(결정 6). 시각은 파일 mtime이고, `created`는 birthtime이 더 이르면 그것이다
  *  (본문을 고쳐 mtime이 올라가도 다시 생성됨으로 안 세려고). 커서는 `<ms 15자리>:<해시>:<이벤트>`로 정렬된다.
  *  ponytail: 매 박동 전체 readdir + 후보 stat. 티켓 수천 건이 되면 mtime 캐시. */
-async function ticketEvents({ trigger, armedMs, cursor, queueRoot }: DueCtx): Promise<TriggerEvent[]> {
+async function ticketEvents({ trigger, armedMs, cursor: rawCursor, queueRoot }: DueCtx): Promise<TriggerEvent[]> {
+  // 스케줄 트리거가 남긴 ISO `due`나 `cursor`는 티켓 키와 문자열 순서가 달라 모든 이벤트를 거르므로 티켓 키 모양만 커서로 쓴다
+  const cursor = rawCursor !== undefined && /^\d{15}:[0-9a-f]{8}:/.test(rawCursor) ? rawCursor : undefined;
   const dir = path.join(queueRoot, "tickets");
   const want = String(trigger.event);
   const out: (TriggerEvent & { key: string })[] = [];

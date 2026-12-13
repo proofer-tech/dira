@@ -3080,6 +3080,37 @@ test("ticket 트리거 폭주 방지 - 31번째가 halted로 막히고 다시 �
   assert.deepStrictEqual(f.lines(), ["ddddddd2 done ticket qa"]);
 });
 
+test("ticket 트리거 - 발화 뒤 halted -> 다시 켜기 뒤 새 티켓이 발화하고, 스케줄 ISO due는 커서로 안 쓴다", async () => {
+  const f = await ticketFixture("tr", "ticket done");
+  const now = f.t0 + 1_000_000;
+  await runSchedules(now); // armed
+  f.ticket("eeeeee01", ".done", "qa", now + 1_000);
+  await f.beatsUntil(1, now);
+  const home = await readHome(f.project.id);
+  const run = home.commandRuns[f.id]!;
+  assert.match(run.cursor ?? "", /^\d{15}:eeeeee01:done$/);
+  writeFileSync(sessionsPath(), JSON.stringify({ [f.project.id]: { ...home, commandRuns: { [f.id]: { ...run, halted: { at: new Date(now).toISOString(), reason: "30회" } } } } }));
+  await resumeCommand(f.project.id, f.id);
+  const after = (await readHome(f.project.id)).commandRuns[f.id]!;
+  assert.ok(after.due && !after.cursor); // 재현 조건: ISO due만 남는다
+  const re = now + 200_000;
+  await runSchedules(re);
+  f.ticket("eeeeee02", ".done", "qa", re + 1_000);
+  await f.beatsUntil(2, re);
+  assert.deepStrictEqual(f.lines(), ["eeeeee01 done ticket qa", "eeeeee02 done ticket qa"]);
+
+  // 스케줄로 발화한 기록(ISO cursor와 due)을 가진 커맨드를 티켓 트리거로 바꾼 경우
+  const g = await ticketFixture("ts", "ticket done");
+  const n2 = g.t0 + 1_000_000;
+  await runSchedules(n2);
+  const h = await readHome(g.project.id);
+  const iso = new Date(n2 + 500).toISOString();
+  writeFileSync(sessionsPath(), JSON.stringify({ [g.project.id]: { ...h, commandRuns: { [g.id]: { ...h.commandRuns[g.id]!, due: iso, cursor: iso } } } }));
+  g.ticket("eeeeee03", ".done", "qa", n2 + 1_000);
+  await g.beatsUntil(1, n2);
+  assert.deepStrictEqual(g.lines(), ["eeeeee03 done ticket qa"]);
+});
+
 test("옛 # schedule: 파일도 박동에서 발화하고 cards는 종료 코드로 정해진다", async () => {
   const root = fixture();
   const project = await addProject("옛 줄", root, "p623-old");
