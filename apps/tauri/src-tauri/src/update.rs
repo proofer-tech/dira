@@ -169,6 +169,18 @@ fn install_and_restart(app: &AppHandle) {
     }
 }
 
+/// `RunEvent::Exit`에서 부른다. 받아 둔 업데이트가 있으면 설치만 하고 재시작하지 않는다(Electron `autoInstallOnAppQuit`, R6).
+/// ponytail: 종료를 설치가 끝날 때까지 붙잡는다. 크기가 커져 느려지면 별도 헬퍼 프로세스로 넘긴다.
+pub fn install_on_exit(app: &AppHandle) {
+    let Some(st) = app.try_state::<State>() else { return };
+    let p = st.pending.lock().unwrap().take();
+    if let Some((u, bytes)) = p {
+        if let Err(e) = u.install(&bytes) {
+            eprintln!("[dira] 종료 때 업데이트 설치 실패: {e}");
+        }
+    }
+}
+
 /// T7 - 오는 길은 이름 하나이고 모르는 값은 버린다.
 #[tauri::command]
 pub async fn update_action(app: AppHandle, action: String) -> Result<Value, String> {

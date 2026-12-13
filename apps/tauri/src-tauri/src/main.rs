@@ -1118,6 +1118,9 @@ fn main() {
             if let Some(s) = h.try_state::<Server>() {
                 stop(&s);
             }
+            if matches!(e, RunEvent::Exit) {
+                update::install_on_exit(h);
+            }
         }
     });
 }
