@@ -113,7 +113,11 @@ import { browserPortPath, isValidCdpHash, LINK_SLOT_HASH, portFromDevToolsFile }
 import { listBrowserPoolSlots } from "./browser-pool.ts";
 import { ptyStatuses, terminalTail } from "./pty.ts";
 import { findStream, findTranscript, lastEvent, sessionIdOf, tailEvents, type StreamEvent } from "./transcript.ts";
-import { COMMAND_ID_RE, createCommand, listCommands, type CommandEntry } from "./commands.ts";
+import { COMMAND_ID_RE, createCommand, listCommands, type CommandEntry, type CommandSpec } from "./commands.ts";
+
+// ponytail: P623-2가 박동을 트리거 등록부의 `due`로 바꿀 때까지 schedule 트리거만 읽는 임시 도우미
+const scheduleOf = (spec: CommandSpec): string | undefined =>
+  spec.trigger?.kind === "schedule" && typeof spec.trigger.when === "string" ? spec.trigger.when : undefined;
 import type { Surface } from "./tabs.ts";
 import { dedupeQueued, judgeSchedule, isValidWhen, nextScheduleDue } from "./urls.ts";
 import { engineCell, engineRepo, listWorkers, workerOf, type Worker } from "./workers.ts";
@@ -788,7 +792,7 @@ function renderSurfaceSection(root: string, commands: CommandEntry[], commandsEr
       : [
           ...commands.slice(0, COMMAND_LIST_MAX).map((c) =>
             c.editable
-              ? `  - ${c.id} - ${c.spec.name}${c.spec.schedule ? ` - 스케줄 ${c.spec.schedule}` : ""}`
+              ? `  - ${c.id} - ${c.spec.name}${scheduleOf(c.spec) ? ` - 스케줄 ${scheduleOf(c.spec)}` : ""}`
               : `  - ${c.id} - (편집 불가)`,
           ),
           ...(commands.length > COMMAND_LIST_MAX ? [`  외 ${commands.length - COMMAND_LIST_MAX}개`] : []),
@@ -2515,18 +2519,19 @@ async function runCommandFile(project: Pick<Project, "id" | "root">, id: string,
 /** `# schedule:`이 있는 커맨드를 판정해 때가 된 것을 띄운다. 기다리지 않는다 - 박동이 긴 명령에 묶이면 안 된다. */
 async function runScheduledCommands(project: Project, home: Home, nowMs: number): Promise<void> {
   for (const e of await listCommands(path.join(project.root, "commands")).catch(() => [])) {
-    if (!e.editable || !e.spec.schedule) continue;
+    const when = e.editable ? scheduleOf(e.spec) : undefined;
+    if (!e.editable || !when) continue;
     const key = `${project.id}:${e.id}`;
     const run = home.commandRuns[e.id];
     // 파일 birthtime은 `편집`으로 덮어써도 안 바뀌므로 창의 시작이 아니다. 이 `# schedule:` 값을 처음 본 시각(armed)이 시작이다.
-    if (run?.armed?.when !== e.spec.schedule) {
-      await patchCommandRun(project.id, e.id, { armed: { when: e.spec.schedule, at: new Date(nowMs).toISOString() } });
+    if (run?.armed?.when !== when) {
+      await patchCommandRun(project.id, e.id, { armed: { when, at: new Date(nowMs).toISOString() } });
       continue; // 이 박동은 돌리지 않는다
     }
     const armedMs = Date.parse(run.armed.at);
     const lastDueMs = run.due ? Date.parse(run.due) : NaN;
     const due = judgeSchedule({
-      when: e.spec.schedule,
+      when,
       createdMs: Number.isFinite(armedMs) ? armedMs : nowMs,
       // armed 이전의 last는 값이 바뀌기 전 것이라 창의 시작으로 쓰지 않는다
       lastDueMs: Number.isFinite(lastDueMs) && lastDueMs > armedMs ? lastDueMs : null,
@@ -2581,7 +2586,7 @@ export async function migrateSchedulesToCommands(): Promise<number> {
       const body = s.prompt.replace(/\r/g, "");
       const name = body.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? "schedule";
       try {
-        await createCommand(dir, { name, env: [], schedule: s.when, steps: [{ kind: "prompt", body }] });
+        await createCommand(dir, { name, env: [], trigger: { kind: "schedule", when: s.when }, steps: [{ kind: "prompt", body }] });
         ok.add(s.id);
       } catch {
         // 못 옮긴 줄은 배열에 남겨 다음 기동이 다시 시도한다

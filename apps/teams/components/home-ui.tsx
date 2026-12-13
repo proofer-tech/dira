@@ -4566,9 +4566,16 @@ function whenState(when: string | undefined): WhenState {
   return { ...EMPTY_WHEN, cron: when };
 }
 
-type StepDraft = { key: number; kind: "shell" | "prompt"; body: string };
+// ponytail: P623-3이 노드 줄 편집기로 바꿀 때까지 schedule 트리거만 편집한다. 다른 트리거는 저장해도 그대로 남긴다.
+const schedOf = (spec?: null | { trigger?: { kind: string; when?: unknown } }): string | undefined =>
+  spec?.trigger?.kind === "schedule" && typeof spec.trigger.when === "string" ? spec.trigger.when : undefined;
+const keepTrigger = (entry?: CommandEntry) => {
+  const t = entry?.editable ? entry.spec.trigger : undefined;
+  return t && t.kind !== "schedule" ? { trigger: t } : {};
+};
+type StepDraft = { key: number; kind: string; body: string };
 let stepKey = 0;
-const newStep = (kind: "shell" | "prompt" = "shell", body = ""): StepDraft => ({ key: ++stepKey, kind, body });
+const newStep = (kind = "shell", body = ""): StepDraft => ({ key: ++stepKey, kind, body });
 
 /** `새 커맨드` / `커맨드 편집` 다이얼로그(§P535 결정 4) - 이름, 단계 체인, 환경변수 이름, 선택적 스케줄을 한 번에
  *  정한다. 편집이면 `entry`가 있고 `저장`이다. 열림은 부모가 들고(FAB도 연다) 닫을 때 초기값으로 되돌린다.
@@ -4593,8 +4600,8 @@ function CommandDialog({
     name: entry?.spec.name ?? "",
     steps: entry ? entry.spec.steps.map((s) => newStep(s.kind, s.body)) : [newStep()],
     env: entry?.spec.env ?? [],
-    on: Boolean(entry?.spec.schedule),
-    when: whenState(entry?.spec.schedule),
+    on: Boolean(schedOf(entry?.spec)),
+    when: whenState(schedOf(entry?.spec)),
   });
   const [name, setName] = useState(() => init().name);
   const [steps, setSteps] = useState<StepDraft[]>(() => init().steps);
@@ -4629,8 +4636,8 @@ function CommandDialog({
         if (!tc.steps && d.steps.length > 0) setSteps(d.steps.map((x) => newStep(x.kind, x.body)));
         if (!tc.env) setEnv(d.env);
         if (!tc.schedule) {
-          setScheduleOn(Boolean(d.schedule));
-          setWhen(whenState(d.schedule));
+          setScheduleOn(Boolean(schedOf(d)));
+          setWhen(whenState(schedOf(d)));
         }
         setDraftBy(r.model);
       });
@@ -4830,7 +4837,7 @@ function CommandDialog({
                   setScheduleOn(e.target.checked);
                 }}
               />
-              {t("home.cmd.scheduleLabel")}
+              {t("home.cmschedOf(d)Label")}
             </label>
           </div>
           {scheduleOn && (
@@ -4869,7 +4876,7 @@ function CommandDialog({
                   name: name.trim(),
                   steps: steps.map((s) => ({ kind: s.kind, body: s.body })),
                   env,
-                  ...(whenStr ? { schedule: whenStr } : {}),
+                  ...(whenStr ? { trigger: { kind: "schedule", when: whenStr } } : keepTrigger(entry)),
                 };
                 const r = entry
                   ? await updateCommandAction(project, entry.id, spec)
@@ -4907,9 +4914,9 @@ function CommandRows({
     <SidebarMenu aria-label={t("home.schedulesLabel")}>
       {commands.map((c) => {
         const spec = c.editable ? c.spec : null;
-        const time = spec?.schedule
+        const time = schedOf(spec)
           ? scheduleRows(
-              [{ id: c.id, prompt: spec.name, ...(nextScheduleDue({ when: spec.schedule, created: new Date().toISOString() }) ?? { at: null, overdue: false }) }],
+              [{ id: c.id, prompt: spec!.name, ...(nextScheduleDue({ when: schedOf(spec)!, created: new Date().toISOString() }) ?? { at: null, overdue: false }) }],
               undefined,
               locale,
             )[0]!.time
@@ -4979,10 +4986,10 @@ function CommandPane({
   if (!entry) return <EmptyState text={t("home.cmd.pick")} />;
   const spec = entry.editable ? entry.spec : null;
   // 창의 시작은 서버가 기록한 armed 시각이다(결정 9). 값이 바뀌어 아직 다시 기록되기 전이면 지금이다.
-  const armedMs = last?.armedWhen === spec?.schedule && last?.armedMs != null ? last.armedMs : openedMs;
-  const nextLabel = spec?.schedule
+  const armedMs = last?.armedWhen === schedOf(spec) && last?.armedMs != null ? last.armedMs : openedMs;
+  const nextLabel = schedOf(spec)
     ? scheduleRows(
-        [{ id: entry.id, prompt: spec.name, ...(nextScheduleDue({ when: spec.schedule, created: new Date(armedMs).toISOString() }) ?? { at: null, overdue: false }) }],
+        [{ id: entry.id, prompt: spec!.name, ...(nextScheduleDue({ when: schedOf(spec)!, created: new Date(armedMs).toISOString() }) ?? { at: null, overdue: false }) }],
         undefined,
         locale,
       )[0]!.time
@@ -5070,10 +5077,10 @@ function CommandPane({
         </>
       )}
       <section className="space-y-1">
-        <h3 className="text-xs text-muted-foreground">{t("home.cmd.scheduleLabel")}</h3>
+        <h3 className="text-xs text-muted-foreground">{t("home.cmschedOf(d)Label")}</h3>
         <p className="text-sm">{nextLabel}</p>
       </section>
-      {spec?.schedule && (
+      {schedOf(spec) && (
         <section className="space-y-1">
           <h3 className="text-xs text-muted-foreground">{t("home.cmd.lastRun")}</h3>
           {last?.at ? (

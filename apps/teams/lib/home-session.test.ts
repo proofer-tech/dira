@@ -2745,7 +2745,7 @@ test("예약 커맨드 - 때가 되면 파일을 돌려 로그와 last를 남기
   const project = await addProject("커맨드 큐", root, "cmd-run");
   const { createCommand, listCommands } = await import("./commands.ts");
   const dir = path.join(root, "commands");
-  const id = await createCommand(dir, { name: "예약", env: [], schedule: "* * * * *", steps: [{ kind: "shell", body: "echo hello; exit 3" }] });
+  const id = await createCommand(dir, { name: "예약", env: [], trigger: { kind: "schedule", when: "* * * * *" }, steps: [{ kind: "shell", body: "echo hello; exit 3" }] });
   const before = readFileSync(path.join(dir, `${id}.sh`), "utf8");
   writeFileSync(
     sessionsPath(),
@@ -2763,7 +2763,7 @@ test("예약 커맨드 - 때가 되면 파일을 돌려 로그와 last를 남기
   const all = await listCommands(dir);
   assert.strictEqual(all.length, 2);
   const moved = all.find((e) => e.id !== id)!;
-  assert.ok(moved.editable && moved.spec.schedule === "*/5 * * * *" && moved.spec.name === "옛 질문");
+  assert.ok(moved.editable && moved.spec.trigger?.when === "*/5 * * * *" && moved.spec.name === "옛 질문");
   assert.deepStrictEqual(moved.editable && moved.spec.steps, [{ kind: "prompt", body: "옛 질문\n둘째 줄" }]);
 
   const t0 = Date.now();
@@ -2785,7 +2785,7 @@ test("예약 커맨드 - 10일 전 birthtime에 월요일 9시 스케줄을 붙�
   const root = fixture();
   const project = await addProject("armed 큐", root, "cmd-armed");
   const { createCommand } = await import("./commands.ts");
-  const id = await createCommand(path.join(root, "commands"), { name: "오래됨", env: [], schedule: "0 9 * * 1", steps: [{ kind: "shell", body: "echo x" }] });
+  const id = await createCommand(path.join(root, "commands"), { name: "오래됨", env: [], trigger: { kind: "schedule", when: "0 9 * * 1" }, steps: [{ kind: "shell", body: "echo x" }] });
   const monday = local(2026, 9, 26, 9, 0); // 2026-10-26 월요일 9시
   const now = monday + 3 * 86_400_000; // 목요일 - 파일은 방금 만들었어도 birthtime은 이 시계보다 10일 앞선다고 본다
   await runSchedules(now); // 첫 판정: armed 기록만
@@ -2816,7 +2816,7 @@ async function p558Base() {
 const cmd = (id: string, name: string, schedule?: string): CommandEntry => ({
   id,
   editable: true,
-  spec: { name, steps: [{ kind: "shell", body: "true" }], env: [], ...(schedule ? { schedule } : {}) },
+  spec: { name, steps: [{ kind: "shell", body: "true" }], env: [], ...(schedule ? { trigger: { kind: "schedule", when: schedule } } : {}) },
   extra: "",
 });
 

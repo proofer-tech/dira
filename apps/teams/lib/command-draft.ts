@@ -1,4 +1,4 @@
-/** 커맨드 초안 생성 (요구 4fe66525) - 이름과 프로젝트 맥락으로 `{ steps, env, schedule? }`를 작은 모델이 만든다.
+/** 커맨드 초안 생성 (요구 4fe66525) - 이름과 프로젝트 맥락으로 `{ steps, env, trigger? }`를 작은 모델이 만든다.
  *
  *  모델은 사람이 고르지 않는다. 이 머신에서 쓸 수 있는 엔진 중 `ENGINE_PRIORITY` 앞쪽을 고르고, 그
  *  엔진의 가장 작은 모델(`SMALLEST_MODEL`)을 붙인다. 모델 호출(`DraftRunner`)은 인자로 주입되어
@@ -9,7 +9,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { childEnv } from "./child-env.ts";
 import { runAuxClaude } from "./aux-claude.ts";
-import { renderCommand, type CommandSpec, type CommandStep } from "./commands.ts";
+import { ACTIONS, renderCommand, type CommandSpec, type CommandStep } from "./commands.ts";
 import type { EngineId } from "./workers.ts";
 
 export type CommandDraft = Omit<CommandSpec, "name">;
@@ -99,14 +99,14 @@ export function parseDraft(raw: string, name: string, envNames: readonly string[
   for (const s of o.steps) {
     const k = (s as { kind?: unknown } | null)?.kind;
     const body = (s as { body?: unknown } | null)?.body;
-    if ((k !== "shell" && k !== "prompt") || typeof body !== "string" || !body.trim() || body.length > 4000) return null;
+    if (typeof k !== "string" || !ACTIONS.has(k) || typeof body !== "string" || !body.trim() || body.length > 4000) return null;
     steps.push({ kind: k, body });
   }
   const env = Array.isArray(o.env)
     ? [...new Set(o.env.filter((e): e is string => typeof e === "string" && envNames.includes(e)))]
     : [];
   const sch = typeof o.schedule === "string" ? o.schedule.trim() : "";
-  const draft: CommandDraft = { steps, env, ...(sch && CRON_RE.test(sch) && TIME_WORDS.test(name) ? { schedule: sch } : {}) };
+  const draft: CommandDraft = { steps, env, ...(sch && CRON_RE.test(sch) && TIME_WORDS.test(name) ? { trigger: { kind: "schedule", when: sch } } : {}) };
   try {
     renderCommand({ name: name.trim() || "x", ...draft }); // 파일로 쓸 수 있는 모양인지 - 던지면 거절
   } catch {

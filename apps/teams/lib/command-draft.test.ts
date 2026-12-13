@@ -43,11 +43,11 @@ test("생성 - 정상 출력은 초안이 되고 목록 밖 환경변수 이름�
 test("스케줄 - 이름에 시각 표현이 있을 때만 남고 cron 5필드여야 한다", async () => {
   const s = { ...ok, schedule: "0 9 * * *" };
   const a = await generateDraft("매일 아침 9시 빌드", ctx, ["claude"], reply(s));
-  assert.equal(a.ok && a.draft.schedule, "0 9 * * *");
+  assert.equal(a.ok && a.draft.trigger?.when, "0 9 * * *");
   const b = await generateDraft("빌드", ctx, ["claude"], reply(s));
-  assert.ok(b.ok && !("schedule" in b.draft));
+  assert.ok(b.ok && !("trigger" in b.draft));
   const c = await generateDraft("매주 월요일 빌드", ctx, ["claude"], reply({ ...ok, schedule: "every monday" }));
-  assert.ok(c.ok && !("schedule" in c.draft));
+  assert.ok(c.ok && !("trigger" in c.draft));
 });
 
 test("스키마 위반은 invalid, 실행 오류는 failed, 시간 초과는 timeout - 던지지 않는다", async () => {

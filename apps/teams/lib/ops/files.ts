@@ -1,7 +1,7 @@
 /** op - 프로토콜 - 에픽 - 커맨드 - 일정(P559-7). 서버 액션이 하던 일을 `lib/*.ts` 함수 호출 그대로 여기서 한다.
  *  `next/*` import 금지 - `cli.ts`가 화면 서버 없이 돌린다. index.ts가 `FILE_OPS`를 OPS에 펼친다. */
 import path from "node:path";
-import { COMMAND_ID_RE, createCommand, deleteCommand, listCommands, updateCommand, type CommandSpec } from "../commands.ts";
+import { ACTIONS, COMMAND_ID_RE, TRIGGERS, createCommand, deleteCommand, listCommands, updateCommand, type CommandSpec, type Trigger } from "../commands.ts";
 import { createEpic, deleteEpicMemory, saveEpicReadme } from "../epics.ts";
 import { createSchedule, deleteSchedule, readLastCommandRun, readScheduleViews } from "../home-session.ts";
 import { createFile, deleteFile, renameFile, saveProtocolFile } from "../protocols.ts";
@@ -42,12 +42,18 @@ const SPEC_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        properties: { kind: { enum: ["shell", "prompt"] }, body: S("step body") },
+        properties: { kind: { enum: [...ACTIONS.keys()] }, body: S("step body") },
         required: ["kind", "body"],
       },
     },
     env: { type: "array", items: { type: "string" }, description: "env var names (values are never stored)" },
-    schedule: S("schedule (optional)"),
+    trigger: {
+      type: "object",
+      description: "optional; omitted = manual. {kind:'schedule',when} | {kind:'ticket',event:'created'|'done',persona?}",
+      properties: { kind: { enum: [...TRIGGERS.keys()] } },
+      required: ["kind"],
+    },
+    schedule: S("deprecated: same as trigger {kind:'schedule', when}"),
   },
   required: ["name", "steps"],
 };
@@ -60,10 +66,13 @@ function specOf(v: unknown): CommandSpec {
     name: s.name,
     steps: s.steps.map((x) => {
       const o = (x ?? {}) as Record<string, unknown>;
-      return { kind: o.kind as "shell" | "prompt", body: typeof o.body === "string" ? o.body : "" };
+      return { kind: String(o.kind), body: typeof o.body === "string" ? o.body : "" };
     }),
     env: Array.isArray(s.env) ? s.env.map(String) : [],
-    schedule: typeof s.schedule === "string" ? s.schedule : undefined,
+    trigger:
+      s.trigger && typeof s.trigger === "object" ? (s.trigger as Trigger)
+      : typeof s.schedule === "string" ? { kind: "schedule", when: s.schedule }
+      : undefined,
   };
 }
 
