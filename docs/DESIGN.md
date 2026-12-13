@@ -9066,6 +9066,13 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
   기동 때 OS 알림 하나를 띄운다(설치본당 한 번, 표식 파일 `userData/tauri-notice-shown`). 알림을 누르면 릴리스 페이지가 기본 브라우저로 열린다.
   Tauri 릴리스가 나가기 전에 링크가 뜨면 안 되므로 `TAURI_NOTICE_ENABLED`는 `false`이고, P619-9(전환)가 `true`로 바꾼다.
   zip 경로 실측은 P619-9 직전에 격리 사용자 계정이나 별도 머신에서 하면 열린다.
+- Electron 사용자의 다리 후속 (2026-12-13, `d4a6f0b4`): **아직 도달 여부를 실측할 수 없다. 알림이 든 Electron 릴리스가 없기 때문이다.**
+  실측한 것: 최신 릴리스 `v1.2.95`의 자산은 `dira-1.2.95-arm64-mac.zip`, `dira-1.2.95-arm64.dmg`, `latest-mac.yml` 셋뿐이고 Tauri 산출물이 없다.
+  `git merge-base --is-ancestor e4d207c5 v1.2.95`가 실패하므로 알림을 켠 커밋(`TAURI_NOTICE_ENABLED = true`)은 v1.2.95에 들어 있지 않다.
+  릴리스 zip을 별도 임시 폴더에 풀어 `app` 안을 grep했을 때도 `dira 새 앱`, `tauri-notice-shown`, `releases/latest`가 한 줄도 나오지 않았다.
+  `curl -sIL https://github.com/proofer-tech/dira/releases/latest`는 200이고 `v1.2.95` 태그 페이지로 간다(링크 자체는 열린다).
+  남은 시험: 알림이 든 마지막 Electron 릴리스를 낸 뒤 그 zip을 별도 폴더에 풀어 격리 `userData`로 띄우고 알림 클릭이 위 링크를 여는지 본다.
+  그 시험은 이 절에 이어 적는다. 그때까지 Electron 사용자의 다리는 미측정이다.
 
 #### 수용조건
 
