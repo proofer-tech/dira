@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`dira env` 클라이언트(dira_env.py) 자체검증: 진짜 브리지(apps/desktop의 env-bridge.ts와
+"""`dira env` 클라이언트(dira_env.py) 자체검증: 브리지(apps/tauri/scripts/env-fixture의 env-bridge.ts와
 env-store.ts, 가짜 암호화기)를 node로 띄워 판정한다. node가 없으면 건너뛴다(엔진은 Node를 요구하지 않는다).
 
 ENV-4(빈 값/여러 줄/동시 revision 교체)와 ENV-6(선택 주입/종료 코드/취소/예약어/없는 이름/
@@ -18,7 +18,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLI = os.path.join(HERE, "dira_env.py")
-DESK = os.path.join(HERE, "apps", "desktop")
+DESK = os.path.join(HERE, "apps", "tauri", "scripts", "env-fixture")  # P619-9: Electron 시절 TS 브리지를 시험 부품으로만 남겼다(실제 브리지는 src-tauri/src/env.rs)
 SECRET = "S3cr3t-unique-value"
 
 if not shutil.which("node"):

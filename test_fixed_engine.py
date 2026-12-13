@@ -4,8 +4,8 @@
   case_codex       - P463-1: refresh_fixed_engine이 codex 패키지 레이아웃을 보존하는가
   case_agy         - P503-1: agy는 굽지 않고 agy.src만 적으며, 라우터가 그 경로를 exec한다
   case_source_time - P508-1: 더 옛 출처 시각의 코드가 고정 경로 엔진 파일과 code-dir을 덮어쓰지 않는가
-  case_bundle      - P541-1: tick.sh가 $CODE/<이름>으로 부르는 엔진 파일이 전부 extraResources에 있는가
-                     (dist 스크립트가 `test_fixed_engine.py --bundle`로 이 케이스만 부른다)
+  case_bundle      - P541-1: tick.sh가 $CODE/<이름>으로 부르는 엔진 파일이 전부 Tauri 번들 목록(apps/tauri/scripts/stage.sh)에 있는가
+                     (dist 스크립트가 `test_fixed_engine.py --bundle [--app <dira.app>]`로 이 케이스만 부른다)
 """
 import json
 import os
@@ -255,14 +255,14 @@ def case_source_time():
 
 
 def case_bundle():
-    """P541-1 자체검증: tick.sh가 $CODE/<이름>으로 부르는 엔진 파일이 전부 extraResources에 있는가.
+    """P541-1 자체검증: tick.sh가 $CODE/<이름>으로 부르는 엔진 파일이 전부 Tauri 번들 목록(stage.sh)에 있는가.
 
-dist 스크립트가 electron-builder 앞에서 이 파일을 돌린다. 하나라도 빠지면 그 이름을 대며 exit 1.
+apps/tauri dist 스크립트가 빌드 앞에서 이 파일을 돌리고, 빌드 뒤에는 --app <dira.app>으로 산출물의 Resources/engine을 직접 본다. 하나라도 빠지면 그 이름을 대며 exit 1.
 또 plan_gate.py가 없는 엔진 디렉터리에서는 claude 훅을 안 붙이고 WARN을 남기는지 dryrun으로 확인한다.
 """
     HERE = os.path.dirname(os.path.abspath(__file__))
     TICK = os.path.join(HERE, "tick.sh")
-    PKG = os.path.join(HERE, "apps", "desktop", "package.json")
+    PKG = os.path.join(HERE, "apps", "tauri", "scripts", "stage.sh")
 
 
     def referenced(tick_text):
@@ -275,8 +275,10 @@ dist 스크립트가 electron-builder 앞에서 이 파일을 돌린다. 하나�
 
 
     def bundled(pkg):
-        return {os.path.basename(r["from"]) for r in json.load(open(pkg, encoding="utf-8"))["build"]["extraResources"]
-                if r["to"].startswith("engine/")}
+        # stage.sh의 `for f in a b \\ c; do cp ... stage/engine/$f` 목록. cp -R로 통째 싣는 디렉터리(migrations 등)는 파일 참조가 아니다.
+        # ponytail: 텍스트 스캔. 목록 모양이 바뀌면 이 정규식을 고친다
+        m = re.search(r"for f in ((?:[^;]|\\\n)*?);\s*do\s+cp \$R/\$f stage/engine/\$f", open(pkg, encoding="utf-8").read())
+        return set(m.group(1).replace("\\\n", " ").split()) if m else set()
 
 
     def missing(tick_text, pkg):
@@ -288,19 +290,24 @@ dist 스크립트가 electron-builder 앞에서 이 파일을 돌린다. 하나�
         tick_text = open(TICK, encoding="utf-8").read()
         miss = missing(tick_text, PKG)
         if miss:
-            print("FAIL extraResources에 없는 엔진 파일: " + ", ".join(miss), file=sys.stderr)
+            print("FAIL stage.sh 번들 목록에 없는 엔진 파일: " + ", ".join(miss), file=sys.stderr)
             sys.exit(1)
-        print("PASS tick.sh 참조 %d개가 모두 extraResources에 있다" % len(referenced(tick_text)))
-        if "--check-only" in sys.argv:
+        print("PASS tick.sh 참조 %d개가 모두 stage.sh 번들 목록에 있다" % len(referenced(tick_text)))
+        if "--app" in sys.argv:  # 산출물 검사: 빌드된 .app의 Resources/engine에 참조 파일이 실제로 있는가
+            eng = os.path.join(sys.argv[sys.argv.index("--app") + 1], "Contents", "Resources", "engine")
+            gone = [n for n in referenced(tick_text) if not os.path.isfile(os.path.join(eng, n))]
+            if gone:
+                print("FAIL .app 번들에 없는 엔진 파일: " + ", ".join(gone), file=sys.stderr)
+                sys.exit(1)
+            print("PASS .app의 engine/에 tick.sh 참조 파일이 모두 있다")
+        if "--check-only" in sys.argv or "--app" in sys.argv:
             return
 
         tmp = os.path.realpath(tempfile.mkdtemp())
         try:
             # 참조 하나를 지운 사본은 그 이름을 대며 실패한다
-            cut = json.load(open(PKG, encoding="utf-8"))
-            cut["build"]["extraResources"] = [r for r in cut["build"]["extraResources"] if os.path.basename(r["from"]) != "plan_gate.py"]
-            cp = os.path.join(tmp, "package.json")
-            json.dump(cut, open(cp, "w"))
+            cp = os.path.join(tmp, "stage.sh")
+            open(cp, "w", encoding="utf-8").write(open(PKG, encoding="utf-8").read().replace("plan_gate.py", "", 1))
             r = subprocess.run([sys.executable, __file__, "--check-only"], capture_output=True, text=True,
                                env=dict(os.environ, P541_PKG=cp))
             assert r.returncode == 1 and "plan_gate.py" in r.stderr, (r.returncode, r.stderr)

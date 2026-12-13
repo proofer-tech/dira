@@ -9044,8 +9044,17 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 | P619-6 | 나머지 셸 기능 - 잠자기 방지 - 멈춤 안내 - 되살리기 - 준비 시간 초과 - 오류 보고 - Vercel 연결과 동기화 | developer | P619-1 | 발행 `08b92def` |
 | P619-7 | 업데이트와 릴리스 - updater - 서명과 공증 - `latest.json` - Electron 사용자의 다리(결정 6) | developer | P619-1 | 발행 `44efe8ec` |
 | P619-8 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P619-2 - P619-7 | 발행 `f82cac02` |
-| P619-9 | 전환 - 릴리스가 Tauri 산출물을 내고, `apps/desktop`의 Electron 의존성과 코드를 걷는다 | developer | P619-8 | 발행 `b9d9fafb` |
+| P619-9 | 전환 - 릴리스가 Tauri 산출물을 내고, `apps/desktop`의 Electron 의존성과 코드를 걷는다 | developer | P619-8 | **완료** `b9d9fafb` |
 | P619-10 | 매뉴얼과 릴리스 노트 - 설치와 업데이트, 첫 실행 키체인 동의(한국어) | writer | P619-9 | 발행 `158d7d14` |
+
+#### 전환 (2026-12-13, P619-9 `b9d9fafb`)
+
+- 릴리스 경로는 `apps/tauri`다: `pnpm release <patch|minor|major> [--draft]`(`scripts/publish.sh`) -> `scripts/release.sh`(서명 - 공증 - dmg - `latest.json`).
+  버전 정본은 `apps/tauri/package.json`이고 `tauri.conf.json` - `Cargo.toml` - `Cargo.lock`이 같이 올라간다. 자산은 `dira_<버전>_aarch64.dmg` - `.app.tar.gz` - `latest.json`.
+- `apps/desktop`은 통째로 걷었다(Electron 의존성 0, `main.ts`와 모듈 23개는 Rust로 옮긴 뒤였다). 아직 쓰이던 `pkg-tags.sh` - `sign-preflight.sh` - `mcp-keepalive.sh`는 `apps/tauri/scripts/`로 옮겼다.
+- 마지막 Electron 릴리스(결정 6의 다리)는 커밋 `e4d207c5`(`TAURI_NOTICE_ENABLED = true`)를 담는 릴리스다. 이 커밋을 origin에 먼저 올려 CI가 Electron 릴리스를 낸 뒤 나머지를 올려야 하고,
+  `publish.sh`가 그 커밋을 담은 `v*` 태그가 없으면 공개 모드에서 멈춰 순서를 강제한다.
+- CI 릴리스에는 레포 시크릿 `TAURI_SIGNING_PRIVATE_KEY`와 `_PASSWORD`가 필요하다. 번들 점검(`test_fixed_engine.py --bundle`)은 `stage.sh` 목록과 `--app`으로 받은 `.app`을 본다.
 
 #### 실측 - 업데이트와 릴리스 (2026-12-13, P619-7 `44efe8ec`)
 

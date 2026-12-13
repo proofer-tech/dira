@@ -1,5 +1,5 @@
 #!/bin/sh
-# .app과 .dmg를 만들고, apps/desktop `pnpm dist`와 같은 번들 점검을 건다(P619 결정 8). 하나라도 없으면 실패한다.
+# .app과 .dmg를 만들고 번들 점검을 건다(P619 결정 8). 하나라도 없으면 실패한다.
 set -eu
 cd "$(dirname "$0")/.."
 . "$HOME/.cargo/env" 2>/dev/null || true
@@ -7,6 +7,7 @@ python3 ../../test_fixed_engine.py --bundle
 ./scripts/stage.sh
 pnpm exec tauri build
 APP=src-tauri/target/release/bundle/macos/dira.app
+python3 ../../test_fixed_engine.py --bundle --app "$APP"
 RES=$APP/Contents/Resources
 need() { test -e "$1" || { echo "번들에 $2가 없다 - scripts/stage.sh를 확인하라" >&2; exit 1; }; }
 need "$APP/Contents/MacOS/node" "node sidecar"

@@ -171,7 +171,7 @@ apps/teams/
                         어느 화면 하나가 조용히 색 없이 남는다. 팔레트 표는 `lib/urls.ts`
     feedback-dialog.tsx `의견 보내기` 폼(§0-12) — `textarea` 하나 + 보내기. **여는 신호가 하나다**:
                         데스크톱 셸의 `Help > 의견 보내기`가 던지는 `dira:feedback` window 이벤트
-                        (`apps/desktop/main.ts` — preload에 새 API가 0개다. 고정하는 것 4).
+                        (`apps/tauri/src-tauri/src/main.rs` — preload에 새 API가 0개다. 고정하는 것 4).
                         진입점이 그 메뉴 하나뿐이라 열림 상태를 자기가 가진다. 보내기는 `window.open` 하나고
                         (`setWindowOpenHandler`가 외부로 보낸다 — **새 IPC 0개**) 서버로 가는 것은
                         `feedback_submit` 하나고 그 길은 `trackEvent` 하나다(§0-11). **의견 본문은 GA로 안 간다**.
@@ -440,7 +440,7 @@ kill -TERM -- -"$(ps -o pgid= -p "$PID" | tr -d ' ')"
 `NODE_ENV=development`를 물려받는다.** 그 환경에서 실행되던 옛 `next build`는 커밋과 무관하게
 항상 `/_global-error` 프리렌더에서 `TypeError: Cannot read properties of null (reading
 'useContext')`로 죽었다 - 없는 결함을 보고하게 만들고 나가도 되는 릴리즈를 막았다
-(티켓 `bb6d332e`). 여기서 고정하면 CI와 `apps/desktop`의 `pnpm dist`와 세션이 한 줄로 함께 해결된다.
+(티켓 `bb6d332e`). 여기서 고정하면 CI와 `apps/tauri`의 `pnpm dist`와 세션이 한 줄로 함께 해결된다.
 
 ## 규칙
 

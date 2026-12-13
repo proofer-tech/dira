@@ -27,7 +27,7 @@ jobs:
       # 엔진 — 의존성 0. test_*.py 전량을 러너가 돈다. CI에서만 건너뛰는 파일은 testkit.py의 CI_SKIP에 사유와 함께 있다.
       - run: python3 testkit.py -j 8
 
-      # 루트에 package.json도 워크스페이스도 없다. apps/teams·apps/desktop은
+      # 루트에 package.json도 워크스페이스도 없다. apps/teams·apps/tauri는
       # 각자 pnpm-lock.yaml을 가진 독립 프로젝트라 설치도 각각이다.
       - uses: pnpm/action-setup@v6
         with:
@@ -45,9 +45,8 @@ jobs:
       - run: pnpm build
         working-directory: apps/teams
 
-      # --ignore-scripts: 여기 테스트는 파일 하나뿐이고 electron을 임포트하지 않는다.
-      # postinstall의 electron 바이너리 내려받기를 건너뛴다.
-      - run: pnpm install --ignore-scripts
-        working-directory: apps/desktop
-      - run: pnpm test
-        working-directory: apps/desktop
+      # apps/tauri: 셸 스크립트 시험만 돈다. cargo test는 sidecar와 stage가 있어야 컴파일돼서 로컬(pnpm test)에서 돈다.
+      - run: node --test scripts/mcp-keepalive.test.ts
+        working-directory: apps/tauri
+      - run: sh scripts/pkg-tags.test.sh
+        working-directory: apps/tauri

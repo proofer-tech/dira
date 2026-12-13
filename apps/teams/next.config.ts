@@ -53,10 +53,10 @@ const tracingRoot = process.env.VERCEL
 const nextConfig: NextConfig = {
   turbopack: { root: tracingRoot },
   outputFileTracingRoot: tracingRoot,
-  // 데스크톱 셸(`apps/desktop`)이 자식으로 띄우는 서버. 브라우저의 `pnpm dev`·`pnpm start`는
+  // 데스크톱 셸(`apps/tauri`)이 자식으로 띄우는 서버. 브라우저의 `pnpm dev`·`pnpm start`는
   // 이 값과 무관하게 그대로다 (DESIGN.md §데스크톱 앱). **Vercel에서만 끈다** — 저쪽은 자기 산출
   // 형식(`/vercel/output`)으로 굽고 standalone을 안 쓴다(Next 문서도 불필요하다고 적는다).
-  // dmg를 굽는 자리(`apps/desktop/release.sh`)에는 `VERCEL`이 없으므로 거기선 그대로 standalone이다.
+  // dmg를 굽는 자리(`apps/tauri/scripts/publish.sh`)에는 `VERCEL`이 없으므로 거기선 그대로 standalone이다.
   ...(process.env.VERCEL ? {} : { output: "standalone" as const }),
   // `app/(site)/meta.ts`의 `docPath("index")`가 `/docs/`(끝 슬래시 있음)를 정본 URL로 삼는다 —
   // 옛 정적 export(§사이트 기반)의 "디렉터리 URL = index" 관례다. `next start`/`standalone`

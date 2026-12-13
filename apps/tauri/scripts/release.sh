@@ -1,9 +1,9 @@
 #!/bin/sh
 # Tauri .app을 서명 -> 공증 -> 스테이플하고, 업데이터 산출물(.app.tar.gz + .sig)과 latest.json을 만든다 (P619-7, 결정 6).
-# 자격은 apps/desktop/sign-dmg.sh와 같다: 키체인의 'Developer ID Application' + APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID.
+# 자격: 키체인의 'Developer ID Application' + APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID.
 # 업데이터 서명 키는 DIRA_ENV의 TAURI_SIGNING_PRIVATE_KEY(+_PASSWORD)이고, 이 스크립트는 그 환경변수가 이미 들어온 채로 돈다:
 #   DIRA_ENV run --keys TAURI_SIGNING_PRIVATE_KEY,TAURI_SIGNING_PRIVATE_KEY_PASSWORD -- ./scripts/release.sh
-# 실제 공개 릴리스는 이 스크립트가 내지 않는다. out/ 에 파일만 만든다.
+# 공개 릴리스는 이 스크립트가 내지 않는다(publish.sh가 한다). out/ 에 dmg - .app.tar.gz - latest.json을 만든다.
 set -eu
 cd "$(dirname "$0")/.."
 APP=${1:-src-tauri/target/release/bundle/macos/dira.app}
@@ -52,4 +52,17 @@ url = f"https://github.com/proofer-tech/dira/releases/download/v{ver}/{os.path.b
 json.dump({"version": ver, "notes": "", "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "platforms": {"darwin-aarch64": {"signature": sig, "url": url}}}, open("out/latest.json", "w"), indent=2)
 PY
+# 사람에게 건네는 .dmg - 번들러가 만든 dmg는 서명 전 .app을 담으므로 스테이플된 .app으로 다시 만들어 서명, 공증, 스테이플한다.
+DMG="$OUT/dira_${VER}_aarch64.dmg"
+STG=$(mktemp -d)
+cp -R "$APP" "$STG/dira.app" && ln -s /Applications "$STG/Applications"
+hdiutil create -quiet -volname dira -srcfolder "$STG" -fs APFS -format UDZO "$DMG"
+rm -rf "$STG"
+codesign --keychain "$KC" -s "$ID" --timestamp -f "$DMG"
+res=$(xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --output-format json)
+st=$(printf '%s\n' "$res" | sed -n 's/.*"status" *: *"\([^"]*\)".*/\1/p' | head -1)
+[ "$st" = "Accepted" ] || { echo "dmg 공증 실패: $st" >&2; exit 1; }
+xcrun stapler staple "$DMG"
+spctl -a -t open --context context:primary-signature "$DMG"
+
 ls -la "$OUT"

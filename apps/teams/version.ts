@@ -3,15 +3,14 @@
 // 종전(이사 `6a24257d` 전의 옛 site 패키지)에는 정적 JSON import(`import pkg from
 // "../desktop/package.json" with { type: "json" }`)였다. `apps/teams`는 `next.config.ts`가
 // `turbopack.root`를 `apps/teams`로 고정해서(§한 코드베이스 §부딪히는 것 ④ — Next가 홈
-// 디렉터리를 안 훑는 계약이다) 그 root 밖인 `apps/desktop/package.json`을 정적 import로
+// 디렉터리를 안 훑는 계약이다) 그 root 밖인 `apps/tauri/package.json`을 정적 import로
 // 못 부른다("server relative imports are not implemented yet" — turbopack 실측).
 //
 // 패키징된 데스크톱 앱에서는 **파일 read가 아예 안 통한다** — `Resources/server/`는
-// `.next/standalone`을 통째로 복사한 것뿐이고 `apps/desktop/package.json`이 그 옆에 없다
-// (`apps/desktop/main.ts`의 `startServer`가 `extraResources`로 나르는 것은 엔진 셋뿐이다).
-// 대신 그 main이 `DIRA_APP_VERSION: app.getVersion()`을 자식 서버에 이미 넘긴다(§0-11 —
-// `lib/analytics.ts`가 셸 판정에 쓰는 그 값과 같다) — `app.getVersion()`이 읽는 값 자체가
-// `package.json`의 `version`이라 정본이 같다. 그래서 그 값을 **먼저** 본다.
+// `.next/standalone`을 통째로 복사한 것뿐이고 `apps/tauri/package.json`이 그 옆에 없다
+// (Tauri 셸이 번들 Resources로 나르는 것은 엔진과 서버뿐이다).
+// 대신 그 셸이 `DIRA_APP_VERSION`(앱 버전)을 자식 서버에 이미 넘긴다(§0-11 —
+// `lib/analytics.ts`가 셸 판정에 쓰는 그 값과 같다) — 그 값은 `tauri.conf.json`의 version이고 릴리스 스크립트가 `package.json`과 같이 올려서 정본이 같다. 그래서 그 값을 **먼저** 본다.
 //
 // 그 값이 없으면(브라우저 배포·`pnpm dev`/`start`) `process.cwd()` + `path.join`의 순수
 // 문자열 경로로 읽는다(`app/(site)/docs/**`·`privacy`·`terms`가 이미 쓰는 관용구) — 이건
@@ -24,13 +23,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-function readDesktopVersion(): string {
+function readAppVersion(): string {
   if (process.env.DIRA_APP_VERSION) return process.env.DIRA_APP_VERSION;
   // ponytail: 읽기·파싱 실패는 원인 규명용 부가 정보(버전 표기)일 뿐이라 서버 기동을
   // 막을 이유가 없다 - 실패하면 "unknown"으로 대체하고 기동을 계속한다.
   try {
     const pkg = JSON.parse(
-      readFileSync(join(process.cwd(), "..", "desktop", "package.json"), "utf8"),
+      readFileSync(join(process.cwd(), "..", "tauri", "package.json"), "utf8"),
     ) as { version?: string };
     return pkg.version || "unknown";
   } catch {
@@ -38,4 +37,4 @@ function readDesktopVersion(): string {
   }
 }
 
-export const diraVersion: string = readDesktopVersion();
+export const diraVersion: string = readAppVersion();

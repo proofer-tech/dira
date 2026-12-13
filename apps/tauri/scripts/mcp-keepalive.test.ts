@@ -9,7 +9,7 @@ import test, { after } from "node:test";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "mcp-keepalive.sh");
-const repo = join(here, "..", "..");
+const repo = join(here, "..", "..", "..");
 
 // P613 결정 6: 단언이 실패해도 띄운 서버를 SIGKILL하고 임시 HOME을 지운다
 const homes: string[] = [];

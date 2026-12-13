@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tauri 번들에 실을 것을 stage/에 모은다(Resources/가 된다) + node 24 sidecar를 받는다.
-# apps/desktop의 build 스크립트와 extraResources 목록을 그대로 옮긴 것이다(P619 결정 3, 8).
+# Electron 시절 build 스크립트와 extraResources 목록을 옮긴 것이다(P619 결정 3, 8).
 set -eu
 cd "$(dirname "$0")/.."
 T=../teams
@@ -9,7 +9,7 @@ case "$(uname -m)" in arm64) ARCH=arm64; TRIPLE=aarch64-apple-darwin;; *) ARCH=x
 
 rm -rf stage && mkdir -p stage/engine stage/lib src-tauri/binaries .cache web
 
-# 1. 서버: next standalone + 정적 파일 (apps/desktop build와 같은 순서)
+# 1. 서버: next standalone + 정적 파일 
 git log -1 --format=%ct > stage/engine/source-time
 ( cd $T && pnpm build && rm -rf .next/standalone/.next/static .next/standalone/public \
   && cp -R .next/static .next/standalone/.next/static \
@@ -19,9 +19,9 @@ cp -R $T/.next/standalone stage/server
 rm -rf stage/server/lib && mkdir stage/server/lib && ( cd $T/lib && find . -type f ! -name '*.test.ts' | cpio -pdm ../../tauri/stage/server/lib 2>/dev/null )
 cp $T/lib/error-report.ts stage/lib/error-report.ts
 cp $T/public/boot-shell.html stage/boot-shell.html
-cp ../desktop/mcp-keepalive.sh stage/mcp-keepalive.sh
+cp scripts/mcp-keepalive.sh stage/mcp-keepalive.sh
 
-# 2. 엔진 (apps/desktop extraResources의 engine/ 항목과 같다)
+# 2. 엔진 
 R=../..
 for f in tick.sh tickets.py dispatch.py migrate.py dira_env.py dira_apm.py apm-version mcp_server.py mcp_tools.py \
   graph.py learn.py plan_gate.py slim.py session_digest.py remote.py ontology_read.py tunnel.py agy-gui.sh worker.sh.example; do
@@ -42,3 +42,8 @@ if [ ! -f "$TGZ" ]; then
 fi
 tar xzf "$TGZ" -C .cache "node-$NODE_VER-darwin-$ARCH/bin/node"
 cp ".cache/node-$NODE_VER-darwin-$ARCH/bin/node" "src-tauri/binaries/node-$TRIPLE"
+
+# 5. GA4 자격값(§0-11). 레포에 없고 릴리스 환경변수로만 들어온다. 없으면 통계를 안 보내는 앱으로 간다(정상).
+if [ -n "${GA_MEASUREMENT_ID:-}" ] && [ -n "${GA_API_SECRET:-}" ]; then
+  node -e 'require("fs").writeFileSync("stage/ga.json", JSON.stringify({GA_MEASUREMENT_ID: process.env.GA_MEASUREMENT_ID, GA_API_SECRET: process.env.GA_API_SECRET}))'
+fi

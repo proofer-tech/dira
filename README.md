@@ -327,7 +327,7 @@ cd apps/teams && pnpm install && pnpm dev     # http://localhost:7331
 ## 릴리스
 
 ```bash
-cd apps/desktop && pnpm release <patch|minor|major>
+cd apps/tauri && pnpm release <patch|minor|major>
 ```
 
 **사람만 실행하는 명령이다.** 원격에 push하는 유일한 자리이고, 협업 프로토콜 §git이 세션에게
