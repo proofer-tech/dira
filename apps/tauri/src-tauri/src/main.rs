@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+mod env;
 use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
 /// Electron `app.getPath("userData")`와 같은 자리다(P619 결정 4). 식별자 기본값을 쓰지 않는다.
@@ -77,6 +78,43 @@ fn stop(server: &Server) {
     let _ = c.wait();
 }
 
+/// 프로젝트 환경변수 브리지를 열고 연결 파일을 둔다(`main.ts` `startEnvBridge`). 서버 자식에게는 주소와 secret만 환경변수로 간다.
+fn local_dir() -> PathBuf {
+    std::env::var("TICKET_LOCAL").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/dira"))
+}
+
+fn start_env_bridge(data: &Path) -> (Option<String>, String) {
+    let mut raw = [0u8; 32];
+    getrandom::getrandom(&mut raw).expect("난수를 못 받았습니다");
+    let secret: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    let store = std::sync::Arc::new(env::Store::new(data.join("project-env"), Box::new(env::KeychainCipher::new())));
+    let port = match env::listen(store, secret.clone()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("[dira] 환경변수 브리지를 못 열었습니다: {e}");
+            return (None, secret);
+        }
+    };
+    let local = local_dir();
+    env::publish_connections(&local, port, &secret);
+    // ponytail: 5초 폴링으로 등록 변경을 따라간다(Electron `watchFile` 5000ms와 같다). 종료 때 지우는 것은 RunEvent::Exit.
+    let sec = secret.clone();
+    std::thread::spawn(move || {
+        let reg = local.join("gui-projects.json");
+        let mtime = || std::fs::metadata(&reg).and_then(|m| m.modified()).ok();
+        let mut last = mtime();
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let now = mtime();
+            if now != last {
+                last = now;
+                env::publish_connections(&local, port, &sec);
+            }
+        }
+    });
+    (Some(format!("http://127.0.0.1:{port}")), secret)
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
@@ -89,6 +127,7 @@ fn main() {
                 std::env::current_exe().unwrap().parent().unwrap().join("node")
             });
             let server_dir = res.join("server");
+            let (env_url, env_secret) = start_env_bridge(&data);
             use std::os::unix::process::CommandExt;
             let child = Command::new(node)
                 .arg("server.js")
@@ -97,6 +136,7 @@ fn main() {
                 .env("PORT", port.to_string())
                 .env("HOSTNAME", "127.0.0.1")
                 .env("DIRA_ENGINE", res.join("engine"))
+                .envs(env_url.map(|u| [("DIRA_ENV_BRIDGE_URL", u), ("DIRA_ENV_BRIDGE_SECRET", env_secret)]).into_iter().flatten())
                 .env("DIRA_APP_VERSION", app.package_info().version.to_string())
                 .env(
                     "PATH",
@@ -130,6 +170,7 @@ fn main() {
 
     app.run(|h, e| {
         if matches!(e, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+            env::unpublish_connections(&local_dir());
             if let Some(s) = h.try_state::<Server>() {
                 stop(&s);
             }
