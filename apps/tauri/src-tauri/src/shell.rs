@@ -318,6 +318,85 @@ pub fn report_main(
     true
 }
 
+/// P622 - 메뉴 id가 고르는 동작. 이벤트 이름과 확대 단계까지 여기서 정한다.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum MenuAction {
+    Update,
+    Event(&'static str),
+    About,
+    Zoom(Zoom),
+}
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Zoom {
+    Reset,
+    In,
+    Out,
+}
+
+pub fn menu_action(id: &str) -> Option<MenuAction> {
+    Some(match id {
+        "check-update" => MenuAction::Update,
+        "feedback" => MenuAction::Event("dira:feedback"),
+        "find" => MenuAction::Event("dira:find"),
+        "about" => MenuAction::About,
+        "zoom-reset" => MenuAction::Zoom(Zoom::Reset),
+        "zoom-in" => MenuAction::Zoom(Zoom::In),
+        "zoom-out" => MenuAction::Zoom(Zoom::Out),
+        _ => return None,
+    })
+}
+
+/// Electron `zoomLevel`은 단계당 1.2배다. 0.5 - 3 안에 가둔다.
+pub fn next_zoom(cur: f64, z: Zoom) -> f64 {
+    match z {
+        Zoom::Reset => 1.0,
+        Zoom::In => (cur * 1.2).min(3.0),
+        Zoom::Out => (cur / 1.2).max(0.5),
+    }
+}
+
+pub const ABOUT_CLOSE: &str = "닫기";
+pub const ABOUT_SITE: &str = "사이트 열기";
+pub const ABOUT_MAIL: &str = "메일 보내기";
+/// About 대화상자에서 눌린 버튼이 여는 주소. 닫기 - ⎋ - 알 수 없는 값은 None이다.
+pub fn about_target(label: &str) -> Option<&'static str> {
+    match label {
+        ABOUT_SITE => Some("https://hsol.info"),
+        ABOUT_MAIL => Some("mailto:molmoty@gmail.com"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+
+    #[test]
+    fn menu_actions() {
+        assert_eq!(menu_action("check-update"), Some(MenuAction::Update));
+        assert_eq!(menu_action("feedback"), Some(MenuAction::Event("dira:feedback")));
+        assert_eq!(menu_action("find"), Some(MenuAction::Event("dira:find")));
+        assert_eq!(menu_action("about"), Some(MenuAction::About));
+        assert_eq!(menu_action("zoom-in"), Some(MenuAction::Zoom(Zoom::In)));
+        assert_eq!(menu_action("close"), None);
+    }
+    #[test]
+    fn zoom_steps() {
+        let z = next_zoom(next_zoom(1.0, Zoom::In), Zoom::In);
+        assert!((z - 1.44).abs() < 1e-9);
+        assert_eq!(next_zoom(z, Zoom::Reset), 1.0);
+        assert_eq!(next_zoom(3.0, Zoom::In), 3.0);
+        assert_eq!(next_zoom(0.5, Zoom::Out), 0.5);
+    }
+    #[test]
+    fn about_buttons() {
+        assert_eq!(about_target(ABOUT_CLOSE), None);
+        assert_eq!(about_target("Cancel"), None);
+        assert_eq!(about_target(ABOUT_SITE), Some("https://hsol.info"));
+        assert!(about_target(ABOUT_MAIL).unwrap().starts_with("mailto:"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

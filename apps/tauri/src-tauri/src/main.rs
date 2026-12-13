@@ -169,7 +169,7 @@ fn open_external(url: &str) {
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let app_m = Submenu::with_items(app, "dira", true, &[
-        &PredefinedMenuItem::about(app, None, None)?,
+        &MenuItem::with_id(app, "about", "About dira", true, None::<&str>)?,
         &PredefinedMenuItem::separator(app)?,
         &PredefinedMenuItem::services(app, None)?,
         &PredefinedMenuItem::separator(app)?,
@@ -191,13 +191,65 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &PredefinedMenuItem::copy(app, None)?,
         &PredefinedMenuItem::paste(app, None)?,
         &PredefinedMenuItem::select_all(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        // N5 - 단축키를 등록하지 않는다. 듣는 쪽은 find-bar.tsx다.
+        &MenuItem::with_id(app, "find", "찾기", true, None::<&str>)?,
     ])?;
-    let view = Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?;
+    let view = Submenu::with_items(app, "View", true, &[
+        &MenuItem::with_id(app, "zoom-reset", "실제 크기", true, Some("CmdOrCtrl+0"))?,
+        &MenuItem::with_id(app, "zoom-in", "확대", true, Some("CmdOrCtrl+="))?,
+        &MenuItem::with_id(app, "zoom-out", "축소", true, Some("CmdOrCtrl+-"))?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::fullscreen(app, None)?,
+    ])?;
     let window = Submenu::with_items(app, "Window", true, &[
         &PredefinedMenuItem::minimize(app, None)?,
         &PredefinedMenuItem::maximize(app, None)?,
     ])?;
-    Menu::with_items(app, &[&app_m, &file, &edit, &view, &window])
+    let help = Submenu::with_items(app, "Help", true, &[
+        &MenuItem::with_id(app, "check-update", "업데이트 확인…", true, None::<&str>)?,
+        &MenuItem::with_id(app, "feedback", "의견 보내기", true, None::<&str>)?,
+    ])?;
+    Menu::with_items(app, &[&app_m, &file, &edit, &view, &window, &help])
+}
+
+/// 창을 먼저 꺼낸 뒤 화면에 이벤트 하나를 던진다. 서버 준비 전이면 로그만 남긴다(§0-12).
+fn dispatch_to_window(app: &AppHandle, event: &str) {
+    if app.state::<Server>().ready_origin.lock().unwrap().is_none() {
+        println!("[dira] {event} - 서버가 아직 준비 중입니다");
+        return;
+    }
+    show_window(app);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.eval(&format!("window.dispatchEvent(new CustomEvent({event:?}))"));
+    }
+}
+
+static ZOOMS: Mutex<Vec<(String, f64)>> = Mutex::new(Vec::new());
+
+/// 창마다 배율을 따로 들고 저장하지 않는다(Electron과 같다).
+fn zoom_focused(app: &AppHandle, z: Zoom) {
+    let Some(w) = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false)) else { return };
+    let mut v = ZOOMS.lock().unwrap();
+    let label = w.label().to_string();
+    let i = v.iter().position(|(l, _)| *l == label).unwrap_or_else(|| { v.push((label, 1.0)); v.len() - 1 });
+    v[i].1 = next_zoom(v[i].1, z);
+    let _ = w.set_zoom(v[i].1);
+}
+
+fn show_about(app: &AppHandle) {
+    let h = app.clone();
+    std::thread::spawn(move || {
+        use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogResult};
+        // 첫 버튼이 기본이라 ⏎는 닫기다. 여는 쪽이 기본이면 ⏎가 브라우저를 띄운다.
+        let r = h.dialog().message("임한솔\nmolmoty@gmail.com\nhttps://hsol.info")
+            .title(format!("dira {}", h.package_info().version))
+            .buttons(MessageDialogButtons::YesNoCancelCustom(ABOUT_CLOSE.into(), ABOUT_SITE.into(), ABOUT_MAIL.into()))
+            .blocking_show_with_result();
+        if let MessageDialogResult::Custom(l) = r {
+            if let Some(u) = about_target(&l) { open_external(u); }
+        }
+    });
 }
 
 
@@ -1037,7 +1089,16 @@ fn main() {
         .on_menu_event(|app, e| match e.id().as_ref() {
             "new-window" => { let _ = open_window(app); }
             "close" => close_tab_or_window(app),
-            _ => {}
+            id => match menu_action(id) {
+                Some(MenuAction::Update) => {
+                    let h = app.clone();
+                    tauri::async_runtime::spawn(async move { update::check(&h, true).await });
+                }
+                Some(MenuAction::Event(ev)) => dispatch_to_window(app, ev),
+                Some(MenuAction::About) => show_about(app),
+                Some(MenuAction::Zoom(z)) => zoom_focused(app, z),
+                None => {}
+            },
         })
         // 고정하는 것 6 - 인스턴스는 하나다. 두 번째 실행은 첫 번째 창을 `show_window`로 올린다. 서버 준비 전이면 로그만 남긴다.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
