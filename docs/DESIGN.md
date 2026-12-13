@@ -9001,6 +9001,60 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P622. Tauri 앱 메뉴에 Electron이 주던 항목을 되살린다 - `Help`(업데이트 확인 - 의견 보내기) - `Edit > 찾기` - `About dira` - 확대와 축소 (요구 `5ec297a4`, 왕복 0회)
+
+사람 요구(2026-12-14): *"tauri로 바꾸고 업데이트확인이없어졌어요"*. 홈 대화에서 범위를 `Help` 메뉴 복원과
+`찾기` 복원으로 제안했고, 사람이 "네 진행해주세요"라고 답했다.
+
+#### 실측 - 2026-12-14
+
+- Electron 앱 메뉴(`c116b849^:apps/desktop/main.ts`의 `installAppMenu`)는 `dira / File / Edit / View / Window / Help`였다.
+  `Help`에는 `업데이트 확인…`(`checkForUpdate(true)`)과 `의견 보내기`(창에 `dira:feedback` 이벤트)가 있었고(U1, R5, §0-12),
+  `Edit` 끝에는 구분선과 `찾기`(창에 `dira:find` 이벤트, 단축키 없음, N5)가 붙어 있었다.
+- Tauri 앱 메뉴(`apps/tauri/src-tauri/src/main.rs`의 `build_menu`)는 `Window`에서 끝난다. `Help`와 `찾기`가 없다.
+- `update::check(app, manual)`(`apps/tauri/src-tauri/src/update.rs`)는 이식되어 있고 `manual: true`면 "최신 버전입니다" -
+  "받고 있습니다" - 실패 문구를 화면에 띄운다. 그런데 `manual: true`로 부르는 곳이 없다.
+- 듣는 쪽 화면 코드(`apps/teams/components/feedback-dialog.tsx`의 `dira:feedback`, `find-bar.tsx`의 `dira:find`)는 그대로 있다.
+- Electron의 `About dira`는 버튼 셋(`닫기` - `사이트 열기` - `메일 보내기`)을 든 직접 만든 대화상자였다. 주소가 눌러서 열려야 한다는 것이
+  그 이유였다. Tauri는 `PredefinedMenuItem::about`(OS 기본 패널)이라 주소를 누를 수 없다.
+- Electron `View`(role `viewMenu`)에는 `실제 크기` - `확대` - `축소`(⌘0 - ⌘+ - ⌘-)가 있었다. Tauri `View`는 전체 화면 하나뿐이다.
+
+#### 결정
+
+1. 메뉴 막대는 `dira / File / Edit / View / Window / Help`다. `Help`는 `업데이트 확인…`이 위, `의견 보내기`가 아래이고 구분선이 없다(U1 그대로).
+2. `업데이트 확인…`은 `update::check(app, true)`를 부른다. 결과는 기존 업데이트 알림 경로(`surface`)로 뜬다. 이미 검사 중이면 아무것도 안 한다(기존 `checking` 잠금).
+3. `의견 보내기`와 `찾기`는 창을 먼저 꺼낸 뒤 `window.dispatchEvent(new CustomEvent("dira:feedback"|"dira:find"))`를 `eval`한다.
+   서버가 준비 전이면 로그 한 줄만 남긴다. 화면을 다시 열거나 이동하지 않는다(§0-12).
+4. `Edit`는 지금 항목 뒤에 구분선과 `찾기`를 더한다. 단축키를 등록하지 않는다(N5 - ⌘F는 키맵의 값이다).
+5. `About dira`는 Electron과 같은 대화상자로 되돌린다: 제목 `dira <버전>`, 본문 세 줄(이름 - 메일 - 사이트), 버튼 `닫기` - `사이트 열기` - `메일 보내기`, ⏎와 ⎋는 닫는다.
+6. `View`에 `실제 크기` - `확대` - `축소`(⌘0 - ⌘= - ⌘-)를 더한다. 배율은 창마다 적용되고 저장하지 않는다(Electron과 같다).
+7. `apps/teams` 코드는 0줄이다. Tauri 셸(`apps/tauri/src-tauri/`)만 고친다.
+
+주도성 5 판단: `About dira`와 확대 - 축소는 사람이 고른 범위 밖이지만, P619의 약속이 "Electron 셸 기능 동등"이라 같은 이식 누락으로 보고 함께 되살린다.
+주도성 5 판단: Electron `View`의 `다시 읽기`(⌘R)와 개발자 도구는 되살리지 않는다. 다시 읽기는 쓰던 글을 날리고, 개발자 도구는 배포본에 둘 이유가 없다.
+
+#### 안 하는 것
+
+- 메뉴 이름 한글화. 메뉴 이름은 영어, 우리가 만든 항목은 한글이라는 Electron 규칙을 그대로 둔다.
+- 업데이트 알림 화면 수정.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P622-1 | Tauri 셸 - `build_menu`에 `Help`(업데이트 확인 - 의견 보내기) - `Edit > 찾기` - `About dira` 대화상자 - `View` 확대와 축소 + `cargo test` | developer | - | 발행 `960bd155` |
+| P622-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P622-1 | 발행 `a5f631ba` |
+
+P622-2가 P622-1에 걸린 이유는 판정할 메뉴가 그 티켓에서 생기기 때문이다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] `cd apps/tauri && pnpm dist`로 만든 `.app`(또는 `pnpm dev`)을 켜면 메뉴 막대가 `dira / File / Edit / View / Window / Help` 순이다.
+- [ ] `Help > 업데이트 확인…`을 누르면 몇 초 안에 창에 "최신 버전입니다 - dira <버전>" 또는 "<버전>을 받고 있습니다" 또는 "업데이트를 확인하지 못했습니다" 중 하나가 뜬다. 연달아 두 번 눌러도 검사는 한 번만 돈다.
+- [ ] 아무 화면에서 글을 쓰다가 `Help > 의견 보내기`를 누르면 그 화면 위에 의견 폼이 뜨고, 닫으면 쓰던 글이 그대로 있다. 창을 숨긴(빨간 버튼) 뒤 눌러도 창이 나오고 폼이 뜬다.
+- [ ] 티켓 상세 화면에서 `Edit > 찾기`를 누르면 찾기 바가 뜬다. `Edit`의 `찾기` 항목에는 단축키 표시가 없고, ⌘Z - ⌘X - ⌘C - ⌘V - ⌘A는 입력칸에서 그대로 동작한다.
+- [ ] `dira > About dira`를 누르면 `dira <버전>` 대화상자가 뜨고, `사이트 열기`는 브라우저에서 사이트를, `메일 보내기`는 메일 앱을 연다. ⏎와 ⎋는 아무것도 열지 않고 닫는다.
+- [ ] `View > 확대`(⌘=)를 두 번, `실제 크기`(⌘0)를 한 번 누르면 글자가 커졌다가 원래 크기로 돌아온다.
+- [ ] `cd apps/tauri/src-tauri && cargo test`가 통과하고, `git diff master -- apps/teams tick.sh tickets.py`가 0줄이다.
+
 ### P621. 페르소나에 MCP 서버를 붙이는 방법이 매뉴얼에 있다 - 엔진은 이미 된다 (요구 `c63b9c9a`, 왕복 0회)
 
 사람 요구(2026-12-14): 팀 프루퍼 프로젝트의 페르소나 셋(accountant, tax-advisor, scrivener)이 법령 - 세법
