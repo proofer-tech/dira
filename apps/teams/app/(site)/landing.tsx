@@ -411,9 +411,10 @@ export default function Landing({
     })();
     // 상담 위젯: quiry 로더(DESIGN §랜딩 §quiry 상담 위젯). 랜딩에서만 붙이고 떠날 때 걷는다.
     const s = document.createElement("script");
-    s.src = "https://quiry.me/w.js";
+    s.src = "https://quiry.me/core.js";
     s.async = true;
     s.dataset.workspace = "proofer";
+    s.dataset.modules = "chat";
     s.dataset.widget = "dira";
     document.body.appendChild(s);
     // 랜딩을 떠나도 문서가 다시 안 뜬다. 걷지 않으면 매뉴얼 위에 런처가 남는다.
