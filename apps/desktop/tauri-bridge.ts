@@ -5,8 +5,8 @@ export const TAURI_DOWNLOAD_URL = "https://github.com/proofer-tech/dira/releases
 
 export const TAURI_NOTICE_TEXT = "dira가 새 앱으로 바뀝니다. 내려받아 설치하면 설정과 데이터는 그대로 이어집니다.";
 
-/** ponytail: Tauri 릴리스가 나가기 전에 링크를 띄우면 안 된다. P619-9(전환)가 true로 바꾼다. */
-export const TAURI_NOTICE_ENABLED = false;
+/** ponytail: Tauri 릴리스가 나가기 전에 링크를 띄우면 안 된다. P619-9가 true로 바꿨다(마지막 Electron 릴리스). */
+export const TAURI_NOTICE_ENABLED = true;
 
 /** 표식 파일이 없을 때만, 패키징된 앱에서만 알린다. 한 번 알리면 표식을 남겨 다시 안 띄운다. */
 export function tauriNoticeDue(packaged: boolean, markerExists: boolean): boolean {
