@@ -347,9 +347,11 @@ export async function runCommandInTerminal(
     if (!entry) return { error: "command not found" };
     const file = path.join(dir, `${cmdId}.sh`);
     const env = entry.editable ? entry.spec.env : [];
+    // 결정 5의 공통 값. env 경유면 dira_env가 자식에 고른 변수만 넣으므로 `env`로 파일 앞에 직접 붙인다.
+    const common = `DIRA_TRIGGER=manual DIRA_COMMAND_ID=${cmdId}`;
     const line = env.length
-      ? `TICKET_ROOT=${shq(project.root)} python3 ${shq(path.join(os.homedir(), ".config", "dira", "bin", "engines", "dira_env.py"))} run --keys ${env.join(",")} -- ${shq(file)}`
-      : shq(file);
+      ? `TICKET_ROOT=${shq(project.root)} python3 ${shq(path.join(os.homedir(), ".config", "dira", "bin", "engines", "dira_env.py"))} run --keys ${env.join(",")} -- env ${common} ${shq(file)}`
+      : `${common} ${shq(file)}`;
     const spawned = openPty(repoOf(project.root), process.env.SHELL || "/bin/sh");
     if ("error" in spawned) return { error: t(locale, "terminal.limitReached") };
     await openTerminalTab(project.id, spawned.id, repoOf(project.root), entry.editable ? entry.spec.name : cmdId);

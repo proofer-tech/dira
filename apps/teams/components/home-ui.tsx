@@ -53,18 +53,22 @@ import {
   Bell,
   CalendarClock,
   Check,
+  CircleHelp,
   Copy,
   File,
   FolderTree,
   GitBranch,
   Globe,
   MessageSquare,
+  Play,
   Plus,
   Send,
   SquareTerminal,
   Terminal,
+  Ticket,
   TriangleAlert,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import {
   askHome,
@@ -109,7 +113,8 @@ import {
   updateCommandAction,
 } from "@/app/(app)/p/[project]/home/command-actions";
 import { listEnvAction } from "@/app/actions";
-import type { CommandEntry, CommandSpec } from "@/lib/commands";
+import type { CommandEntry, CommandSpec, Trigger } from "@/lib/commands";
+import { cardStates, moveItem, type CardState } from "@/lib/command-flow";
 import {
   AttachmentButton,
   AttachmentChips,
@@ -125,7 +130,7 @@ import { FindBar } from "@/components/find-bar";
 import { TerminalFindBar, TerminalPanel } from "@/components/terminal-panel";
 import { useKeymap } from "@/components/keymap-provider";
 import { useLocale, useT } from "@/components/language-provider";
-import { backgroundActivityLabel } from "@/lib/i18n";
+import { backgroundActivityLabel, type Locale } from "@/lib/i18n";
 import { Markdown } from "@/components/markdown";
 import { SelfHealAlert, useSelfHealRetry } from "@/components/self-heal";
 import { getHeld } from "@/components/self-heal-store";
@@ -1482,6 +1487,7 @@ export function HomeUI({
               project={project}
               entry={commands.find((c) => c.id === selectedCommand) ?? null}
               runError={commandError}
+              personas={personas}
               onRun={(id) => void runCommand(id)}
               onChange={onCommandsChange}
             />
@@ -3969,6 +3975,7 @@ function SidePanel({
   project,
   projectName,
   home,
+  personas,
   surface,
   onSurfaceChange,
   onOpenExplorerFile,
@@ -4339,6 +4346,7 @@ function SidePanel({
               <CommandDialog
                 project={project}
                 withTrigger
+                personas={personas}
                 open={scheduleOpen}
                 setOpen={setScheduleOpen}
                 onSaved={onCommandsChange}
@@ -4548,10 +4556,25 @@ function ScheduleWhenFields(w: {
   );
 }
 
+// ── P623-3 노드 줄(§P623 결정 7 - 8) ──
+// 트리거 - 액션 종류마다 UI 모듈 하나(아이콘, 요약, 설정 칸)를 등록부에 둔다. 종류를 더하려면 한 줄을 더한다.
+// ponytail: 요약 문구는 `lib/commands.ts`의 `summary`와 겹친다. 그 모듈은 node:fs를 불러 클라이언트에서 못 쓴다.
+type T = ReturnType<typeof useT>;
+type TriggerUi = {
+  icon: LucideIcon;
+  init: () => Trigger;
+  ok: (v: Trigger) => boolean;
+  summary: (v: Trigger, t: T) => string;
+  /** 다음 회차 문구(스케줄만). `armedMs`가 창의 시작이다 */
+  next?: (v: Trigger, armedMs: number, locale: Locale) => string | null;
+  Config: (p: { value: Trigger; onChange: (v: Trigger) => void; personas: string[] }) => ReactNode;
+};
+type ActionUi = { icon: LucideIcon; stepPlaceholder: string; rows: number; mono: boolean };
+
 type WhenState = { kind: ScheduleKind; date: string; time: string; weekday: string; day: string; cron: string };
 const EMPTY_WHEN: WhenState = { kind: "cron", date: "", time: "", weekday: "1", day: "1", cron: "" };
 
-/** 저장된 `when`을 다이얼로그 칸으로 되돌린다 - 단발은 `한 번만`, 나머지는 사람이 읽을 수 있는 cron 그대로다. */
+/** 저장된 `when`을 칸으로 되돌린다 - 단발은 `한 번만`, 나머지는 사람이 읽을 수 있는 cron 그대로다. */
 function whenState(when: string | undefined): WhenState {
   if (!when) return EMPTY_WHEN;
   if (isOnceWhen(when)) {
@@ -4565,20 +4588,281 @@ function whenState(when: string | undefined): WhenState {
   }
   return { ...EMPTY_WHEN, cron: when };
 }
+const whenOf = (v: Trigger) => (typeof v.when === "string" ? v.when : "");
 
-// ponytail: P623-3이 노드 줄 편집기로 바꿀 때까지 schedule 트리거만 편집한다. 다른 트리거는 저장해도 그대로 남긴다.
-const schedOf = (spec?: null | { trigger?: { kind: string; when?: unknown } }): string | undefined =>
-  spec?.trigger?.kind === "schedule" && typeof spec.trigger.when === "string" ? spec.trigger.when : undefined;
-const keepTrigger = (entry?: CommandEntry) => {
-  const t = entry?.editable ? entry.spec.trigger : undefined;
-  return t && t.kind !== "schedule" ? { trigger: t } : {};
+function ScheduleConfig({ value, onChange }: { value: Trigger; onChange: (v: Trigger) => void }) {
+  const [w, setW] = useState(() => whenState(whenOf(value)));
+  const upd = (patch: Partial<WhenState>) => {
+    const n = { ...w, ...patch };
+    setW(n);
+    onChange({ kind: value.kind, when: buildWhen(n.kind, n.date, n.time, n.weekday, n.day, n.cron) });
+  };
+  return (
+    <div className="space-y-4">
+      <ScheduleWhenFields
+        kind={w.kind}
+        setKind={(kind) => upd({ kind })}
+        date={w.date}
+        setDate={(date) => upd({ date })}
+        time={w.time}
+        setTime={(time) => upd({ time })}
+        weekday={w.weekday}
+        setWeekday={(weekday) => upd({ weekday })}
+        day={w.day}
+        setDay={(day) => upd({ day })}
+        cron={w.cron}
+        setCron={(cron) => upd({ cron })}
+      />
+    </div>
+  );
+}
+
+const ANY_PERSONA = "*";
+function TicketConfig({ value, onChange, personas }: { value: Trigger; onChange: (v: Trigger) => void; personas: string[] }) {
+  const t = useT();
+  const event = value.event === "created" ? "created" : "done";
+  const persona = typeof value.persona === "string" ? value.persona : "";
+  const choices = [...new Set([...personas, ...(persona ? [persona] : [])])];
+  const set = (e: string, p: string) => onChange({ kind: value.kind, event: e, ...(p ? { persona: p } : {}) });
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <Label>{t("home.cmd.eventLabel")}</Label>
+        <Select value={event} onValueChange={(v) => set(v ?? "done", persona)}>
+          <SelectTrigger className="w-full">
+            <SelectValue>{t(`home.cmd.event.${event}`)}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {["created", "done"].map((e) => (
+              <SelectItem key={e} value={e}>
+                {t(`home.cmd.event.${e}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label>{t("home.cmd.personaLabel")}</Label>
+        <Select value={persona || ANY_PERSONA} onValueChange={(v) => set(event, !v || v === ANY_PERSONA ? "" : v)}>
+          <SelectTrigger className="w-full">
+            <SelectValue>{persona || t("home.cmd.personaAny")}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY_PERSONA}>{t("home.cmd.personaAny")}</SelectItem>
+            {choices.map((p) => (
+              <SelectItem key={p} value={p}>
+                {p}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+  );
+}
+
+const TRIGGER_UI: Record<string, TriggerUi> = {
+  manual: {
+    icon: Play,
+    init: () => ({ kind: "manual" }),
+    ok: () => true,
+    summary: () => "",
+    Config: function ManualConfig() {
+      return <p className="text-sm text-muted-foreground">{useT()("home.cmd.manualNote")}</p>;
+    },
+  },
+  schedule: {
+    icon: CalendarClock,
+    init: () => ({ kind: "schedule", when: "" }),
+    ok: (v) => isValidWhen(whenOf(v)),
+    summary: (v) => (isOnceWhen(whenOf(v)) ? dateTimeLabel(Date.parse(whenOf(v))) : whenOf(v)),
+    next: (v, armedMs, locale) =>
+      whenOf(v) && isValidWhen(whenOf(v))
+        ? scheduleRows(
+            [{ id: "-", prompt: "", ...(nextScheduleDue({ when: whenOf(v), created: new Date(armedMs).toISOString() }) ?? { at: null, overdue: false }) }],
+            undefined,
+            locale,
+          )[0]!.time
+        : null,
+    Config: ScheduleConfig,
+  },
+  ticket: {
+    icon: Ticket,
+    init: () => ({ kind: "ticket", event: "done" }),
+    ok: (v) => v.event === "created" || v.event === "done",
+    summary: (v, t) => `${t(`home.cmd.event.${v.event === "created" ? "created" : "done"}`)}${v.persona ? ` (${String(v.persona)})` : ""}`,
+    Config: TicketConfig,
+  },
 };
+const ACTION_UI: Record<string, ActionUi> = {
+  shell: { icon: Terminal, stepPlaceholder: "home.cmd.stepShellPlaceholder", rows: 3, mono: true },
+  prompt: { icon: MessageSquare, stepPlaceholder: "home.cmd.stepPromptPlaceholder", rows: 4, mono: false },
+};
+const actionTitle = (kind: string, t: T) => t(ACTION_UI[kind] ? `home.cmd.step${kind === "shell" ? "Shell" : "Prompt"}` : "home.cmd.stepShell");
+const triggerTitle = (v: Trigger, t: T) =>
+  TRIGGER_UI[v.kind] ? t(`home.cmd.trigger.${v.kind}`) : t("home.cmd.trigger.unknown").replace("{kind}", v.kind);
+const triggerSummary = (v: Trigger, t: T) => (TRIGGER_UI[v.kind] ? TRIGGER_UI[v.kind]!.summary(v, t) : "");
+const firstLineOf = (s: string) => s.trim().split("\n")[0]!.slice(0, 80);
+/** 목록 행 - 스케줄은 다음 회차, 나머지는 종류 이름 + 요약이다. */
+const triggerRow = (v: Trigger, t: T, locale: Locale, armedMs: number) => {
+  const sum = triggerSummary(v, t);
+  return TRIGGER_UI[v.kind]?.next?.(v, armedMs, locale) ?? `${triggerTitle(v, t)}${sum ? `: ${sum}` : ""}`;
+};
+
 type StepDraft = { key: number; kind: string; body: string };
 let stepKey = 0;
 const newStep = (kind = "shell", body = ""): StepDraft => ({ key: ++stepKey, kind, body });
 
-/** `새 커맨드` / `커맨드 편집` 다이얼로그(§P535 결정 4) - 이름, 단계 체인, 환경변수 이름, 선택적 스케줄을 한 번에
- *  정한다. 편집이면 `entry`가 있고 `저장`이다. 열림은 부모가 들고(FAB도 연다) 닫을 때 초기값으로 되돌린다.
+const STATE_VARIANT = { ok: "secondary", fail: "destructive", skip: "outline" } as const;
+
+/** 노드 줄 - 트리거 카드 1장 + 액션 카드 n장과 연결선. `edit`이 있으면 편집기(고르기 - `+` - 끌기), 없으면 몸통(읽기 전용). */
+function FlowLine({
+  trigger,
+  steps,
+  states,
+  triggerNote,
+  edit,
+}: {
+  trigger: Trigger;
+  steps: StepDraft[];
+  states?: CardState[] | null;
+  triggerNote?: string | null;
+  edit?: {
+    sel: "trigger" | number;
+    onSel: (s: "trigger" | number) => void;
+    onInsert: (at: number) => void;
+    onMove: (from: number, to: number) => void;
+    triggerInvalid: boolean;
+  };
+}) {
+  const t = useT();
+  const drag = useRef<number | null>(null);
+  const Connector = ({ at }: { at: number }) => (
+    <div className="flex flex-col items-center" aria-hidden={!edit}>
+      <span className="h-3 w-px bg-border" />
+      {edit && (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="outline"
+          className="rounded-full"
+          aria-label={t("home.cmd.insertHere")}
+          title={t("home.cmd.insertHere")}
+          onClick={() => edit.onInsert(at)}
+        >
+          <Plus />
+        </Button>
+      )}
+      <span className="h-3 w-px bg-border" />
+    </div>
+  );
+  const Card = ({
+    icon: Icon,
+    label,
+    title,
+    summary,
+    selected,
+    invalid,
+    state,
+    onClick,
+    dragProps,
+  }: {
+    icon: LucideIcon;
+    label: string;
+    title: string;
+    summary: string;
+    selected?: boolean;
+    invalid?: boolean;
+    state?: CardState | null;
+    onClick?: () => void;
+    dragProps?: React.HTMLAttributes<HTMLElement> & { draggable?: boolean };
+  }) => {
+    const cls = cn(
+      "flex w-full items-start gap-2 rounded-md border bg-card p-2 text-left text-sm",
+      onClick && "hover:bg-muted/50",
+      selected && "border-primary ring-1 ring-primary",
+      invalid && "border-destructive",
+    );
+    const inner = (
+      <>
+        <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span className="flex min-w-0 grow flex-col gap-0.5">
+          <span className="text-xs text-muted-foreground">{label}</span>
+          <span className="truncate font-medium">{title}</span>
+          {summary && <span className="truncate text-xs text-muted-foreground">{summary}</span>}
+        </span>
+        {invalid && <span className="mt-1 size-2 shrink-0 rounded-full bg-destructive" title={t("home.cmd.invalidTrigger")} role="img" aria-label={t("home.cmd.invalidTrigger")} />}
+        {state && <Badge variant={STATE_VARIANT[state]}>{t(`home.cmd.state.${state}`)}</Badge>}
+      </>
+    );
+    return onClick ? (
+      <button type="button" className={cls} aria-pressed={selected} onClick={onClick} {...dragProps}>
+        {inner}
+      </button>
+    ) : (
+      <div className={cls}>{inner}</div>
+    );
+  };
+  const trigUi = TRIGGER_UI[trigger.kind];
+  return (
+    <div className="flex flex-col items-stretch">
+      <Card
+        icon={trigUi?.icon ?? CircleHelp}
+        label={t("home.cmd.triggerCard")}
+        title={triggerTitle(trigger, t)}
+        summary={triggerNote ?? triggerSummary(trigger, t)}
+        selected={edit?.sel === "trigger"}
+        invalid={edit?.triggerInvalid}
+        onClick={edit ? () => edit.onSel("trigger") : undefined}
+      />
+      {steps.map((s, i) => (
+        <div key={s.key} className="flex flex-col items-stretch">
+          <Connector at={i} />
+          <Card
+            icon={(ACTION_UI[s.kind] ?? ACTION_UI.shell!).icon}
+            label={`${t("home.cmd.actionCard")} ${i + 1}`}
+            title={actionTitle(s.kind, t)}
+            summary={firstLineOf(s.body)}
+            selected={edit?.sel === s.key}
+            state={states?.[i] ?? null}
+            onClick={edit ? () => edit.onSel(s.key) : undefined}
+            dragProps={
+              edit
+                ? {
+                    draggable: true,
+                    onDragStart: (e) => {
+                      drag.current = i;
+                      e.dataTransfer.effectAllowed = "move";
+                    },
+                    onDragOver: (e) => e.preventDefault(),
+                    onDrop: (e) => {
+                      e.preventDefault();
+                      if (drag.current !== null) edit.onMove(drag.current, i);
+                      drag.current = null;
+                    },
+                    onDragEnd: () => {
+                      drag.current = null;
+                    },
+                  }
+                : undefined
+            }
+          />
+        </div>
+      ))}
+      {edit && (
+        <>
+          <Connector at={steps.length} />
+          <Button type="button" size="xs" variant="outline" className="self-center" onClick={() => edit.onInsert(steps.length)}>
+            <Plus /> {t("home.cmd.addAction")}
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** `새 커맨드` / `커맨드 편집` 편집기(§P623 결정 7) - 왼쪽 노드 줄, 오른쪽 고른 카드의 설정 칸. 이름과 환경변수는 머리에 둔다.
+ *  편집이면 `entry`가 있고 `저장`이다. 열림은 부모가 들고(FAB도 연다) 닫을 때 초기값으로 되돌린다.
  *  환경변수는 이름만 고른다 - 값은 서버가 `dira_env.py`로 자식 프로세스에 넣는다. */
 function CommandDialog({
   project,
@@ -4586,6 +4870,7 @@ function CommandDialog({
   open,
   setOpen,
   withTrigger,
+  personas,
   onSaved,
 }: {
   project: string;
@@ -4593,6 +4878,7 @@ function CommandDialog({
   open: boolean;
   setOpen: (open: boolean) => void;
   withTrigger?: boolean;
+  personas: string[];
   onSaved: (commands: CommandEntry[]) => void;
 }) {
   const t = useT();
@@ -4600,19 +4886,18 @@ function CommandDialog({
     name: entry?.spec.name ?? "",
     steps: entry ? entry.spec.steps.map((s) => newStep(s.kind, s.body)) : [newStep()],
     env: entry?.spec.env ?? [],
-    on: Boolean(schedOf(entry?.spec)),
-    when: whenState(schedOf(entry?.spec)),
+    trigger: entry?.spec.trigger ?? TRIGGER_UI.manual!.init(),
   });
   const [name, setName] = useState(() => init().name);
   const [steps, setSteps] = useState<StepDraft[]>(() => init().steps);
   const [env, setEnv] = useState<string[]>(() => init().env);
-  const [scheduleOn, setScheduleOn] = useState(() => init().on);
-  const [when, setWhen] = useState<WhenState>(() => init().when);
+  const [trigger, setTrigger] = useState<Trigger>(() => init().trigger);
+  const [sel, setSel] = useState<"trigger" | number>("trigger");
   const [envNames, setEnvNames] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // 초안 자동 채우기(만들기 모드만) - 사람이 손댄 칸은 덮어쓰지 않는다. `reqRef`는 이름이 바뀌면 올라가 늦은 응답을 버린다.
-  const touched = useRef({ steps: false, env: false, schedule: false });
+  const touched = useRef({ steps: false, env: false, trigger: false });
   const reqRef = useRef(0);
   const [drafting, setDrafting] = useState(false);
   const [draftFail, setDraftFail] = useState(false);
@@ -4633,12 +4918,12 @@ function CommandDialog({
         }
         const d = r.draft;
         const tc = touched.current;
-        if (!tc.steps && d.steps.length > 0) setSteps(d.steps.map((x) => newStep(x.kind, x.body)));
-        if (!tc.env) setEnv(d.env);
-        if (!tc.schedule) {
-          setScheduleOn(Boolean(schedOf(d)));
-          setWhen(whenState(schedOf(d)));
+        if (!tc.steps && d.steps.length > 0) {
+          setSteps(d.steps.map((x) => newStep(x.kind, x.body)));
+          setSel("trigger");
         }
+        if (!tc.env) setEnv(d.env);
+        if (!tc.trigger) setTrigger(d.trigger ?? TRIGGER_UI.manual!.init());
         setDraftBy(r.model);
       });
   };
@@ -4651,7 +4936,7 @@ function CommandDialog({
 
   useEffect(() => {
     reqRef.current++;
-    touched.current = { steps: false, env: false, schedule: false };
+    touched.current = { steps: false, env: false, trigger: false };
   }, [open]);
 
   const reset = () => {
@@ -4662,8 +4947,8 @@ function CommandDialog({
     setName(v.name);
     setSteps(v.steps);
     setEnv(v.env);
-    setScheduleOn(v.on);
-    setWhen(v.when);
+    setTrigger(v.trigger);
+    setSel("trigger");
     setError(null);
   };
   // 열릴 때 현재 파일 값으로 다시 채운다(렌더 중 조정 - 이펙트에서 setState를 안 부른다).
@@ -4683,23 +4968,26 @@ function CommandDialog({
     };
   }, [open, project]);
 
-  const set = (key: keyof WhenState) => (v: string) => {
-    touched.current.schedule = true;
-    setWhen((w) => ({ ...w, [key]: v }));
-  };
-  const whenStr = scheduleOn ? buildWhen(when.kind, when.date, when.time, when.weekday, when.day, when.cron) : undefined;
-  // `만들기` 잠금(결정 4) - 이름 + 비지 않은 단계 하나 이상 + 스케줄을 켰으면 `when`이 성립할 때만 열린다.
+  // `만들기` 잠금(§P623 결정 7) - 이름 + 비지 않은 액션 하나 이상 + 트리거 설정이 성립할 때만 열린다.
   const stepsOk = steps.length > 0 && steps.every((s) => s.body.trim() !== "");
-  const whenOk = !scheduleOn || (whenStr !== "" && isValidWhen(whenStr ?? ""));
-  const move = (i: number, d: -1 | 1) =>
-    setSteps((xs) => {
-      const j = i + d;
-      if (j < 0 || j >= xs.length) return xs;
-      const next = [...xs];
-      [next[i], next[j]] = [next[j]!, next[i]!];
-      return next;
-    });
+  const triggerOk = TRIGGER_UI[trigger.kind]?.ok(trigger) ?? true;
+  const editTrigger = (v: Trigger) => {
+    touched.current.trigger = true;
+    setTrigger(v);
+  };
+  const editSteps = (fn: (xs: StepDraft[]) => StepDraft[]) => {
+    touched.current.steps = true;
+    setSteps(fn);
+  };
+  const insertAt = (at: number) => {
+    const s = newStep();
+    editSteps((xs) => [...xs.slice(0, at), s, ...xs.slice(at)]);
+    setSel(s.key);
+  };
+  const cur = typeof sel === "number" ? steps.find((s) => s.key === sel) : undefined;
+  const curIdx = cur ? steps.indexOf(cur) : -1;
   const envChoices = [...new Set([...(envNames ?? []), ...env])];
+  const TrigCfg = TRIGGER_UI[trigger.kind]?.Config;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -4708,157 +4996,171 @@ function CommandDialog({
           {t("home.schedule.new")}
         </DialogTrigger>
       )}
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>{entry ? t("home.cmd.editTitle") : t("home.schedule.new")}</DialogTitle>
           <DialogDescription>{t("home.cmd.dialogDesc")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="command-name">{t("home.cmd.nameLabel")}</Label>
-            <Input
-              id="command-name"
-              autoFocus
-              value={name}
-              onChange={(e) => {
-                reqRef.current++;
-                setDrafting(false);
-                setName(e.target.value);
-              }}
-            />
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Label>{t("home.cmd.stepsLabel")}</Label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="command-name">{t("home.cmd.nameLabel")}</Label>
+              <Input
+                id="command-name"
+                autoFocus
+                value={name}
+                onChange={(e) => {
+                  reqRef.current++;
+                  setDrafting(false);
+                  setName(e.target.value);
+                }}
+              />
               {!entry && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  className="ml-auto"
-                  disabled={drafting || !name.trim()}
-                  onClick={() => generate(name.trim())}
-                >
-                  {t("home.cmd.draftRetry")}
-                </Button>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {drafting && <span>{t("home.cmd.drafting")}</span>}
+                  {!drafting && draftFail && <span>{t("home.cmd.draftFail")}</span>}
+                  {!drafting && !draftFail && draftBy && <span>{t("home.cmd.draftBy").replace("{model}", draftBy)}</span>}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="ml-auto"
+                    disabled={drafting || !name.trim()}
+                    onClick={() => generate(name.trim())}
+                  >
+                    {t("home.cmd.draftRetry")}
+                  </Button>
+                </div>
               )}
             </div>
-            {!entry && drafting && <p className="text-xs text-muted-foreground">{t("home.cmd.drafting")}</p>}
-            {!entry && !drafting && draftFail && <p className="text-xs text-muted-foreground">{t("home.cmd.draftFail")}</p>}
-            {!entry && !drafting && !draftFail && draftBy && (
-              <p className="text-xs text-muted-foreground">{t("home.cmd.draftBy").replace("{model}", draftBy)}</p>
-            )}
-            {steps.map((s, i) => (
-              <div key={s.key} className="space-y-1 rounded-md border p-2">
-                <div className="flex items-center gap-1">
-                  {(["shell", "prompt"] as const).map((k) => (
+            <div className="space-y-2">
+              <Label>{t("home.cmd.envLabel")}</Label>
+              {envNames !== null && envChoices.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{t("home.cmd.envNone")}</p>
+              ) : (
+                <div className="flex flex-wrap gap-1">
+                  {envChoices.map((n) => (
                     <Button
-                      key={k}
+                      key={n}
                       type="button"
                       size="xs"
-                      variant={s.kind === k ? "secondary" : "ghost"}
-                      aria-pressed={s.kind === k}
+                      className="font-mono"
+                      variant={env.includes(n) ? "secondary" : "outline"}
+                      aria-pressed={env.includes(n)}
                       onClick={() => {
-                        touched.current.steps = true;
-                        setSteps((xs) => xs.map((x) => (x.key === s.key ? { ...x, kind: k } : x)));
+                        touched.current.env = true;
+                        setEnv((xs) => (xs.includes(n) ? xs.filter((x) => x !== n) : [...xs, n]));
                       }}
                     >
-                      {t(k === "shell" ? "home.cmd.stepShell" : "home.cmd.stepPrompt")}
+                      {n}
                     </Button>
                   ))}
-                  <span className="ml-auto flex gap-1">
-                    <Button type="button" size="xs" variant="ghost" disabled={i === 0} onClick={() => move(i, -1)}>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[18rem_1fr]">
+            <FlowLine
+              trigger={trigger}
+              steps={steps}
+              edit={{
+                sel,
+                onSel: setSel,
+                onInsert: insertAt,
+                onMove: (from, to) => editSteps((xs) => moveItem(xs, from, to)),
+                triggerInvalid: !triggerOk,
+              }}
+            />
+            <div className="min-w-0 space-y-4 rounded-md border p-3">
+              {sel === "trigger" ? (
+                <>
+                  <div className="space-y-2">
+                    <Label>{t("home.cmd.kindLabel")}</Label>
+                    <Select
+                      value={trigger.kind}
+                      onValueChange={(k) => {
+                        if (k && k !== trigger.kind && TRIGGER_UI[k]) editTrigger(TRIGGER_UI[k]!.init());
+                      }}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue>{triggerTitle(trigger, t)}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.keys(TRIGGER_UI).map((k) => (
+                          <SelectItem key={k} value={k}>
+                            {t(`home.cmd.trigger.${k}`)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {TrigCfg ? (
+                    <TrigCfg key={trigger.kind} value={trigger} onChange={editTrigger} personas={personas} />
+                  ) : (
+                    <>
+                      <p className="text-sm text-muted-foreground">{t("home.cmd.unknownNote")}</p>
+                      <pre className="whitespace-pre-wrap break-words rounded-md border p-2 font-mono text-xs">
+                        {`# trigger: ${trigger.kind}${trigger.raw ? ` ${trigger.raw}` : ""}`}
+                      </pre>
+                    </>
+                  )}
+                </>
+              ) : cur ? (
+                <>
+                  <div className="space-y-2">
+                    <Label>{t("home.cmd.kindLabel")}</Label>
+                    <Select value={cur.kind} onValueChange={(k) => k && editSteps((xs) => xs.map((x) => (x.key === cur.key ? { ...x, kind: k } : x)))}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue>{actionTitle(cur.kind, t)}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.keys(ACTION_UI).map((k) => (
+                          <SelectItem key={k} value={k}>
+                            {actionTitle(k, t)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Textarea
+                    rows={(ACTION_UI[cur.kind] ?? ACTION_UI.shell!).rows}
+                    className={(ACTION_UI[cur.kind] ?? ACTION_UI.shell!).mono ? "font-mono" : undefined}
+                    aria-label={`${t("home.cmd.actionCard")} ${curIdx + 1}`}
+                    placeholder={t((ACTION_UI[cur.kind] ?? ACTION_UI.shell!).stepPlaceholder)}
+                    value={cur.body}
+                    onChange={(e) => editSteps((xs) => xs.map((x) => (x.key === cur.key ? { ...x, body: e.target.value } : x)))}
+                  />
+                  <div className="flex gap-1">
+                    <Button type="button" size="xs" variant="ghost" disabled={curIdx === 0} onClick={() => editSteps((xs) => moveItem(xs, curIdx, curIdx - 1))}>
                       {t("home.cmd.moveUp")}
                     </Button>
-                    <Button type="button" size="xs" variant="ghost" disabled={i === steps.length - 1} onClick={() => move(i, 1)}>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      disabled={curIdx === steps.length - 1}
+                      onClick={() => editSteps((xs) => moveItem(xs, curIdx, curIdx + 1))}
+                    >
                       {t("home.cmd.moveDown")}
                     </Button>
                     <Button
                       type="button"
                       size="xs"
                       variant="ghost"
+                      className="ml-auto"
                       disabled={steps.length === 1}
-                      onClick={() => setSteps((xs) => xs.filter((x) => x.key !== s.key))}
+                      onClick={() => {
+                        editSteps((xs) => xs.filter((x) => x.key !== cur.key));
+                        setSel("trigger");
+                      }}
                     >
                       {t("home.cmd.removeStep")}
                     </Button>
-                  </span>
-                </div>
-                <Textarea
-                  rows={s.kind === "shell" ? 2 : 3}
-                  className={s.kind === "shell" ? "font-mono" : undefined}
-                  aria-label={`${t("home.cmd.stepsLabel")} ${i + 1}`}
-                  placeholder={t(s.kind === "shell" ? "home.cmd.stepShellPlaceholder" : "home.cmd.stepPromptPlaceholder")}
-                  value={s.body}
-                  onChange={(e) => {
-                    touched.current.steps = true;
-                    setSteps((xs) => xs.map((x) => (x.key === s.key ? { ...x, body: e.target.value } : x)));
-                  }}
-                />
-              </div>
-            ))}
-            <Button type="button" size="xs" variant="outline" onClick={() => setSteps((xs) => [...xs, newStep()])}>
-              {t("home.cmd.addStep")}
-            </Button>
+                  </div>
+                </>
+              ) : null}
+            </div>
           </div>
-          <div className="space-y-2">
-            <Label>{t("home.cmd.envLabel")}</Label>
-            {envNames !== null && envChoices.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{t("home.cmd.envNone")}</p>
-            ) : (
-              <div className="flex flex-wrap gap-1">
-                {envChoices.map((n) => (
-                  <Button
-                    key={n}
-                    type="button"
-                    size="xs"
-                    className="font-mono"
-                    variant={env.includes(n) ? "secondary" : "outline"}
-                    aria-pressed={env.includes(n)}
-                    onClick={() => {
-                      touched.current.env = true;
-                      setEnv((xs) => (xs.includes(n) ? xs.filter((x) => x !== n) : [...xs, n]));
-                    }}
-                  >
-                    {n}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                role="switch"
-                checked={scheduleOn}
-                onChange={(e) => {
-                  touched.current.schedule = true;
-                  setScheduleOn(e.target.checked);
-                }}
-              />
-              {t("home.cmschedOf(d)Label")}
-            </label>
-          </div>
-          {scheduleOn && (
-            <ScheduleWhenFields
-              kind={when.kind}
-              setKind={(k) => {
-                touched.current.schedule = true;
-                setWhen((w) => ({ ...w, kind: k }));
-              }}
-              date={when.date}
-              setDate={set("date")}
-              time={when.time}
-              setTime={set("time")}
-              weekday={when.weekday}
-              setWeekday={set("weekday")}
-              day={when.day}
-              setDay={set("day")}
-              cron={when.cron}
-              setCron={set("cron")}
-            />
-          )}
           {error && (
             <Alert variant="destructive">
               <AlertTitle>{t("home.cmd.saveFailTitle")}</AlertTitle>
@@ -4869,14 +5171,14 @@ function CommandDialog({
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>{t("common.cancel")}</DialogClose>
           <Button
-            disabled={pending || !name.trim() || !stepsOk || !whenOk}
+            disabled={pending || !name.trim() || !stepsOk || !triggerOk}
             onClick={() =>
               start(async () => {
                 const spec: CommandSpec = {
                   name: name.trim(),
                   steps: steps.map((s) => ({ kind: s.kind, body: s.body })),
                   env,
-                  ...(whenStr ? { trigger: { kind: "schedule", when: whenStr } } : keepTrigger(entry)),
+                  trigger,
                 };
                 const r = entry
                   ? await updateCommandAction(project, entry.id, spec)
@@ -4914,15 +5216,7 @@ function CommandRows({
     <SidebarMenu aria-label={t("home.schedulesLabel")}>
       {commands.map((c) => {
         const spec = c.editable ? c.spec : null;
-        const time = schedOf(spec)
-          ? scheduleRows(
-              [{ id: c.id, prompt: spec!.name, ...(nextScheduleDue({ when: schedOf(spec)!, created: new Date().toISOString() }) ?? { at: null, overdue: false }) }],
-              undefined,
-              locale,
-            )[0]!.time
-          : c.editable
-            ? t("home.cmd.noSchedule")
-            : t("home.cmd.notEditable");
+        const time = spec ? triggerRow(spec.trigger ?? { kind: "manual" }, t, locale, Date.now()) : t("home.cmd.notEditable");
         return (
           <SidebarMenuItem key={c.id}>
             <SidebarMenuButton
@@ -4945,7 +5239,8 @@ function CommandRows({
   );
 }
 
-type LastRun = Awaited<ReturnType<typeof lastCommandRunAction>>;
+/** `steps`(`commands/<id>.steps`에 적힌 단계 번호)와 `trigger`(발화 때의 트리거 값 한 줄)는 P623-2가 채운다. 없으면 빈 상태다. */
+type LastRun = (NonNullable<Awaited<ReturnType<typeof lastCommandRunAction>>> & { steps?: number[]; trigger?: string }) | null;
 
 /** 우측 몸통(결정 5) - 단계, 환경변수 이름, 스케줄, 마지막 예약 실행(시각, 종료 코드, 출력 끝 200줄)과
  *  `실행` `편집` `삭제`. 삭제는 확인 다이얼로그를 거쳐 파일을 지운다. 마지막 실행은 5초마다 다시 읽는다. */
@@ -4953,12 +5248,14 @@ function CommandPane({
   project,
   entry,
   runError,
+  personas,
   onRun,
   onChange,
 }: {
   project: string;
   entry: CommandEntry | null;
   runError: string | null;
+  personas: string[];
   onRun: (id: string) => void;
   onChange: (commands: CommandEntry[]) => void;
 }) {
@@ -4986,14 +5283,12 @@ function CommandPane({
   if (!entry) return <EmptyState text={t("home.cmd.pick")} />;
   const spec = entry.editable ? entry.spec : null;
   // 창의 시작은 서버가 기록한 armed 시각이다(결정 9). 값이 바뀌어 아직 다시 기록되기 전이면 지금이다.
-  const armedMs = last?.armedWhen === schedOf(spec) && last?.armedMs != null ? last.armedMs : openedMs;
-  const nextLabel = schedOf(spec)
-    ? scheduleRows(
-        [{ id: entry.id, prompt: spec!.name, ...(nextScheduleDue({ when: schedOf(spec)!, created: new Date(armedMs).toISOString() }) ?? { at: null, overdue: false }) }],
-        undefined,
-        locale,
-      )[0]!.time
-    : t("home.cmd.noSchedule");
+  const trig: Trigger = spec?.trigger ?? { kind: "manual" };
+  const armedHit = last?.armedMs != null && (last.armedWhen === null || last.armedWhen.endsWith(String(trig.when ?? "\0")));
+  const nextLabel = TRIGGER_UI[trig.kind]?.next?.(trig, armedHit ? last!.armedMs! : openedMs, locale) ?? null;
+  const flowSteps = (spec?.steps ?? []).map((s, i) => ({ key: i, ...s }));
+  const states = cardStates(flowSteps.length, last?.at ? last.code : null, last?.steps);
+  const fired = last?.at ? `${t("home.cmd.firedAt")} ${dateTimeLabel(Date.parse(last.at))}${last.trigger ? ` - ${last.trigger}` : ""}` : null;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pl-8 pr-6 pb-6 pt-2">
       <div className="flex items-center gap-2">
@@ -5007,7 +5302,7 @@ function CommandPane({
             <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
               {t("home.cmd.edit")}
             </Button>
-            <CommandDialog project={project} entry={entry} open={editOpen} setOpen={setEditOpen} onSaved={onChange} />
+            <CommandDialog project={project} entry={entry} personas={personas} open={editOpen} setOpen={setEditOpen} onSaved={onChange} />
           </>
         )}
         <AlertDialog>
@@ -5047,18 +5342,9 @@ function CommandPane({
       )}
       {spec && (
         <>
-          <section className="space-y-1">
+          <section className="max-w-md space-y-1">
             <h3 className="text-xs text-muted-foreground">{t("home.cmd.stepsLabel")}</h3>
-            <ol className="space-y-1">
-              {spec.steps.map((s, i) => (
-                <li key={i} className="rounded-md border p-2 text-sm">
-                  <Badge variant="secondary" className="mb-1">
-                    {t(s.kind === "shell" ? "home.cmd.stepShell" : "home.cmd.stepPrompt")}
-                  </Badge>
-                  <pre className="whitespace-pre-wrap break-words font-mono text-xs">{s.body}</pre>
-                </li>
-              ))}
-            </ol>
+            <FlowLine trigger={trig} steps={flowSteps} states={states} triggerNote={fired ?? undefined} />
           </section>
           <section className="space-y-1">
             <h3 className="text-xs text-muted-foreground">{t("home.cmd.envLabel")}</h3>
@@ -5076,11 +5362,13 @@ function CommandPane({
           </section>
         </>
       )}
-      <section className="space-y-1">
-        <h3 className="text-xs text-muted-foreground">{t("home.cmschedOf(d)Label")}</h3>
-        <p className="text-sm">{nextLabel}</p>
-      </section>
-      {schedOf(spec) && (
+      {nextLabel && (
+        <section className="space-y-1">
+          <h3 className="text-xs text-muted-foreground">{t("home.cmd.scheduleLabel")}</h3>
+          <p className="text-sm">{nextLabel}</p>
+        </section>
+      )}
+      {last?.at && (
         <section className="space-y-1">
           <h3 className="text-xs text-muted-foreground">{t("home.cmd.lastRun")}</h3>
           {last?.at ? (
