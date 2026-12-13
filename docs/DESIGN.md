@@ -9001,6 +9001,64 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P619. 데스크톱 앱을 Electron에서 Tauri로 옮긴다 - 같은 화면, 같은 데이터, 같은 업데이트 경로 (요구 `fd6cce71`, 왕복 0회)
+
+사람 요구(2026-12-13): *"dira 를 tauri로 마이그레이션합시다."*
+
+#### 실측 - 2026-12-13 13:44
+
+- 데스크톱 셸은 `apps/desktop`(Electron 41, `main.ts` 1,478줄 + 모듈 23개)이다. 화면은 `apps/teams`의 Next standalone 서버를
+  자식 프로세스로 띄우고 창이 `http://127.0.0.1:<포트>`를 연다. 서버와 `lib/ops/cli.ts`는 `ELECTRON_RUN_AS_NODE=1`로 Electron 내장 node에서 돈다.
+- Electron에만 걸린 것: 창 - 메뉴 - 트레이 - 독 배지 - 알림 - 파일 대화상자 - `shell.openExternal` - `safeStorage`(프로젝트 환경변수 암호화,
+  `userData/project-env`) - `electron-updater`(GitHub 릴리스) - IPC 셋(`dira:pick-path` - `dira:save-layout` - `dira:update-action`, `preload.cjs`가 `window.dira`로 노출).
+- `userData`(`~/Library/Application Support/dira`)에 `server-port` - `layout.json` - `engine/` - `project-env/` - `no-sleep` - `no-auto-update`가 산다.
+- 이 머신에 Rust 도구 사슬(`cargo`)이 없다.
+
+#### 결정
+
+1. **새 셸은 `apps/tauri/`(Tauri 2)에 따로 세운다.** 전환(P619-9)까지 릴리스는 Electron `apps/desktop`이 계속 낸다. 둘이 같은 저장소에 공존한다.
+2. **화면 코드는 그대로다.** 창은 지금처럼 자식 서버의 `http://127.0.0.1:<포트>`를 연다. `window.dira`의 모양(`pickPath` - `saveLayout` - `updateAction`)을
+   Tauri 초기화 스크립트가 같은 이름으로 만들고 안에서 Tauri 명령을 부른다. 원격 IPC 허용은 `127.0.0.1` 출처 하나로 좁힌다. `apps/teams` 수정은 0이 목표다.
+3. **node는 앱이 싣는다.** Electron 내장 node 대신 node 24 바이너리를 Tauri sidecar(`externalBin`)로 번들하고, 서버와 `ops.json` `argv[0]`이 그것을 쓴다.
+   사람에게 node 설치를 요구하지 않는다(§데스크톱 앱 기존 원칙 유지).
+4. **데이터 자리를 옮기지 않는다.** 번들 식별자는 `dev.dira.desktop` 그대로, 데이터 폴더는 식별자 기본값이 아니라 Electron과 같은 `~/Library/Application Support/dira`를 명시해 쓴다.
+   포트 선택 규칙(P549)과 위 파일 여섯은 형식도 그대로다.
+5. **프로젝트 환경변수 암호문은 Electron이 쓴 것을 그대로 읽고 같은 형식으로 쓴다.** macOS `safeStorage` 형식(키체인 항목 `dira Safe Storage`의 비밀번호, PBKDF2-SHA1
+   `saltysalt` 1003회, AES-128-CBC, IV 공백 16바이트, 접두사 `v10`)을 Rust로 구현한다. 첫 실행에 키체인 동의 창이 한 번 뜨는 것은 허용한다. 값을 잃는 이주는 실패다.
+6. **업데이트는 `tauri-plugin-updater` + GitHub 릴리스 `latest.json`이다.** 서명 키는 `DIRA_ENV`의 `TAURI_SIGNING_PRIVATE_KEY`(+`_PASSWORD`)에 둔다.
+   Electron 사용자의 다리: 마지막 Electron 릴리스의 업데이트가 Tauri `.app`을 받아 설치하는 경로를 먼저 실측하고, 안 되면 그 릴리스가 내려받기 링크 알림을 띄운다.
+7. **Electron 모듈의 순수 로직은 Rust로 옮기고 기존 `*.test.ts` 사례를 `cargo test` 사례로 옮긴다.** 옮긴 모듈마다 시험 사례 수가 줄지 않는다.
+8. **번들 점검은 지금 `pnpm dist`의 점검 목록(엔진 파일 - `source-time` - `server/lib/ops/cli.ts` - `server/node_modules/next`)을 그대로 Tauri 산출물에 건다.**
+
+주도성 5 판단: 사람에게 범위를 되묻지 않고 "Electron 셸 전체를 기능 동등으로 옮기고, 화면과 데이터는 그대로 둔다"로 읽는다. 화면을 다시 짜는 이주는 요구에 없다.
+주도성 5 판단: Rust 도구 사슬(rustup)과 Tauri 크레이트를 새 빌드 의존성으로 들인다. 엔진(bash + python3)의 의존성 0은 그대로고, 새 의존성은 `apps/tauri` 빌드에만 걸린다.
+주도성 5 판단: 공존 기간을 두고 전환을 마지막 한 장(P619-9)으로 미룬다. 한 번에 바꾸면 업데이트 경로가 끊긴 사용자를 되돌릴 방법이 없다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P619-1 | 뼈대 - rustup 설치, `apps/tauri` Tauri 2 프로젝트, node sidecar로 standalone 서버 기동(P549 포트 규칙), 부팅 셸, 창이 서버를 연다, 종료 시 자식 정리, 번들 점검(결정 8) | developer | - | 발행 `f3886b16` |
+| P619-2 | `window.dira` 다리(결정 2) - 경로 고르기 - 레이아웃 저장과 복원 - 외부 링크 - 새 창(`⌘N`) - 탭 닫기 - 앱 메뉴 | developer | P619-1 | 발행 `c5d771e3` |
+| P619-3 | 트레이 메뉴 - 독 배지 - 알림(답변 대기 - 완료 따라가기 - 벨 열기) | developer | P619-1 | 발행 `b768718b` |
+| P619-4 | 프로젝트 환경변수 저장소(결정 5) + `env-bridge` - `env-connect` | developer | P619-1 | 발행 `17f9d500` |
+| P619-5 | 엔진 복사(`DIRA_ENGINE`) - `ops.json` - MCP 설치와 keepalive - cron 복원 - 셸 PATH | developer | P619-1 | 발행 `0159aebb` |
+| P619-6 | 나머지 셸 기능 - 잠자기 방지 - 멈춤 안내 - 되살리기 - 준비 시간 초과 - 오류 보고 - Vercel 연결과 동기화 | developer | P619-1 | 발행 `08b92def` |
+| P619-7 | 업데이트와 릴리스 - updater - 서명과 공증 - `latest.json` - Electron 사용자의 다리(결정 6) | developer | P619-1 | 발행 `44efe8ec` |
+| P619-8 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P619-2 - P619-7 | 발행 `f82cac02` |
+| P619-9 | 전환 - 릴리스가 Tauri 산출물을 내고, `apps/desktop`의 Electron 의존성과 코드를 걷는다 | developer | P619-8 | 발행 `b9d9fafb` |
+| P619-10 | 매뉴얼과 릴리스 노트 - 설치와 업데이트, 첫 실행 키체인 동의(한국어) | writer | P619-9 | 발행 `158d7d14` |
+
+#### 수용조건
+
+- [ ] `cd apps/tauri && pnpm dist`가 `.app`과 `.dmg`를 내고, 결정 8의 점검이 모두 통과한다. `.app` 크기를 Electron 산출물과 나란히 이 절에 적는다.
+- [ ] 그 `.app`을 켜면 홈 화면이 뜨고, `lsof -nP -iTCP -sTCP:LISTEN`에서 `userData/server-port`의 포트를 듣는 프로세스가 번들 안의 node다. 앱을 끄면 그 프로세스가 남지 않는다.
+- [ ] `grep -rn "electron" apps/tauri --include='*.rs' --include='*.json' --include='*.ts'`가 아무것도 내지 않고, `git diff master --stat -- apps/teams`에 `window.dira` 타입 선언 말고는 변경이 없다.
+- [ ] Electron 앱에서 저장한 프로젝트 환경변수를 Tauri 앱의 설정 화면이 같은 값으로 보여 주고, Tauri에서 바꾼 값을 Electron 앱이 읽는다.
+- [ ] Electron 앱이 쓴 `layout.json`의 창 배치로 Tauri 앱이 열린다. 경로 고르기 대화상자가 고른 경로를 화면에 넣는다.
+- [ ] 트레이 메뉴 항목이 Electron `trayMenu()`와 같고, 답변 대기 티켓 수가 독 배지에 뜨며, 답변 대기와 완료 알림을 누르면 그 티켓이 열린다.
+- [ ] 버전 N의 Tauri 앱이 N+1 릴리스를 받아 업데이트 상자의 `재시작`으로 N+1이 된다. Electron 마지막 릴리스 사용자가 결정 6의 경로로 Tauri 앱에 도달한다.
+- [ ] `cd apps/tauri/src-tauri && cargo test`가 통과하고, 옮긴 모듈마다 사례 수가 원래 `*.test.ts`보다 적지 않다.
+- [ ] 엔진 시험(`git diff --stat master`에 `tick.sh` - `tickets.py`가 없다)과 `cd apps/teams && pnpm exec tsc --noEmit`이 통과한다.
+
 ### P618. MCP 도구 호출은 언제나 완료 결과를 돌려준다 - 티켓이 만들어졌는데 클라이언트에 `Unsupported result type 'task'`가 뜨지 않는다 (요구 `20c500eb`, 왕복 0회)
 
 사람 요구(2026-12-13): *"Unsupported result type 'task' 뜨는데 티켓은 정상적으로 만들어진다고 합니다. 최근 콰이어리 프로젝트에서 발생함"*.
