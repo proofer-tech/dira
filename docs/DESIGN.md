@@ -9073,6 +9073,10 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
   `curl -sIL https://github.com/proofer-tech/dira/releases/latest`는 200이고 `v1.2.95` 태그 페이지로 간다(링크 자체는 열린다).
   남은 시험: 알림이 든 마지막 Electron 릴리스를 낸 뒤 그 zip을 별도 폴더에 풀어 격리 `userData`로 띄우고 알림 클릭이 위 링크를 여는지 본다.
   그 시험은 이 절에 이어 적는다. 그때까지 Electron 사용자의 다리는 미측정이다.
+- Electron 사용자의 다리 재시도 (2026-12-13, `e3635363`): 릴리스는 여전히 `v1.2.95`가 최신이다. 대신 그 zip의 앱 복사본(임시 폴더)에서
+  `main.ts`를 알림만 띄우는 시험 코드로 바꾸고 현재 `tauri-bridge.ts`를 넣어 `--user-data-dir`로 띄우려 했다. 기동 직후 `rc=137`(SIGKILL)로 죽고
+  로그가 0줄이다. ad-hoc 재서명, 번들 entitlements 재서명, 샌드박스 해제로도 같았다(`codesign -vv`는 valid). 앞선 복사본 시험의 종료와 같은 증상이다.
+  에이전트 셸에서는 이 방법이 막혀 있다. GUI 세션(`open -a Terminal`)에서 돌리거나 실제 릴리스를 받아 시험해야 한다.
 
 #### 수용조건
 
