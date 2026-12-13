@@ -109,12 +109,14 @@ import {
   deleteCommandAction,
   draftCommandAction,
   lastCommandRunAction,
+  resumeCommandAction,
   listCommandsAction,
   updateCommandAction,
 } from "@/app/(app)/p/[project]/home/command-actions";
 import { listEnvAction } from "@/app/actions";
 import type { CommandEntry, CommandSpec, Trigger } from "@/lib/commands";
-import { cardStates, moveItem, type CardState } from "@/lib/command-flow";
+import { moveItem } from "@/lib/command-flow";
+import type { CardState } from "@/lib/home-session";
 import {
   AttachmentButton,
   AttachmentChips,
@@ -4713,7 +4715,7 @@ type StepDraft = { key: number; kind: string; body: string };
 let stepKey = 0;
 const newStep = (kind = "shell", body = ""): StepDraft => ({ key: ++stepKey, kind, body });
 
-const STATE_VARIANT = { ok: "secondary", fail: "destructive", skip: "outline" } as const;
+const STATE_VARIANT = { success: "secondary", fail: "destructive", skip: "outline" } as const;
 
 /** 노드 줄 - 트리거 카드 1장 + 액션 카드 n장과 연결선. `edit`이 있으면 편집기(고르기 - `+` - 끌기), 없으면 몸통(읽기 전용). */
 function FlowLine({
@@ -5239,7 +5241,7 @@ function CommandRows({
 }
 
 /** `steps`(`commands/<id>.steps`에 적힌 단계 번호)와 `trigger`(발화 때의 트리거 값 한 줄)는 P623-2가 채운다. 없으면 빈 상태다. */
-type LastRun = (NonNullable<Awaited<ReturnType<typeof lastCommandRunAction>>> & { steps?: number[]; trigger?: string }) | null;
+type LastRun = Awaited<ReturnType<typeof lastCommandRunAction>>;
 
 /** 우측 몸통(결정 5) - 단계, 환경변수 이름, 스케줄, 마지막 예약 실행(시각, 종료 코드, 출력 끝 200줄)과
  *  `실행` `편집` `삭제`. 삭제는 확인 다이얼로그를 거쳐 파일을 지운다. 마지막 실행은 5초마다 다시 읽는다. */
@@ -5286,8 +5288,8 @@ function CommandPane({
   const armedHit = last?.armedMs != null && (last.armedWhen === null || last.armedWhen.endsWith(String(trig.when ?? "\0")));
   const nextLabel = TRIGGER_UI[trig.kind]?.next?.(trig, armedHit ? last!.armedMs! : openedMs, locale) ?? null;
   const flowSteps = (spec?.steps ?? []).map((s, i) => ({ key: i, ...s }));
-  const states = cardStates(flowSteps.length, last?.at ? last.code : null, last?.steps);
-  const fired = last?.at ? `${t("home.cmd.firedAt")} ${dateTimeLabel(Date.parse(last.at))}${last.trigger ? ` - ${last.trigger}` : ""}` : null;
+  const states = last?.at && last.cards.length ? last.cards : null;
+  const fired = last?.at ? `${t("home.cmd.firedAt")} ${dateTimeLabel(Date.parse(last.at))}${last.label ? ` - ${last.label}` : ""}` : null;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pl-8 pr-6 pb-6 pt-2">
       <div className="flex items-center gap-2">
@@ -5333,6 +5335,24 @@ function CommandPane({
           </AlertDialogContent>
         </AlertDialog>
       </div>
+      {last?.halted && (
+        <div className="flex items-center gap-2 text-sm text-destructive">
+          <span className="grow">{t("home.cmd.halted")}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const r = await resumeCommandAction(project, entry.id);
+                if (r.ok) setLast((l) => (l ? { ...l, halted: null } : l));
+              })
+            }
+          >
+            {t("home.cmd.resume")}
+          </Button>
+        </div>
+      )}
       {runError && (
         <Alert variant="destructive">
           <AlertTitle>{t("home.cmd.runFailTitle")}</AlertTitle>
