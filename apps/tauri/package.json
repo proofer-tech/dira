@@ -1,0 +1,15 @@
+{
+  "name": "dira-tauri",
+  "version": "1.2.94",
+  "private": true,
+  "description": "dira Tauri 셸 (P619). 전환 전까지 릴리스는 apps/desktop(Electron)이 낸다.",
+  "scripts": {
+    "stage": "./scripts/stage.sh",
+    "dev": "pnpm stage && tauri dev",
+    "test": "cd src-tauri && cargo test",
+    "dist": "./scripts/dist.sh"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

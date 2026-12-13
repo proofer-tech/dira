@@ -1,0 +1,22 @@
+#!/bin/sh
+# .app과 .dmg를 만들고, apps/desktop `pnpm dist`와 같은 번들 점검을 건다(P619 결정 8). 하나라도 없으면 실패한다.
+set -eu
+cd "$(dirname "$0")/.."
+. "$HOME/.cargo/env" 2>/dev/null || true
+python3 ../../test_fixed_engine.py --bundle
+./scripts/stage.sh
+pnpm exec tauri build
+APP=src-tauri/target/release/bundle/macos/dira.app
+RES=$APP/Contents/Resources
+need() { test -e "$1" || { echo "번들에 $2가 없다 - scripts/stage.sh를 확인하라" >&2; exit 1; }; }
+need "$APP/Contents/MacOS/node" "node sidecar"
+need "$RES/server/node_modules/next" "server/node_modules/next"
+need "$RES/server/lib/ops/cli.ts" "server/lib/ops/cli.ts"
+test -s "$RES/engine/source-time" || { echo "번들에 engine/source-time이 없다" >&2; exit 1; }
+for f in dispatch.py migrate.py migrations/0001_migrations_readme.py dira_apm.py apm-version packages/dira-protocols/CORE.md \
+  tick.sh tickets.py dira_env.py mcp_server.py mcp_tools.py graph.py learn.py plan_gate.py slim.py session_digest.py \
+  remote.py ontology_read.py tunnel.py agy-gui.sh worker.sh.example templates; do
+  need "$RES/engine/$f" "engine/$f"
+done
+need "$RES/boot-shell.html" "boot-shell.html"
+du -sh "$APP" src-tauri/target/release/bundle/dmg/*.dmg
