@@ -1055,7 +1055,7 @@ fn on_tray_item(h: &AppHandle, label: &str) {
 }
 
 fn create_tray(h: &AppHandle) -> tauri::Result<()> {
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate@2x.png"))?;
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate-tray.png"))?;
     TrayIconBuilder::with_id("dira")
         .icon_templated(icon)
         .tooltip("dira")
@@ -1190,6 +1190,20 @@ fn main() {
 mod tests {
     const O: &str = "http://127.0.0.1:7331";
     const N: &str = "http://127.0.0.1:7332";
+
+    #[test]
+    fn tray_icon_44px_with_6px_margin() {
+        let img = tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate-tray.png")).unwrap();
+        assert_eq!((img.width(), img.height()), (44, 44));
+        let (mut x0, mut y0, mut x1, mut y1) = (44, 44, 0, 0);
+        for (i, px) in img.rgba().chunks(4).enumerate() {
+            if px[3] > 0 {
+                let (x, y) = ((i % 44) as u32, (i / 44) as u32);
+                x0 = x0.min(x); y0 = y0.min(y); x1 = x1.max(x + 1); y1 = y1.max(y + 1);
+            }
+        }
+        assert_eq!((x0, y0, x1, y1), (6, 6, 38, 38));
+    }
 
     #[test]
     fn link_internal() {
