@@ -24,4 +24,8 @@ getrandom = "0.2"
 subtle = "2"
 unicode-normalization = "0.1"
 serde = { version = "1", features = ["derive"] }
+<<<<<<< HEAD
 tauri-plugin-dialog = "2"
+=======
+tauri-plugin-updater = "2"
+>>>>>>> 8f2f05e9 (WIP P619-7 updater)
