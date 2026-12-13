@@ -9001,6 +9001,51 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P621. 페르소나에 MCP 서버를 붙이는 방법이 매뉴얼에 있다 - 엔진은 이미 된다 (요구 `c63b9c9a`, 왕복 0회)
+
+사람 요구(2026-12-14): 팀 프루퍼 프로젝트의 페르소나 셋(accountant, tax-advisor, scrivener)이 법령 - 세법
+MCP(법제처 OPEN LAW, korean-law, TaxDoctor, korean-tax-calc, korean-tax)를 티켓에서 호출해야 한다.
+페르소나별로 붙이고, 다른 프로젝트로 새지 않고, 비밀값은 평문으로 남지 않아야 한다.
+
+엔진은 이미 된다. P478 R8이 `personas/<이름>/mcp.json`(claude `--mcp-config` 형식)을 그 페르소나의
+claude 세션에만 `--mcp-config`로 붙인다. P461의 `--strict-mcp-config`가 그대로라 다른 페르소나 - 다른
+프로젝트 세션에는 안 붙는다. 그런데 사람이 읽는 매뉴얼에는 `mcp.json`이 "큐에 남는 파일" 한 줄뿐이라
+방법을 찾지 못했다.
+
+#### 결정
+
+1. 엔진 - GUI 코드는 0줄이다. 팀 프루퍼 큐에는 pm이 `personas/<이름>/mcp.json` 셋을 직접 썼다(아래 표).
+2. 비밀값은 프로젝트 환경변수(`dira env`)에 두고, stdio 서버를 `dira env run --keys <이름> -- <명령>`으로
+   감싸서 넣는다. 파일에는 이름만 남는다. 원격(http) 서버의 쿼리 문자열에 넣는 비밀값은 이 방법으로
+   못 넣으므로, 그런 서버는 비밀값 없이 붙이거나 stdio 판이 있으면 그것을 쓴다.
+3. 방법은 writer가 `apps/teams/docs/personas.md`에 한 절로 쓴다.
+
+| 페르소나 | 붙인 서버 |
+|---|---|
+| scrivener | law-go-kr(http) - korean-law(http) |
+| accountant | 위 둘 + taxdoctor(http) |
+| tax-advisor | 위 셋 + korean-tax-calc(stdio `uvx`) - korean-tax(stdio `uvx`) |
+
+#### 안 하는 것
+
+- GUI에서 `mcp.json`을 편집하는 화면. 요구가 다시 오면 그때 연다.
+- 법제처 OC 발급. 공용 한도로 돌고, korean-tax의 `law_article` 하나만 OC가 없어 실패한다. 같은 조문은
+  taxdoctor - law-go-kr이 낸다.
+- 프로젝트 전체에 붙이는 단위. 페르소나 단위로 충분하다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P621-1 | 매뉴얼 `apps/teams/docs/personas.md` - 페르소나에 MCP 서버 붙이기 절 | writer | - | 발행 `e21e5b8c` |
+
+#### 수용조건
+
+- [x] 팀 프루퍼 큐에서 tax-advisor 설정으로 "부가가치세법 제26조 원문 확인"을 돌리면 MCP 호출(`mcp__taxdoctor__get_article`)과 조문 인용이 결과에 남는다.
+      - `c63b9c9a` `## 결과`: tick.sh와 같은 플래그(`--setting-sources project,local --strict-mcp-config --mcp-config`)로 실행해 통과.
+- [x] scrivener 설정으로 "상법 제383조 원문 확인"을 돌리면 법제처 또는 korean-law MCP 호출이 남는다.
+      - `c63b9c9a` `## 결과`: `mcp__korean-law__get_law_text` 호출과 제383조 인용. 통과.
+- [ ] `grep -n 'mcp.json' apps/teams/docs/personas.md`가 MCP 절의 제목 아래 줄을 낸다. 그 절에 http 예와 stdio 예가 `mcpServers` 형식으로 있고, `dira env run --keys`로 비밀값을 넣는 예가 있다.
+- [ ] 같은 절이 claude 엔진에만 붙고(`MCPSKIP`), 그 페르소나 세션에만 붙는다는 것을 적는다.
+
 ### P620. 소스 컨트롤에서 도는 조작과 A/S는 다른 표면 - 화면에 갔다 와도 그대로 보인다 (요구 `8ebb3667`, 왕복 0회)
 
 사람 요구(2026-12-14): *"푸시나 풀했을때 알아서 고치는게 돌아가고 있다는 사실을 다른 탭 갔다오면 모르네요"*
