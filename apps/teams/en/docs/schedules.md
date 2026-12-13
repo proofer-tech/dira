@@ -22,15 +22,6 @@ run it by hand once to check the actions work.
 Each command is one file at `<project>/.dira/commands/<id>.sh`. Run it yourself with `bash` outside
 the app and the actions run in the same order.
 
-> As of 2026-12-14, two sections of this page are ahead of the screen. In
-> [Seeing which action failed](#seeing-which-action-failed), the per-card `Succeeded`, `Failed` and
-> `Didn't run` marks and the ticket hash and title on the trigger card don't show yet. For now, go by
-> the exit code and the last 200 lines of output under `Last scheduled run`. The limit in
-> [More than 30 runs in an hour halts it](#more-than-30-runs-in-an-hour-halts-it) already applies,
-> but the halt line and the `Turn back on` button are not there yet, so **a halted command silently
-> stops running.** To turn it back on today, delete the command and make it again with the same
-> content. The rest of the page matches the screen as it is today.
-
 ## Making one
 
 Commands live on home. If you are on another screen, press the logo at the left end of the header.
