@@ -1173,16 +1173,32 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn port_remembered_then_fallback() {
-        let dir = std::env::temp_dir().join(format!("dira-tauri-{}", std::process::id()));
+    fn port_file(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("dira-tauri-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let f = dir.join("server-port");
-        let p = pick_port(&f); // 파일 없음 -> 빈 포트를 받고 적는다
+        dir.join("server-port")
+    }
+
+    #[test]
+    fn pick_port_no_file_takes_free_and_records() {
+        let f = port_file("a");
+        let p = pick_port(&f);
         assert_eq!(std::fs::read_to_string(&f).unwrap().trim(), p.to_string());
-        assert_eq!(pick_port(&f), p); // 기억한 포트가 비어 있으면 그대로
+    }
+
+    #[test]
+    fn pick_port_remembered_free_is_kept() {
+        let f = port_file("b");
+        let p = pick_port(&f);
+        assert_eq!(pick_port(&f), p);
+    }
+
+    #[test]
+    fn pick_port_occupied_falls_back_and_overwrites() {
+        let f = port_file("c");
+        let p = pick_port(&f);
         let _hold = TcpListener::bind((Ipv4Addr::LOCALHOST, p)).unwrap();
-        let q = pick_port(&f); // 점유 -> 다른 포트를 받아 덮는다
+        let q = pick_port(&f);
         assert_ne!(q, p);
         assert_eq!(std::fs::read_to_string(&f).unwrap().trim(), q.to_string());
         std::fs::write(&f, "junk").unwrap();
@@ -1212,12 +1228,27 @@ mod tests {
         assert!(!assertions().contains(&me));
     }
 
+    fn layout_file(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("dira-layout-{}-{tag}", std::process::id()))
+    }
+
     #[test]
-    fn boot_query_defaults() {
-        let f = std::env::temp_dir().join(format!("dira-layout-{}", std::process::id()));
+    fn boot_query_missing_file_is_default() {
+        assert_eq!(boot_query(&layout_file("none")), "{}");
+    }
+
+    #[test]
+    fn boot_query_broken_json_and_array_are_default() {
+        let f = layout_file("bad");
+        std::fs::write(&f, "{broken").unwrap();
         assert_eq!(boot_query(&f), "{}");
         std::fs::write(&f, "[1]").unwrap();
         assert_eq!(boot_query(&f), "{}");
+    }
+
+    #[test]
+    fn boot_query_dark_passes_through() {
+        let f = layout_file("dark");
         std::fs::write(&f, r#"{"theme":"dark"}"#).unwrap();
         assert_eq!(boot_query(&f), r#"{"theme":"dark"}"#);
     }
