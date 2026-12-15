@@ -9001,6 +9001,129 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P626. 맡긴 티켓의 트리가 끝나거나 답을 기다리면 맡긴 쪽에 알린다 - Remote 예약 작업 실행과 웹훅 (요구 `f6b1906d`, 왕복 0회)
+
+사람 요구(2026-12-16): *"자동으로 알려주는 장치를 만들 수 있나요? ego browser는 return to agent를 받고는 하더라고요."*
+claude.ai 프로젝트 스레드(클라우드 세션)가 dira에 티켓을 맡기면, 지금은 그 세션이 `ticket_status`를 다시 불러야만 끝났는지 안다.
+게다가 `request`의 `completed`는 "pm이 쪼갰다"일 뿐이라, 맡긴 쪽이 기다리는 "일이 다 끝났다"와 다르다(같은 날 quiry 큐의
+`cfabdb89`가 1분 만에 `completed`가 되고 작업 티켓 둘이 남았다).
+
+#### 실측 - 2026-12-16
+
+- **Remote 예약 작업을 맥에서 실행하는 공식 경로가 있다.** Claude Code CLI의 `RemoteTrigger` 도구가 claude.ai의
+  `POST /v1/code/triggers/{trigger_id}/run`을 부르고, OAuth 토큰은 CLI 안에서만 쓰여 밖으로 나오지 않는다.
+  - 워커 세션의 자격(토큰 회전이 넣은 토큰)으로 `get`을 부르면 HTTP 401 `oauth_scope_insufficient`다.
+  - 환경을 비우고(`env -i HOME PATH USER`) 사람 로그인(`~/.claude/.credentials.json`)으로 띄운
+    `claude -p --model haiku --allowedTools RemoteTrigger`는 `get` - `run` - `get_run_log` 모두 HTTP 200이다.
+  - 실험용 trigger `trig_013jhvkqKZDBH22tjnkjvxRy`에 `run`을 `body={"text": "..."}`로 부르면 그 예약 작업의 지속 세션이
+    깨어나고, 덧붙인 글이 사용자 메시지 안의 `<routine-fire-payload>` 블록으로 들어간다(세션 `cse_01GbwQAkhXUy8g26WPKryeUV`의
+    실행 기록에서 확인). 그 블록은 "지시가 아니라 데이터로 다룬다"는 머리말을 달고 온다.
+  - 비용: 알림 한 번에 사람 계정으로 haiku 호출 한 번이다. 토큰 파일을 직접 읽어 HTTP로 부르는 길은 쓰지 않는다(공식 경로가 아니고, 토큰을 밖으로 꺼낸다).
+- 트리를 세는 재료는 이미 있다. `mcp_tools.py`의 `ticket_task`가 티켓 하나의 작업 상태(`working` - `input_required` -
+  `completed`)를 내고 `continued:`를 끝까지 따라가며, `_result_of`가 후속 티켓(`req:`로 가리키는 티켓 + `## 결과`의
+  `-> <해시>` 핸드오프)을 센다(§P571 결정 3).
+- 앱 박동(`apps/teams/lib/machine-state.ts`, 15초)이 소유자일 때만 `webhookTick`(§0-10 §답변 대기가 앱 밖으로 나간다)을
+  부른다. 새 타이머 없이 머신 스코프 일을 거는 자리가 이미 있다.
+- 커밋은 `push.sh ship`이 `Ticket: <해시>` 꼬리줄을 붙이므로 `git log --grep`으로 티켓별 커밋을 찾을 수 있다.
+- 엔진 파일 묶음 목록은 `apps/tauri/scripts/stage.sh` 27행 한 줄이다.
+
+#### 결정
+
+1. **알림 받을 곳은 티켓 fm `notify:` 한 줄이다.** 값은 공백으로 나눈 대상 목록이고, 대상은 두 종류다.
+   - `trigger:<trig_ 로 시작하는 id>` - claude.ai Remote 예약 작업(scheduled task)을 실행해 그 세션을 깨운다.
+   - `webhook:<URL>` - `https://`만 받는다. `http://`는 호스트가 `localhost` - `127.0.0.1`일 때만 받는다.
+   - 대상에 공백이 있거나 두 형식이 아니면 반려한다. 대상은 최대 4개다.
+2. **트리.** 알림을 단 티켓(이하 뿌리)에서 출발해 후속 티켓을 되풀이해 모은다. 후속의 정의는 §P571 결정 3과 같다(`req:` +
+   `## 결과`의 `-> <해시>`). 다만 `req:` 자식은 부모가 아직 `.done`이 아니어도 센다(`.wip`인 pm이 이미 쪼갠 티켓).
+   - 노드 하나는 `ticket_task`가 낸 상태 하나다(`continued:`는 끝까지 따라간 결과).
+   - `persona: archive-manager` 티켓은 뺀다(완료 트리거가 만드는 정리 티켓이라 맡긴 일이 아니다).
+   - 큐에서 못 찾는 해시는 상태 `unknown`인 노드로 싣고, 트리 판정을 막지 않는다. 순환은 멈추고, 노드는 200개에서 자른다.
+   - **트리 상태**: 노드 하나라도 `input_required`면 `input_required`, 전부 `completed` 또는 `unknown`이면 `completed`,
+     그 밖은 `working`이다.
+   - 노드마다 싣는 것: 해시 - 제목 - `kind` - `persona` - 상태 - 한 줄 결과(`## 결과` 첫 비어 있지 않은 줄, 120자에서 자른다) -
+     커밋(`git -C <프로젝트 폴더> log --all --format=%h --grep '^Ticket: <해시>$'`, 최대 5개).
+3. **알림을 보내는 때는 둘이다.** 하위 티켓 하나가 끝날 때마다 보내지는 않는다.
+   - `tree.completed` - 트리 상태가 처음 `completed`가 된 때 한 번. 배달 id `<뿌리 해시>-done`.
+   - `tree.input_required` - 어느 노드가 새로 답변 대기가 된 때, (노드 해시, 그 노드의 `awaiting:` 값)마다 한 번.
+     배달 id `<뿌리 해시>-input-<노드 해시>-<awaiting 값>`. 같은 노드가 라운드 2로 넘어가면 `awaiting:` 값이 바뀌어 다시 간다.
+   - `tree.completed`가 성공한 뒤로 그 뿌리는 더 보지 않는다.
+4. **알림 내용(두 종류 공통 JSON).** `{id, event, queue: {root, project}, root: {hash, title, kind}, status, nodes: [...],
+   input: {hash, question} | null, at}`. `id`는 결정 3의 배달 id이고 멱등키다. `input`은 `tree.input_required`일 때 그 노드와
+   마지막 `## 질문 n` 제목이다.
+5. **보내는 손 - 웹훅.** `POST` 본문은 결정 4의 JSON이다. 머리는 `Content-Type: application/json` -
+   `X-Dira-Event: <event>` - `X-Dira-Delivery: <id>` - `X-Dira-Timestamp: <유닉스 초>` -
+   `X-Dira-Signature: sha256=<hex>`이고, 서명은 `<timestamp>.<본문 바이트>`의 HMAC-SHA256이다. 비밀값은
+   `~/.config/dira/notify.json`의 `secret`(64자 hex)이고, 없으면 처음 보낼 때 만들어 0600으로 저장한다. 10초 안에 2xx면 성공이다.
+6. **보내는 손 - trigger.** `env -i HOME=$HOME PATH=$PATH USER=$USER LANG=en_US.UTF-8 claude -p --model haiku
+   --allowedTools RemoteTrigger`를 띄우고, 프롬프트(stdin)로 `RemoteTrigger`의 `action=run` - `trigger_id` -
+   `body={"text": <알림 글>}`을 정확히 한 번 부르고 첫 줄에 `HTTP <상태>`만 찍으라고 시킨다. 첫 줄이 `HTTP 2xx`면 성공이다.
+   180초가 지나면 실패다. 알림 글은 첫 줄 `[dira] <event> <뿌리 해시> <제목>`, 노드마다 `- <해시> <persona> <상태> <한 줄 결과>`,
+   마지막 줄 `delivery: <id>`, 그 뒤에 결정 4의 JSON이다. `claude` 실행 파일은 환경변수 `DIRA_NOTIFY_CLAUDE`로 바꿀 수 있다(테스트용).
+7. **실패는 티켓 진행을 막지 않는다. 기록은 큐 옆 로그 하나다.** `<큐 루트>/notify/<뿌리 해시>.log`에 시도마다 한 줄
+   `<ISO 시각> <id> <대상 표시> ok|fail <n>/5|giveup <짧은 사유>`를 붙인다. 대상 표시는 `trigger:<id>` 또는 `webhook:<호스트>`다(경로 -
+   쿼리는 비밀일 수 있어 안 적는다). (배달 id, 대상)마다 따로 센다. 실패하면 1분 - 5분 - 30분 - 2시간 뒤에 다시 보내고,
+   다섯 번째 실패에 `giveup`을 적고 멈춘다. 재시도 시각은 로그의 마지막 줄에서 계산한다(메모리에 안 든다 - 앱이 다시 떠도 이어진다).
+   trigger는 서버 쪽 멱등키가 없으므로, 응답을 못 받은 실패 뒤 재시도는 중복 도착할 수 있다. 받는 쪽은 `delivery:` 줄로 거른다.
+8. **판정 - 전송은 새 엔진 파일 `notify.py` 하나다.** `python3 notify.py tick <큐 루트>`가 fm에 `notify:`가 있는 티켓을 모아
+   결정 2 - 3 - 7대로 판정하고 보낸다. `<큐 루트>/notify/.lock`을 비차단 `flock`으로 잡고, 못 잡으면 바로 0으로 끝난다.
+   트리 계산은 `mcp_tools.py`의 함수 하나(`ticket_tree`)를 가져다 쓴다 - MCP와 알림이 같은 트리를 본다.
+   `notify.py`는 `stage.sh`의 묶음 목록에 들어간다.
+9. **부르는 자리는 앱 박동이다.** `machine-state.ts`의 `tickOnce`가 소유자일 때 4박(약 60초)마다 등록 프로젝트마다
+   `notify.py tick`을 자식 프로세스로 띄운다. 박동은 기다리지 않는다. 앞 실행이 아직 돌고 있으면 그 프로젝트는 건너뛴다. 앱이 꺼져 있으면
+   알림도 쉬고, 다시 뜨면 로그대로 이어 보낸다.
+10. **MCP.** 엔진 수정은 `mcp_tools.py`다(`mcp_server.py`의 도구 표에 인자가 늘어나는 것 포함).
+    - `ticket_create`에 `notify: [문자열]` 인자. 결정 1대로 검사해 fm `notify:` 한 줄로 쓰고, 결과에 `notify`를 되돌린다.
+    - `ticket_status` - `ticket_wait`에 `tree: true` 인자. 결과에 `tree: {status, nodes, notify}`가 붙는다. `notify`는
+      결정 7 로그의 줄 목록이다. `ticket_wait`는 `tree: true`면 트리 상태가 `since`와 달라질 때 돌아온다.
+    - `tree`를 안 줘도 그 티켓이 `kind: request`거나 후속이 있으면 결과에 `tree_status`(결정 2의 트리 상태) 한 필드를 싣는다.
+      `request`의 `completed`를 "다 끝남"으로 오해하지 않게 하는 장치다.
+11. **GUI.** 티켓 만들기 폼에 선택 입력 `알림 받을 곳`(영어 `Notify`) 한 칸을 둔다. 줄마다 대상 하나를 적고, 결정 1의 검사에 걸리면
+    저장하지 않고 그 칸 아래에 오류를 보인다. 비우면 fm에 `notify:`를 안 쓴다.
+
+```autonomy
+주도성 5 판단: 받는 곳 첫째는 Remote 예약 작업 실행이고, 경로는 사람 로그인으로 띄운 claude -p의 RemoteTrigger 도구다. 2026-12-16에 get - run - get_run_log를 실제로 불러 세션이 깨어나고 글이 전달되는 것을 확인했다. 토큰 파일을 직접 읽는 HTTP 호출은 공식 경로가 아니라서 쓰지 않는다. 대가는 알림 한 번에 haiku 호출 한 번이다.
+주도성 5 판단: 판정과 전송을 앱(TS)이 아니라 엔진 새 파일 notify.py에 둔다. 트리 계산이 MCP(mcp_tools.py)에 이미 있어 둘째 구현을 만들지 않기 위해서다. 앱은 부르기만 한다. tickets.py - tick.sh - dispatch.py는 안 고치고 큐 상태 규칙도 안 바꾸므로, P571과 같이 사람 승인을 기다리지 않는다.
+주도성 5 판단: 시도 기록을 티켓 본문이 아니라 <큐 루트>/notify/<해시>.log에 남긴다. 알림이 갈 때 뿌리나 노드가 .wip이면 워커가 그 파일을 고치고 있어 앱이 본문에 쓰면 충돌한다. 기록은 ticket_status tree의 notify로 읽힌다. 티켓 상세 화면에 보이는 것은 이번 범위 밖이다.
+주도성 5 판단: PR - 배포 여부는 이번에 안 싣는다. dira 큐는 PR을 안 만들고(master 직행) 배포는 프로젝트마다 다르다. 알 수 있는 것은 Ticket 꼬리줄 커밋이라 그것만 싣는다.
+주도성 5 판단: 하위 티켓마다 보내는 선택지는 안 연다. 요구가 기본값으로 원하지 않았고, 열면 trigger마다 haiku 호출이 늘어난다.
+주도성 5 판단: 티켓이 일곱 장이고 엔진 새 파일이 생기므로 에픽 P626을 연다.
+```
+
+#### 안 하는 것
+
+- 맥 로컬 알림 - Slack(요구가 범위 밖으로 정했다).
+- 하위 티켓 하나 끝날 때마다 보내기, PR - 배포 상태 싣기, 티켓 상세 화면에 알림 기록 보이기.
+- 앱이 꺼져 있을 때 보내기(cron 쪽 `tick.sh` 수정이 필요하다).
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P626-1 | 결정 1, 2, 10: `mcp_tools.py`의 `ticket_tree`, `ticket_create`의 `notify` 검사와 fm 쓰기, `ticket_status` - `ticket_wait`의 `tree`와 `tree_status` + 테스트 | developer | - | 발행 대기 |
+| P626-2 | 결정 3 - 8: `notify.py`(판정 - 웹훅 - trigger - 로그 - 재시도 - 잠금), `stage.sh` 묶음 목록, `test_notify.py` | developer | P626-1 | 발행 대기 |
+| P626-3 | 결정 9: 앱 박동이 60초마다 `notify.py tick`을 띄운다 + 테스트 | developer | P626-2 | 발행 대기 |
+| P626-4 | 결정 11: 티켓 만들기 폼의 `알림 받을 곳` 칸 + i18n + 테스트 | developer | - | 발행 대기 |
+| P626-5 | 매뉴얼 `apps/teams/docs/mcp.md`에 "끝나면 알림 받기" 절(한국어) | writer | P626-1 | 발행 대기 |
+| P626-6 | P626-5의 영어판 `apps/teams/en/docs/mcp.md` | translator | P626-5 | 발행 대기 |
+| P626-7 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P626-3, P626-4 | 발행 대기 |
+
+P626-2가 P626-1에 걸린 이유는 `ticket_tree`를 가져다 쓰기 때문이고, P626-3은 부를 `notify.py`가 있어야 한다. P626-5는 인자 이름과
+결과 모양이 코드에 들어간 뒤에 써야 매뉴얼이 실제와 맞는다. 매뉴얼의 독자는 MCP로 티켓을 맡기는 사람과 에이전트 세션이고, 그 절을 읽고 나면
+(가) Remote 예약 작업을 만들어 trigger id를 `notify`에 붙이거나 웹훅 주소를 붙여 티켓을 맡기고 (나) 받은 알림의 `event` - `status` - `id`를
+읽고 서명을 검증하며 (다) 알림이 안 올 때 `ticket_status {tree: true}`의 `notify` 기록으로 원인을 볼 수 있어야 한다.
+
+#### 수용조건
+
+- [ ] `python3 test_mcp_server.py` - `python3 test_notify.py`가 통과하고, `git diff --stat master~N`(이 에픽의 커밋 범위)에 `tickets.py` - `tick.sh` - `dispatch.py`가 없으며, `apps/tauri/scripts/stage.sh`의 묶음 목록에 `notify.py`가 있다.
+- [ ] 임시 큐에서 `ticket_create`를 `notify: ["trigger:trig_abc12345", "webhook:https://example.com/h"]`로 부르면 티켓 fm에 `notify: trigger:trig_abc12345 webhook:https://example.com/h` 한 줄이 생기고 결과에 `notify`가 있다. `notify: ["webhook:http://example.com/h"]` - `["ftp://x"]` - 대상 다섯 개는 각각 오류이고 티켓 파일이 안 생긴다.
+- [ ] 임시 큐에 `.done`인 request R, R을 `req:`로 가리키는 `.done` A와 `.wip` B를 두면 `ticket_status {hash: R, tree: true}`의 `tree.status`가 `working`이고 노드가 셋이다. B를 `## 결과`에 `-> C`를 적어 `.done`으로 바꾸고 C를 열림으로 두면 여전히 `working`이고 노드가 넷이다. C가 `.done`이 되면 `completed`다. `tree` 없이 R을 부른 결과에도 `tree_status`가 있다.
+- [ ] 위 트리에서 C를 열림 + `awaiting: X` + 미충족 dep `X` + `## 질문 1` 절로 두면 `tree.status`가 `input_required`다.
+- [ ] `test_notify.py`의 로컬 HTTP 서버 대상 시험: 트리가 `completed`가 된 뒤 `notify.py tick`을 두 번 돌리면 POST가 정확히 한 번 오고, 그 `X-Dira-Signature`가 `~/.config/dira/notify.json`(시험용 HOME)의 비밀로 다시 계산한 값과 같으며, 본문에 결정 4의 키가 모두 있다. `input_required`는 (노드, `awaiting:` 값)마다 한 번 오고, `awaiting:` 값이 바뀌면 다시 온다.
+- [ ] 서버가 500을 내면 로그에 `fail 1/5`가 남고, 1분이 안 지난 시각(시험용 시각 주입)의 tick은 보내지 않으며, 다섯 번 실패하면 `giveup` 줄이 생기고 그 뒤로 보내지 않는다. 그동안 모든 티켓 파일의 내용이 바뀌지 않는다.
+- [ ] `DIRA_NOTIFY_CLAUDE`를 가짜 스크립트로 두고 trigger 대상을 시험하면 그 스크립트가 받은 stdin에 trigger id와 `delivery: <id>` 줄이 있고, 스크립트가 `HTTP 200`을 찍으면 로그에 `ok`, `HTTP 401`을 찍으면 `fail 1/5`가 남는다.
+- [ ] 앱을 띄운 채 이 큐에 MCP `ticket_create`로 `notify: ["trigger:trig_013jhvkqKZDBH22tjnkjvxRy"]`를 단 request를 내면, 쪼개진 작업 티켓까지 모두 `.done`이 된 뒤 90초 안에 `notify/<해시>.log`에 `ok` 줄이 생긴다. 사람 로그인으로 띄운 `claude -p`의 `RemoteTrigger get_run_log`로 그 예약 작업의 최근 실행을 보면 `<routine-fire-payload>`에 그 해시와 `tree.completed`가 있다.
+- [ ] 같은 방식으로 트리 안 티켓이 답변 대기가 되면 `tree.input_required` 알림이 한 번 오고, 다음 박들에서는 다시 오지 않는다.
+- [ ] 티켓 만들기 폼의 `알림 받을 곳` 칸에 `trigger:trig_abc12345`를 적고 만들면 fm에 `notify:` 줄이 생기고, `ftp://x`를 적으면 칸 아래 오류가 보이고 티켓이 안 생긴다. 영어 설정에서 칸 이름이 `Notify`다. `cd apps/teams && pnpm exec tsc --noEmit`이 통과한다.
+- [ ] `apps/teams/docs/mcp.md`와 영어판에 "끝나면 알림 받기" 절이 있고 `notify` - `tree` - `X-Dira-Signature` - `trigger:`가 모두 나온다.
+
 ### P625. 티켓 상세 머리의 티켓 번호를 누르면 클립보드에 복사된다 (요구 `eb35f958`, 왕복 0회)
 
 사람 요구(2026-12-15): *"티켓번호 누르면 복사되게 해주세요"*. 첨부한 캡처는 티켓 상세 머리 줄(제목 - 상태 배지 - 해시 - 열기 아이콘)에서
