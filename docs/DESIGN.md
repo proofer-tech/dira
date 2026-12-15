@@ -9001,6 +9001,49 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P625. 티켓 상세 머리의 티켓 번호를 누르면 클립보드에 복사된다 (요구 `eb35f958`, 왕복 0회)
+
+사람 요구(2026-12-15): *"티켓번호 누르면 복사되게 해주세요"*. 첨부한 캡처는 티켓 상세 머리 줄(제목 - 상태 배지 - 해시 - 열기 아이콘)에서
+해시 `aaaae928`을 마우스로 끌어 선택한 모습이다.
+
+#### 실측 - 2026-12-15
+
+- 해시는 `apps/teams/app/(app)/p/[project]/tickets/[hash]/page.tsx`가 `<span className="font-mono text-xs text-muted-foreground">{ticket.hash}</span>`로
+  그린다. 누르면 아무 일도 일어나지 않아서, 사람은 끌어서 선택한 뒤 복사해야 한다.
+- 복사 관용은 이미 있다. `components/copy-command.tsx`가 `navigator.clipboard.writeText` 뒤 1.5초 동안 `Copy` 아이콘을 `Check` 아이콘으로 바꾼다.
+
+#### 결정
+
+1. 해시 `span`을 같은 글꼴과 색의 `button`(`type="button"`)으로 바꾼다. 누르면 `navigator.clipboard.writeText(ticket.hash)`로 해시 8자만
+   복사한다(앞뒤 공백 - 경로 - 따옴표 없이).
+2. 복사가 성공하면 해시 오른쪽에 lucide `Check` 아이콘(`size-3.5`)이 1.5초 동안 보였다가 사라진다. 실패하면 아이콘을 띄우지 않는다.
+3. 마우스를 올리면 툴팁이 `티켓 번호 복사`(영어 `Copy ticket number`)를 보이고, 같은 문구가 `aria-label`이다. 문구는 `lib/i18n.ts`의 새 키 하나다.
+4. 컴포넌트는 `components/ticket-ui.tsx`에 `CopyTicketHashButton` 하나로 두고, `OpenTicketFileButton` 바로 앞에서 쓴다.
+
+주도성 5 판단: 사람이 위치를 캡처로만 지정했으므로 범위는 캡처에 나온 티켓 상세 머리 한 곳이다. 보드 카드의 해시는 카드 전체가 상세로 가는 링크라서, 누르면 복사되게 바꾸면 이동과 충돌한다.
+주도성 5 판단: 복사 확인은 토스트가 아니라 그 자리의 체크 아이콘이다. 이미 있는 `CopyCommand` 관용을 따르고, 눈을 옮기지 않아도 된다.
+
+#### 안 하는 것
+
+- 보드 카드 - 목록 - 본문 링크의 해시를 복사 버튼으로 바꾸기.
+- 해시 옆에 따로 복사 아이콘을 더 달기. 해시 글자 자체가 버튼이다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P625-1 | 구현 - 상세 머리의 해시를 복사 버튼으로, 성공하면 체크 아이콘 1.5초, 툴팁과 `aria-label`, i18n 키 하나, 렌더 테스트 하나 | developer | - | 발행 |
+| P625-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P625-1 | 발행 |
+
+P625-2가 P625-1에 걸린 이유는 판정할 버튼이 그 티켓에서 생기기 때문이다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] 티켓 상세(`/p/<프로젝트>/tickets/<해시>`)에서 머리 줄의 해시를 한 번 누르면 `pbpaste`가 그 해시 8자를 정확히 출력한다(줄바꿈 - 공백 없음).
+- [ ] 누른 직후 해시 오른쪽에 체크 아이콘이 보이고, 2초 뒤에는 사라져 있다.
+- [ ] 해시에 마우스를 올리면 툴팁 `티켓 번호 복사`가 뜨고, 영어 설정에서는 `Copy ticket number`가 뜬다.
+- [ ] 키보드로 Tab을 눌러 해시에 초점을 옮긴 뒤 Enter를 누르면 마우스로 누른 것과 같이 복사된다.
+- [ ] 해시의 글꼴 - 크기 - 색이 바꾸기 전과 같다(`font-mono text-xs text-muted-foreground`).
+- [ ] `cd apps/teams && pnpm exec tsc --noEmit`이 통과하고, `pnpm exec vitest run ticket-ui.test.ts`가 통과한다.
+
 ### P624. 메뉴 막대의 dira 트레이 아이콘이 옆 아이콘보다 크다 - Electron 때의 16pt로 되돌린다 (요구 `b7152ec3`, 왕복 0회)
 
 사람 요구(2026-12-14): *"트레이 아이콘 너무 커요"*. 첨부한 메뉴 막대 캡처에서 dira 아이콘이 옆의 시스템 아이콘보다 눈에 띄게 크다.
