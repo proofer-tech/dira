@@ -143,6 +143,34 @@ def _check_requires(root, req):
 
 
 KINDS = ("request", "work", "feedback")
+NOTIFY_MAX = 4
+TRIGGER_RE = re.compile(r"trigger:trig_[A-Za-z0-9_-]+\Z")
+
+
+def check_notify(v):
+    """P626 결정 1. 대상 문자열 배열을 검사해 fm 한 줄 값으로 돌려준다."""
+    if not isinstance(v, list) or not v or not all(isinstance(x, str) for x in v):
+        raise ToolError("notify는 대상 문자열의 비어 있지 않은 배열이어야 합니다")
+    if len(v) > NOTIFY_MAX:
+        raise ToolError("notify 대상은 최대 %d개입니다" % NOTIFY_MAX)
+    for x in v:
+        if re.search(r"\s", x) or not x:
+            raise ToolError("notify 대상에 공백을 쓸 수 없습니다: %r" % (x,))
+        if x.startswith("trigger:"):
+            if not TRIGGER_RE.match(x):
+                raise ToolError("trigger 대상은 trigger:trig_<id> 형식이어야 합니다: %r" % (x,))
+        elif x.startswith("webhook:"):
+            u = urlparse(x[len("webhook:"):])
+            try:
+                host = u.hostname
+            except ValueError:
+                host = None
+            local = host in ("localhost", "127.0.0.1")
+            if not host or not (u.scheme == "https" or (u.scheme == "http" and local)):
+                raise ToolError("webhook은 https://만 받습니다(http://는 localhost - 127.0.0.1만): %r" % (x,))
+        else:
+            raise ToolError("notify 대상은 trigger:<id> 또는 webhook:<URL>이어야 합니다: %r" % (x,))
+    return " ".join(v)
 
 
 def t_ticket_create(a):
@@ -168,6 +196,8 @@ def t_ticket_create(a):
             raise ToolError("persona가 필요합니다. request가 아닌 kind(work, feedback)는 맡길 페르소나를 적어야 합니다")
         fm["persona"] = defaulted["persona"] = "pm"
     fm["ticket"] = h
+    if a.get("notify") is not None:
+        fm["notify"] = check_notify(a["notify"])
     req = a.get("requires")
     if req:
         fm["requires"] = " ".join(_check_requires(root, req))
@@ -185,6 +215,8 @@ def t_ticket_create(a):
     res = {"hash": h, "path": path}
     if defaulted:
         res["defaulted"] = defaulted
+    if "notify" in fm and a.get("notify") is not None:
+        res["notify"] = a["notify"]
     if str(fm.get("kind", "")).strip() == "request":
         try:  # 즉시 디스패치는 최적화다(P489 결정 3). 실패해도 티켓 생성은 성공이다
             res["dispatch"] = dispatch_run(root, "request", hash=h)
@@ -1013,6 +1045,106 @@ def _ticket_task_once(root, h):
     task.update(createdAt=created, lastUpdatedAt=_iso(mtime), ttlMs=None, pollIntervalMs=POLL_MS)
     return task
 
+TREE_MAX = 200
+TREE_RESULT_CHARS = 120
+
+
+def _chain(root, h):
+    """h에서 continued:를 따라간 파일들의 (경로, fm, 줄, fm끝). 순환은 멈춘다."""
+    T = _tickets()
+    out, seen, cur = [], set(), h
+    while cur and nfc(cur) not in seen:
+        seen.add(nfc(cur))
+        try:
+            sfx, path = _ticket_state(root, cur)
+            fm, lines, end = T.read_fm(path)
+        except (ToolError, OSError, UnicodeDecodeError):
+            break
+        out.append((sfx, path, fm, lines, end))
+        cur = _unq(fm.get("continued")) if sfx == DONE else ""
+    return out
+
+
+def _commits(root, h):
+    try:
+        r = subprocess.run(["git", "-C", os.path.dirname(root), "log", "--all", "--format=%h",
+                            "--grep", "^Ticket: %s$" % h], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return r.stdout.split()[:5] if r.returncode == 0 else []
+
+
+def ticket_tree(root, h, commits=True):
+    """P626 결정 2. 뿌리 h의 후속(req: + ## 결과의 -> 해시)을 모은 트리. {status, nodes}.
+    ponytail: 노드마다 ticket_task가 큐를 다시 훑는다(200개 상한). 느려지면 한 번 훑은 색인을 넘긴다."""
+    T = _tickets()
+    kids = {}
+    for p in T.tickets_in(root):
+        try:
+            fm = T.read_fm(p)[0]
+        except (OSError, UnicodeDecodeError):
+            continue
+        r, t = _unq(fm.get("req")), T.ticket_hash(p, fm)
+        if r and t != r and t not in kids.setdefault(r, []):
+            kids[r].append(t)
+    nodes, seen, queue = [], set(), [h]
+    while queue and len(nodes) < TREE_MAX:
+        cur = queue.pop(0)
+        if nfc(cur) in seen:
+            continue
+        seen.add(nfc(cur))
+        ch = _chain(root, cur)
+        if not ch:
+            nodes.append({"hash": cur, "title": "", "kind": "", "persona": "", "status": "unknown",
+                          "result": "", "commits": []})
+            continue
+        fm0 = ch[0][2]
+        if _unq(fm0.get("persona")) == "archive-manager":
+            continue
+        task = ticket_task(root, cur)
+        _, _, fmL, linesL, endL = ch[-1]
+        sec = _section(linesL, endL, "결과")
+        first = next((x.strip() for x in sec or [] if x.strip()), "")
+        node = {"hash": cur, "title": _unq(fm0.get("title")), "kind": _unq(fm0.get("kind")),
+                "persona": _unq(fm0.get("persona")), "status": task["status"],
+                "result": first[:TREE_RESULT_CHARS], "commits": _commits(root, cur) if commits else []}
+        if task["status"] == "input_required":
+            node["awaiting"] = _unq(fmL.get("awaiting"))
+        nodes.append(node)
+        nxt = list(kids.get(cur, []))
+        for _s_, _p, _f, lines, end in ch:
+            sec = _section(lines, end, "결과")
+            nxt += HANDOFF_RE.findall("\n".join(sec or []))
+        for t in nxt:
+            if t != cur and nfc(t) not in seen:
+                queue.append(t)
+    sts = [n["status"] for n in nodes]
+    status = ("input_required" if "input_required" in sts else
+              "completed" if all(x in ("completed", "unknown") for x in sts) else "working")
+    return {"status": status, "nodes": nodes}
+
+
+def _notify_log(root, h):
+    try:
+        with open(os.path.join(root, "notify", nfc(h) + ".log"), encoding="utf-8") as f:
+            return [x.rstrip("\n") for x in f][-TREE_MAX:]
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
+def _with_tree(root, h, task, want):
+    """task에 tree(want) 또는 tree_status(request이거나 후속이 있을 때)를 싣는다."""
+    if "error" in task:
+        return task
+    if want:
+        tr = ticket_tree(root, h)
+        task["tree"] = {"status": tr["status"], "nodes": tr["nodes"], "notify": _notify_log(root, h)}
+        return task
+    tr = ticket_tree(root, h, commits=False)
+    if len(tr["nodes"]) > 1 or (tr["nodes"] and tr["nodes"][0]["kind"] == "request"):
+        task["tree_status"] = tr["status"]
+    return task
+
 
 def _target(a):
     """hash 또는 uri -> (root, hash)."""
@@ -1029,11 +1161,12 @@ def t_ticket_status(a):
         root, out = get_root(a), []
         for h in a["hashes"]:
             try:
-                out.append(ticket_task(root, h))
+                out.append(_with_tree(root, h, ticket_task(root, h), a.get("tree")))
             except ToolError as e:
                 out.append({"ticketHash": h, "error": str(e)})
         return {"tasks": out}
-    return ticket_task(*_target(a))
+    root, h = _target(a)
+    return _with_tree(root, h, ticket_task(root, h), a.get("tree"))
 
 
 def t_ticket_wait(a):
@@ -1045,9 +1178,10 @@ def t_ticket_wait(a):
         raise ToolError("timeout_s가 숫자가 아닙니다")
     end = time.monotonic() + limit
     while True:
-        t = ticket_task(root, h)
-        if since is None or t["status"] != since or time.monotonic() >= end:
-            return {"changed": since is None or t["status"] != since, **t}
+        t = _with_tree(root, h, ticket_task(root, h), a.get("tree"))
+        cur = t["tree"]["status"] if a.get("tree") else t["status"]
+        if since is None or cur != since or time.monotonic() >= end:
+            return {"changed": since is None or cur != since, **t}
         time.sleep(1)
 
 
@@ -1093,9 +1227,13 @@ TOOLS = {
     "unassign": ("티켓 할당 풀기", _s("", {**H, **W, "force": BOOL}, ["hash"]), t_unassign),
     "ticket_find": ("해시로 티켓 경로 찾기(tickets.py find)", _s("", H, ["hash"]), t_ticket_find),
     "ticket_status": ("티켓 작업 상태(working-input_required-completed). hash 또는 uri 또는 hashes",
-                      _s("", {**H, "uri": STR, "hashes": {"type": "array", "items": STR}}), t_ticket_status),
+                      _s("", {**H, "uri": STR, "hashes": {"type": "array", "items": STR},
+                           "tree": {"type": "boolean", "description": "true면 후속 티켓 트리 {status, nodes, notify}를 싣는다"}}),
+                      t_ticket_status),
     "ticket_wait": ("since 상태에서 바뀔 때까지(기본 50초, 상한 300) 기다려 {changed, ...작업 상태}",
-                    _s("", {**H, "uri": STR, "since": STR, "timeout_s": {"type": "number"}}), t_ticket_wait),
+                    _s("", {**H, "uri": STR, "since": STR, "timeout_s": {"type": "number"},
+                                  "tree": {"type": "boolean", "description": "true면 트리 상태가 since와 달라질 때 돌아온다"}}),
+                    t_ticket_wait),
     "ticket_read": ("티켓 본문 전문", _s("", H, ["hash"]), t_ticket_read),
     "ticket_create": ("kind는 필수다. 빠지면 반려한다. request(사람이 맡기는 일 - pm이 쪼개고 qa가 판정한다), "
                       "work(페르소나에게 바로 시키는 일), feedback(보고와 비평) 중 하나이고 그 밖의 값도 반려한다. "
@@ -1109,6 +1247,8 @@ TOOLS = {
                                    "description": "필수. request=사람이 맡기는 요구(pm이 쪼갬), work=페르소나에게 바로 시키는 일, feedback=보고와 비평"},
                           "persona": {"type": "string",
                                       "description": "기본 pm. kind가 request가 아니면 필수"}}, ["title", "kind"]),
+                              "notify": {"type": "array", "items": STR, "description":
+                                         "끝나거나 답을 기다릴 때 알릴 곳(최대 4개). trigger:trig_<id> 또는 webhook:https://..."},
                               "requires": {"type": "array", "items": STR,
                                            "description": "기준 커밋 SHA(16진수 7-40자). 로컬 통합 브랜치의 조상이 아니면 거절"}}),
                       t_ticket_create),

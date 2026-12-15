@@ -691,3 +691,62 @@ d = sch["description"]
 assert "필수" in d and all(k in d for k in ("request", "work", "feedback")), d
 assert "kind는 필수" in INS_TEXT or "kind는 필수" in open(os.path.join(HERE, "mcp_server.py"), encoding="utf-8").read()
 print("P613-1 ok")
+
+# P626-1: notify 검사, ticket_tree, tree_status
+n = _n()
+for bad in (["webhook:http://example.com/h"], ["ftp://x"], ["trigger:abc"], ["webhook:https://a/h"] * 5, [], "x"):
+    r, err = call("ticket_create", hash="626a0001", fm={"title": "x", "kind": "work", "persona": "developer"}, notify=bad)
+    assert err, (bad, r)
+assert _n() == n and not files("626a0001"), "반려는 파일을 만들지 않는다"
+good = ["trigger:trig_abc12345", "webhook:https://example.com/h", "webhook:http://localhost:8080/h"]
+r, err = call("ticket_create", hash="626a0002", fm={"title": "x", "kind": "work", "persona": "developer"}, notify=good)
+assert not err and r["notify"] == good, (r, err)
+assert "\nnotify: " + " ".join(good) + "\n" in open(os.path.join(root, "tickets", "626a0002.md"), encoding="utf-8").read()
+
+root2 = os.path.join(tmp, "q2", ".dira")
+os.makedirs(os.path.join(root2, "tickets"))
+os.makedirs(os.path.join(root2, "notify"))
+
+
+def put(name, fm, body=""):
+    with open(os.path.join(root2, "tickets", name + ".md"), "w", encoding="utf-8") as f:
+        f.write("---\n" + "".join("%s: %s\n" % kv for kv in fm.items()) + "---\n\n" + body + "\n")
+
+
+def st(h, **kw):
+    r, err = call("ticket_status", root=root2, hash=h, **kw)
+    assert not err, r
+    return r
+
+
+put("aaaaaaa1.done", {"ticket": "aaaaaaa1", "title": "R", "kind": "request", "persona": "pm"}, "## 결과\n쪼갬")
+put("bbbbbbb1.done", {"ticket": "bbbbbbb1", "title": "A", "kind": "work", "persona": "developer", "req": "aaaaaaa1"}, "## 결과\n\nA 끝")
+put("bbbbbbb2.wip", {"ticket": "bbbbbbb2", "title": "B", "kind": "work", "persona": "developer", "req": "aaaaaaa1"})
+put("bbbbbbb3.done", {"ticket": "bbbbbbb3", "title": "arch", "kind": "work", "persona": "archive-manager", "req": "aaaaaaa1"})
+t = st("aaaaaaa1", tree=True)["tree"]
+assert t["status"] == "working" and sorted(x["hash"] for x in t["nodes"]) == ["aaaaaaa1", "bbbbbbb1", "bbbbbbb2"], t
+assert t["notify"] == [] and next(x for x in t["nodes"] if x["hash"] == "bbbbbbb1")["result"] == "A 끝", t
+assert st("aaaaaaa1")["tree_status"] == "working"
+assert "tree_status" not in st("bbbbbbb1")
+os.rename(os.path.join(root2, "tickets", "bbbbbbb2.wip.md"), os.path.join(root2, "tickets", "bbbbbbb2.done.md"))
+put("bbbbbbb2.done", {"ticket": "bbbbbbb2", "title": "B", "kind": "work", "persona": "developer", "req": "aaaaaaa1"},
+    "## 결과\n-> ccccccc1 (developer) 이어서 + 순환 -> aaaaaaa1 + 없는 것 -> deadbeef")
+put("ccccccc1", {"ticket": "ccccccc1", "title": "C", "kind": "work", "persona": "developer"})
+t = st("aaaaaaa1", tree=True)["tree"]
+assert t["status"] == "working" and len(t["nodes"]) == 5, t
+assert next(x for x in t["nodes"] if x["hash"] == "deadbeef")["status"] == "unknown", t
+open(os.path.join(root2, "notify", "aaaaaaa1.log"), "w").write("L1\nL2\n")
+assert st("aaaaaaa1", tree=True)["tree"]["notify"] == ["L1", "L2"]
+os.rename(os.path.join(root2, "tickets", "ccccccc1.md"), os.path.join(root2, "tickets", "ccccccc1.done.md"))
+assert st("aaaaaaa1", tree=True)["tree"]["status"] == "completed"
+os.rename(os.path.join(root2, "tickets", "ccccccc1.done.md"), os.path.join(root2, "tickets", "ccccccc1.md"))
+put("ccccccc1", {"ticket": "ccccccc1", "title": "C", "kind": "work", "persona": "developer", "awaiting": "ddddddd9", "deps": "ddddddd9"},
+    "## 질문 1\n\n### 1. 뭘 할까\n- (a) 가\n- (b) 나")
+put("ddddddd9", {"ticket": "ddddddd9", "title": "X", "kind": "work", "persona": "developer"})
+t = st("aaaaaaa1", tree=True)["tree"]
+assert t["status"] == "input_required", t
+assert next(x for x in t["nodes"] if x["hash"] == "ccccccc1")["awaiting"] == "ddddddd9", t
+# wait: tree 상태가 since와 같으면 시간 초과, 다르면 즉시
+r, _ = call("ticket_wait", root=root2, hash="aaaaaaa1", tree=True, since="working", timeout_s=0)
+assert r["changed"] and r["tree"]["status"] == "input_required", r
+print("P626-1 ok")
