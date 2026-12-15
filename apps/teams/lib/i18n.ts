@@ -433,6 +433,11 @@ export const ko: Record<string, string> = {
 
   // 마감(§1-4 §화면). 상세(§2)·발행 다이얼로그(§3)가 같은 입력 라벨·지우기 버튼을 쓴다
   // (en은 `5debff0e`가 채운다).
+  "ticket.notify.label": "알림 받을 곳",
+  "ticket.notify.hint": "줄마다 하나: trigger:trig_... 또는 webhook:https://... (최대 4개, 선택)",
+  "ticket.notify.errFormat": "알림 대상 형식이 아닙니다: {n} (trigger:trig_... 또는 webhook:https://..., http는 localhost만)",
+  "ticket.notify.errSpace": "알림 대상에는 공백이 들어갈 수 없습니다: {n}",
+  "ticket.notify.errTooMany": "알림 대상은 최대 {n}개입니다.",
   "ticket.duedate.label": "마감",
   "ticket.duedate.clear": "지우기",
   // 파생 한 줄 `마감까지 <남은> — 우선순위 <파생>으로 뜹니다`. 변수 둘(남은·파생)이라
@@ -3691,6 +3696,11 @@ export const en: Record<string, string> = {
   "bell.due.blockedSuffix": " of its prerequisites",
   "bell.due.openTicket": "Open ticket",
 
+  "ticket.notify.label": "Notify",
+  "ticket.notify.hint": "One per line: trigger:trig_... or webhook:https://... (up to 4, optional)",
+  "ticket.notify.errFormat": "Not a valid notify target: {n} (trigger:trig_... or webhook:https://..., http only for localhost)",
+  "ticket.notify.errSpace": "A notify target cannot contain spaces: {n}",
+  "ticket.notify.errTooMany": "At most {n} notify targets.",
   "ticket.duedate.label": "Due date",
   "ticket.duedate.clear": "Clear",
   // 파생 한 줄. 우선순위 상속 한 줄과 한 줄에 이어 붙으므로 **같은 동사**로 끝낸다

@@ -41,6 +41,7 @@ import {
 } from "@/lib/queue";
 import { ticketFilesFixOp } from "@/lib/ops/worker";
 import { epicTitle } from "@/lib/epics";
+import { checkNotify } from "@/lib/notify-targets";
 import { t, type Locale } from "@/lib/i18n";
 import { getProject, readLanguage, resolveConfig } from "@/lib/projects";
 
@@ -139,6 +140,11 @@ export async function createTicket(
     // 같은 이유(서버가 고정한 것과 다른 값이 섞이지 않는다). 빈 값은 마감 없음(줄 자체를 안 쓴다).
     const duedate = req ? "" : String(form.get("duedate") ?? "").trim();
 
+    // 알림 받을 곳(§P626 결정 11). 요구 접수에는 칸이 없다. 검사는 서버가 다시 한다(신뢰 경계).
+    const notifyCheck = req ? { targets: [] as string[] } : checkNotify(String(form.get("notify") ?? ""));
+    if (notifyCheck.error) throw new Error(t(locale, notifyCheck.error.key as never).replace("{n}", notifyCheck.error.arg));
+    const notify = notifyCheck.targets;
+
     // 큐 디렉터리의 **파일명**을 직접 본다. `listTickets`가 아닌 이유 둘: 해시 충돌 검사는
     // frontmatter가 깨져 엔진에 안 보이는 파일까지 포함해야 하고(그 파일도 이름을 점유한다),
     // deps가 가리키는 이름이 `ticket:` 값이 아니라 **상태 접미사를 뗀 파일명**이기 때문이다
@@ -172,7 +178,7 @@ export async function createTicket(
     if (content && !content.endsWith("\n")) content += "\n";
 
     const text = (h: string) =>
-      ticketText({ hash: h, title, kind, persona, squad, epic, guest: guest?.name, req, priority, duedate, deps, content });
+      ticketText({ hash: h, title, kind, persona, squad, epic, guest: guest?.name, req, priority, duedate, deps, notify, content });
 
     // 해시는 서버가 만든다(`randomUUID` 8 hex). `stems` 검사로 접미사 붙은 이름까지 걸러도
     // 검사와 생성 사이에 다른 세션이 끼어들 수 있으므로 **여는 것 자체가 검사**여야 한다 — `wx`.

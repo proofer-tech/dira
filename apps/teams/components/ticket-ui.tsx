@@ -107,6 +107,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { checkNotify } from "@/lib/notify-targets";
 import { Label } from "@/components/ui/label";
 import { Message, MessageContent, MessageHeader } from "@/components/ui/message";
 import {
@@ -1970,6 +1972,9 @@ export function NewTicketDialog({
   // 발행은 항상 비어서 연다(§1-4 §화면 "기본은 비어 있다" — priority와 같은 이유로 복제도 안
   // 물려받는다). title·body와 같은 이유로 controlled다(React 19 액션 후 폼 리셋).
   const [duedateInput, setDuedateInput] = useState("");
+  // 알림 받을 곳(§P626 결정 11) - 같은 이유로 controlled. 검사는 서버와 같은 함수다.
+  const [notifyInput, setNotifyInput] = useState("");
+  const notifyErr = checkNotify(notifyInput).error;
   // 마지막으로 닫은 결과. `RequestDialog`와 같은 이유 — 실패 사유가 본문 없이 살아남지 않게 한다(§3)
   const [dismissed, setDismissed] = useState<NewTicketState>({});
   const att = useAttachments(project);
@@ -1979,12 +1984,13 @@ export function NewTicketDialog({
   // 있으면 묻는다). 성공에는 확인이 끼지 않는다 — 그 경로는 서버 액션의 `redirect`가
   // 컴포넌트째 언마운트한다.
   const guard = useCloseGuard(
-    title !== blankTitle || body !== blankBody || picked.length > 0 || duedateInput !== "" || att.dirty,
+    title !== blankTitle || body !== blankBody || picked.length > 0 || duedateInput !== "" || notifyInput !== "" || att.dirty,
     () => {
       setTitle(blankTitle);
       setBody(blankBody);
       setPicked([]);
       setDuedateInput("");
+      setNotifyInput("");
       att.reset();
       setDismissed(state);
     },
@@ -2167,6 +2173,24 @@ export function NewTicketDialog({
 
           <DepsPicker options={deps} picked={picked} setPicked={setPicked} />
 
+          <div className="space-y-2">
+            <Label htmlFor="n-notify">{t("ticket.notify.label")}</Label>
+            <Textarea
+              id="n-notify"
+              name="notify"
+              rows={2}
+              className="font-mono"
+              value={notifyInput}
+              onChange={(e) => setNotifyInput(e.target.value)}
+              aria-invalid={!!notifyErr}
+            />
+            {notifyErr ? (
+              <p className="text-xs text-destructive">{t(notifyErr.key).replace("{n}", notifyErr.arg)}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t("ticket.notify.hint")}</p>
+            )}
+          </div>
+
           {/* 페이지였을 때는 16줄이었다 — 다이얼로그는 세로 예산이 창이라 12줄이다(§3 크기).
               `breaks`는 위 kind select가 지금 고른 값을 따라간다(규칙 ⑤ — `TicketEditForm`과
               같은 판정) — 저장 안 한 kind 변경도 이 미리보기에 바로 걸린다. */}
@@ -2188,7 +2212,7 @@ export function NewTicketDialog({
           )}
           {/* 칩 줄 · 실패 사유 줄 · 액션 행(§27). 1차 액션은 여전히 가장 오른쪽이다 */}
           <AttachmentField att={att}>
-            <Button type="submit" disabled={pending || !!duedateConflictHash}>
+            <Button type="submit" disabled={pending || !!duedateConflictHash || !!notifyErr}>
               {pending ? t("ticketDetail.publishing") : t("ticketDetail.publishSubmit")}
             </Button>
           </AttachmentField>

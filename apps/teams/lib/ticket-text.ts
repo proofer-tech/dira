@@ -12,6 +12,8 @@ export type TicketTextInput = {
   priority: number;
   duedate: string;
   deps: string[];
+  /** `notify:` 대상(§P626 결정 1). 비면 줄을 안 쓴다 */
+  notify?: string[];
   content: string;
 };
 
@@ -29,6 +31,7 @@ export function ticketText(i: TicketTextInput): string {
     ...(i.req ? [] : [`priority: ${i.priority}`]),
     ...(i.duedate ? [`duedate: ${i.duedate}`] : []),
     ...(i.deps.length ? [`deps: [${i.deps.join(", ")}]`] : []),
+    ...(i.notify?.length ? [`notify: ${i.notify.join(" ")}`] : []),
     "---",
     "",
     i.content,
