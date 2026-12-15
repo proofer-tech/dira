@@ -25,6 +25,7 @@ import {
   FollowButton,
   FrontmatterTable,
   NewTicketDialog,
+  CopyTicketHashButton,
   OpenTicketFileButton,
   PollingControls,
   ReassignLine,
@@ -530,7 +531,7 @@ export default async function TicketDetail({
               locale={locale}
             />
           )}
-          <span className="font-mono text-xs text-muted-foreground">{ticket.hash}</span>
+          <CopyTicketHashButton hash={ticket.hash} />
           <OpenTicketFileButton project={id} hash={hash} />
         </div>
         <div className="flex items-center gap-2">

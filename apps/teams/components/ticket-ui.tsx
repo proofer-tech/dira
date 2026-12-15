@@ -1365,6 +1365,40 @@ export function AnswerDialog({
   );
 }
 
+/** 상세 머리의 해시 — 글자 자체가 복사 버튼이다(DESIGN.md §P625). 성공하면 1.5초 체크. */
+export function CopyTicketHashButton({ hash }: { hash: string }) {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={t("common.copyTicketHash")}
+              className="cursor-pointer font-mono text-xs text-muted-foreground"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(hash);
+                } catch {
+                  return;
+                }
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              }}
+            >
+              {hash}
+            </button>
+          }
+        />
+        <TooltipContent>{t("common.copyTicketHash")}</TooltipContent>
+      </Tooltip>
+      {copied && <Check className="size-3.5 text-muted-foreground" aria-hidden />}
+    </span>
+  );
+}
+
 /** 해시 줄의 "OS 기본 앱으로 열기" 아이콘 버튼(§10 §자리 다섯) — 이미 쓰는 아이콘 버튼 관용에
  *  툴팁 한 줄이다. `openTicketFileAction`이 서버에서 다시 찾은 경로로만 `open`을 부른다. */
 export function OpenTicketFileButton({ project, hash }: { project: string; hash: string }) {

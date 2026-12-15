@@ -392,6 +392,7 @@ export const ko: Record<string, string> = {
 
   // 파일을 OS 기본 앱으로 여는 아이콘 버튼(DESIGN.md §10) — 자리 다섯(온톨로지·프로토콜·
   // 페르소나·에픽·티켓 상세)이 이 두 키를 그대로 같이 쓴다.
+  "common.copyTicketHash": "티켓 번호 복사",
   "common.openInApp": "기본 앱으로 열기",
   "common.openInApp.failed": "파일을 열지 못했습니다",
 
@@ -3654,6 +3655,7 @@ export const en: Record<string, string> = {
   "languageToggle.shortKo": "KO",
   "languageToggle.shortEn": "EN",
 
+  "common.copyTicketHash": "Copy ticket number",
   "common.openInApp": "Open with default app",
   "common.openInApp.failed": "Couldn't open the file",
 

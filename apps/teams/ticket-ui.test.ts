@@ -56,3 +56,12 @@ test("newTicketAssignmentDefault — 복제는 원본 값이 이긴다, 둘 다 
   assert.equal(newTicketAssignmentDefault({ persona: "", squad: "frontend" }, ["default"]), "squad:frontend");
   assert.equal(newTicketAssignmentDefault({ persona: "", squad: "" }, ["default"]), null);
 });
+
+test("CopyTicketHashButton — 해시 글자가 버튼이고 i18n 키 하나를 aria-label과 툴팁에 쓴다", () => {
+  const b = s.slice(s.indexOf("export function CopyTicketHashButton"), s.indexOf("export function OpenTicketFileButton"));
+  assert.match(b, /<button\s+type="button"/);
+  assert.match(b, /font-mono text-xs text-muted-foreground/);
+  assert.match(b, /navigator\.clipboard\.writeText\(hash\)/);
+  assert.match(b, /<Check className="size-3\.5/);
+  assert.equal(b.match(/t\("common\.copyTicketHash"\)/g)?.length, 2);
+});
