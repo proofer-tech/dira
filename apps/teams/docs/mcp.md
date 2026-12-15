@@ -27,7 +27,7 @@ MCP를 지원하는 클라이언트(Claude Code, Claude Desktop, Cursor 등)에�
 | `unassign` | 티켓 할당을 풉니다. 인자는 `hash`, `force` |
 | `ticket_find` | 해시로 티켓 경로를 찾습니다(`tickets.py find`) |
 | `ticket_read` | 티켓 본문 전문을 읽습니다 |
-| `ticket_create` | frontmatter와 본문으로 새 `<8자 해시>.md`를 만듭니다. `fm`에 `title`과 `kind`는 꼭 넣습니다. `kind`가 없거나 `request` - `work` - `feedback` 밖이면 반려합니다. `request`에서 `persona`를 빼면 `pm`으로 채워 응답의 `defaulted`에 알립니다. `kind`가 `request`가 아니면 `persona`가 필요합니다. 원격 커밋을 기준으로 삼으면 그 SHA를 `requires`에 넣습니다. 같은 해시가 있으면 실패합니다. 아래 [일을 맡기기](#일을-맡기기-ticket-create) |
+| `ticket_create` | frontmatter와 본문으로 새 `<8자 해시>.md`를 만듭니다. `fm`에 `title`과 `kind`는 꼭 넣습니다. `kind`가 없거나 `request` - `work` - `feedback` 밖이면 반려합니다. `request`에서 `persona`를 빼면 `pm`으로 채워 응답의 `defaulted`에 알립니다. `kind`가 `request`가 아니면 `persona`가 필요합니다. 원격 커밋을 기준으로 삼으면 그 SHA를 `requires`에 넣습니다. 끝났을 때 알림을 받으려면 `notify`를 붙입니다. 같은 해시가 있으면 실패합니다. 아래 [일을 맡기기](#일을-맡기기-ticket-create)와 [끝나면 알림 받기](#끝나면-알림-받기) |
 | `ticket_append` | 그 해시의 현재 파일명을 다시 찾아 끝에 절을 더합니다. 파일이 0개거나 2개 이상이면 실패합니다 |
 | `ticket_done` | `.wip`을 `.done`으로 바꿉니다. 다른 rename은 하지 않습니다 |
 | `interject` | 진행 중인 세션에 참견 한 줄을 보냅니다. 화면의 참견과 같은 길로 갑니다 |
@@ -336,6 +336,170 @@ JSON을 돌려주고, 끝에 그 티켓의 `dira://ticket/...` 링크(`resource_
 `since`는 `status`만 비교합니다. 대기에서 진행 중으로 넘어가는 것은 둘 다 `working`이라 바뀜으로 치지
 않고, 그 사이 `ticket_wait`는 `timeout_s`가 다 될 때까지 기다립니다. 워커가 잡았는지까지 알고 싶으면
 `changed`가 `false`로 돌아올 때마다 `statusMessage`를 확인하세요.
+
+### 끝나면 알림 받기
+
+`ticket_wait`는 부른 세션이 기다리는 동안만 결과를 받습니다. claude.ai 프로젝트 스레드처럼 일을 맡기고 대화를
+떠나는 세션이라면 `ticket_create`에 `notify`를 붙이세요. 맡긴 일이 다 끝나거나 중간에 답을 기다리게 되면 dira가
+먼저 알려 줍니다. `ticket_create`의 인자에 `notify`가 없으면 앱을 올리세요.
+
+```json
+{"fm": {"title": "가입 화면에 소셜 로그인 버튼을 단다", "kind": "request"},
+ "body": "...",
+ "notify": ["trigger:trig_01AbCdEfGh", "webhook:https://example.com/dira-hook"]}
+```
+
+`notify`는 받을 곳의 배열이고 `fm`과 같은 층위에 둡니다. 받을 곳은 두 형식만 씁니다.
+
+| 형식 | 알림이 가는 곳 |
+|---|---|
+| `trigger:<trig_로 시작하는 id>` | claude.ai의 Remote 예약 작업. 그 작업의 세션이 깨어나 알림 글을 받습니다 |
+| `webhook:<URL>` | 그 주소로 `POST`. `https://`만 받고, `http://`는 호스트가 `localhost`나 `127.0.0.1`일 때만 받습니다 |
+
+받을 곳은 네 개까지 붙입니다. 공백이 들어 있거나 두 형식이 아니거나 다섯 개 이상이면 티켓을 만들지 않고
+오류를 돌려줍니다. 검사를 통과하면 티켓 frontmatter에 `notify: trigger:trig_01AbCdEfGh webhook:https://example.com/dira-hook`
+한 줄이 생기고, 결과 JSON의 `notify`에 넣은 배열이 그대로 돌아옵니다. 앱의 티켓 만들기 폼에서는
+`알림 받을 곳` 칸에 한 줄에 하나씩 적습니다.
+
+#### 언제 알림이 오나
+
+dira는 알림을 단 티켓(뿌리)에서 출발해 후속 티켓을 끝까지 모읍니다. 후속이란 그 티켓을 `req:`로 가리키는 티켓과
+`## 결과`에 `-> <해시>`로 적힌 핸드오프 티켓을 말하며 후속의 후속도 따라갑니다. 이렇게 모은 것이 트리입니다.
+완료 트리거가 만드는 `archive-manager` 티켓은 맡긴 일이 아니라서 트리에 넣지 않습니다.
+
+`request`의 `completed`는 일이 다 끝났다는 뜻이 아닙니다. pm이 요구를 작업 티켓으로 쪼개고 `.done`으로 닫으면
+그 순간 `request` 한 장은 `completed`가 되지만, 쪼개진 작업 티켓은 그때부터 돌기 시작합니다. 그래서 알림은
+트리 전체의 상태로 판정합니다.
+
+| 트리 상태 | 조건 |
+|---|---|
+| `input_required` | 트리 안 티켓 하나라도 답변 대기 |
+| `completed` | 모든 티켓이 완료. 큐에서 찾지 못한 해시(`unknown`)는 완료로 칩니다 |
+| `working` | 그 밖 |
+
+알림을 보내는 때는 둘입니다. 하위 티켓이 하나 끝날 때마다 보내지는 않습니다.
+
+- `tree.completed` - 트리 상태가 처음 `completed`가 된 때 한 번 갑니다. 이 알림이 전달되면 dira는 그 뿌리를 더 보지 않습니다.
+- `tree.input_required` - 트리 안 티켓이 새로 답변 대기가 될 때마다 갑니다. 같은 티켓이 둘째 질문으로 다시 멈추면 또 갑니다.
+
+알림은 앱이 보냅니다. 앱이 켜져 있는 동안 약 60초마다 등록된 프로젝트의 트리를 살피므로 트리가 끝나고 1분 안팎
+뒤에 알림이 옵니다. 앱이 꺼져 있으면 알림도 쉬고, 앱을 다시 켜면 밀린 알림을 이어서 보냅니다.
+
+#### 알림 내용
+
+두 종류 모두 같은 JSON입니다.
+
+```json
+{"id": "caff757c-done",
+ "event": "tree.completed",
+ "queue": {"root": "/Users/<나>/Projects/app/.dira", "project": "app"},
+ "root": {"hash": "caff757c", "title": "가입 화면에 소셜 로그인 버튼을 단다", "kind": "request"},
+ "status": "completed",
+ "nodes": [
+   {"hash": "caff757c", "title": "...", "kind": "request", "persona": "pm", "status": "completed",
+    "result": "작업 티켓 둘로 나눴다", "commits": []},
+   {"hash": "1b2c3d4e", "title": "...", "kind": "work", "persona": "developer", "status": "completed",
+    "result": "로그인 버튼과 콜백 라우트를 넣었다", "commits": ["9f8e7d6"]}],
+ "input": null,
+ "at": "2026-12-16T06:10:00+09:00"}
+```
+
+| 키 | 읽는 법 |
+|---|---|
+| `event` | `tree.completed` 또는 `tree.input_required` |
+| `status` | 보낸 때의 트리 상태 |
+| `id` | 배달 id. 완료는 `<뿌리 해시>-done`, 답변 대기는 `<뿌리 해시>-input-<그 티켓 해시>-<awaiting 값>`입니다. 같은 알림이 두 번 오면 이 값이 같으니 받는 쪽은 이 값으로 거릅니다 |
+| `nodes` | 트리의 티켓마다 해시, 제목, `kind`, `persona`, 상태, `result`(`## 결과`의 첫 줄, 120자까지), `commits`(그 티켓의 커밋, 5개까지) |
+| `input` | `tree.input_required`일 때 `{hash, question}`. 멈춘 티켓과 마지막 `## 질문 n`의 제목입니다. 완료 알림에서는 `null` |
+
+답변 대기 알림을 받았으면 [답변 대기를 다른 에이전트에게 맡기기](#답변-대기를-다른-에이전트에게-맡기기)대로
+`ticket_answer`로 답을 답니다. 답이 달리면 그 티켓은 다시 돌고, 트리가 끝나면 완료 알림이 갑니다.
+
+#### Remote 예약 작업으로 받기
+
+claude.ai에서 일을 맡긴 세션이 결과를 직접 받으려면 예약 작업(scheduled task) 하나를 받는 곳으로 씁니다.
+
+1. Claude Code에서 `/schedule`로 예약 작업을 만듭니다. 프롬프트에는 알림을 받았을 때 할 일을 적습니다. 예를 들면 이렇게 씁니다.
+   > dira 알림이 오면 `delivery:` 줄을 보고 이미 처리한 값이면 무시해. `tree.completed`면 노드마다 결과를 요약하고,
+   > `tree.input_required`면 질문을 보여 줘.
+2. Claude Code의 `RemoteTrigger` 도구를 `action: list`로 불러 그 작업의 id를 찾습니다. `trig_`로 시작합니다.
+3. `ticket_create`의 `notify`에 `trigger:<그 id>`를 넣습니다.
+
+알림 때마다 앱이 이 Mac에서 `claude -p --model haiku`를 띄우고, 그 세션이 `RemoteTrigger`의 `run`으로 예약 작업을
+실행합니다. 그래서 이 Mac의 Claude Code에 사람 계정으로 로그인되어 있어야 하고, 알림 한 번마다 그 계정으로 haiku
+호출이 한 번 쓰입니다. 예약 작업의 세션에는 알림 글이 `<routine-fire-payload>` 블록 안에 들어옵니다.
+
+```text
+[dira] tree.completed caff757c 가입 화면에 소셜 로그인 버튼을 단다
+- caff757c pm completed 작업 티켓 둘로 나눴다
+- 1b2c3d4e developer completed 로그인 버튼과 콜백 라우트를 넣었다
+delivery: caff757c-done
+{"id": "caff757c-done", "event": "tree.completed", ...}
+```
+
+첫 줄이 이벤트와 뿌리, 그다음이 티켓마다 한 줄, `delivery:` 줄 뒤에 위의 JSON이 붙습니다. 예약 작업 실행에는
+중복을 막는 장치가 없어서, 응답을 받지 못한 채 다시 보내면 같은 알림이 두 번 갈 수 있습니다. 받는 쪽 프롬프트에서
+`delivery:` 값으로 거르게 하세요.
+
+#### 웹훅으로 받기
+
+웹훅 주소에는 위의 JSON을 본문으로 `POST`합니다. 머리에는 다섯 개가 붙습니다.
+
+| 머리 | 값 |
+|---|---|
+| `Content-Type` | `application/json` |
+| `X-Dira-Event` | `event`와 같은 값 |
+| `X-Dira-Delivery` | 배달 id(`id`와 같은 값) |
+| `X-Dira-Timestamp` | 보낸 시각(유닉스 초) |
+| `X-Dira-Signature` | `sha256=<hex>`. `<X-Dira-Timestamp>.<본문 바이트>`의 HMAC-SHA256 |
+
+서명 키는 `~/.config/dira/notify.json`의 `secret`(64자 hex 문자열)입니다. 처음 알림을 보낼 때 앱이 만들고 파일 권한을
+0600으로 둡니다. 받는 서버에 이 값을 옮겨 두고 요청마다 서명을 다시 계산해 비교합니다.
+
+```python
+import hashlib, hmac
+
+def verify(secret: str, headers, body: bytes) -> bool:
+    msg = headers["X-Dira-Timestamp"].encode() + b"." + body
+    want = "sha256=" + hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, headers["X-Dira-Signature"])
+```
+
+본문은 받은 바이트 그대로 씁니다. JSON을 해석했다가 다시 직렬화하면 서명이 맞지 않습니다. 10초 안에 2xx로 답하면
+전달된 것으로 칩니다. 같은 `X-Dira-Delivery`가 다시 오면 처리하지 말고 2xx만 돌려주세요.
+
+#### 알림이 안 올 때
+
+`ticket_status`나 `ticket_wait`에 `tree: true`를 주면 결과에 `tree: {status, nodes, notify}`가 붙습니다.
+`ticket_wait`는 이때 트리 상태가 `since`와 달라질 때 돌아옵니다.
+
+```json
+{"hash": "caff757c", "tree": true}
+```
+
+`tree.notify`는 그 뿌리로 보낸 시도 기록이고 한 줄이 한 번의 시도입니다. 기록은 큐 루트의 `notify/<뿌리 해시>.log`에도 있습니다.
+
+```text
+2026-12-16T06:10:03+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 1/5 HTTP 401
+2026-12-16T06:10:04+09:00 caff757c-done webhook:example.com ok
+2026-12-16T06:11:05+09:00 caff757c-done trigger:trig_01AbCdEfGh ok
+```
+
+웹훅은 호스트만 적습니다. 주소의 경로와 쿼리에 비밀이 들어 있을 수 있어서입니다. 기록을 보고 이렇게 가립니다.
+
+| 보이는 것 | 원인과 할 일 |
+|---|---|
+| `tree.status`가 `working` | 트리가 아직 안 끝났습니다. `nodes`에서 `working`인 티켓을 찾아 봅니다 |
+| `tree.status`는 `completed`인데 `notify`가 비었다 | 앱이 꺼져 있거나 막 켜졌습니다. 앱을 켜 두면 1분 안팎 뒤에 갑니다 |
+| `fail n/5` | 보내다 실패했습니다. 줄 끝에 짧은 사유가 붙습니다. 1분, 5분, 30분, 2시간 뒤에 다시 보냅니다 |
+| `giveup` | 다섯 번 실패해서 그 알림은 멈췄습니다. 다시 보내지 않으므로 `ticket_status`로 결과를 직접 읽습니다 |
+
+trigger 쪽이 `HTTP 401`로 실패하면 이 Mac의 `claude`가 사람 계정으로 로그인되어 있지 않은 경우가 많습니다. 셸에서
+`claude`를 한 번 띄워 로그인 상태를 확인하세요. 기록은 `ok`인데 예약 작업 쪽에 아무것도 안 보이면 Claude Code에서
+`RemoteTrigger`를 `action: list_runs`와 그 작업 id로 불러 최근 실행을 봅니다.
+
+`tree`를 주지 않아도, `request` 티켓이거나 후속이 있는 티켓이면 `ticket_status` 결과에 `tree_status` 한 필드가 붙습니다.
+`status`가 `completed`여도 `tree_status`가 `working`이면 쪼개진 일이 아직 돌고 있다는 뜻입니다.
 
 ### 프로젝트 등록과 설정을 다른 에이전트에게 맡기기
 
