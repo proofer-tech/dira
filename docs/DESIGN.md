@@ -9042,7 +9042,7 @@ P625-2가 P625-1에 걸린 이유는 판정할 버튼이 그 티켓에서 생기
 - [ ] 해시에 마우스를 올리면 툴팁 `티켓 번호 복사`가 뜨고, 영어 설정에서는 `Copy ticket number`가 뜬다.
 - [ ] 키보드로 Tab을 눌러 해시에 초점을 옮긴 뒤 Enter를 누르면 마우스로 누른 것과 같이 복사된다.
 - [ ] 해시의 글꼴 - 크기 - 색이 바꾸기 전과 같다(`font-mono text-xs text-muted-foreground`).
-- [ ] `cd apps/teams && pnpm exec tsc --noEmit`이 통과하고, `pnpm exec vitest run ticket-ui.test.ts`가 통과한다.
+- [ ] `cd apps/teams && pnpm exec tsc --noEmit`이 통과하고, `node --test ticket-ui.test.ts`가 통과한다.
 
 ### P624. 메뉴 막대의 dira 트레이 아이콘이 옆 아이콘보다 크다 - Electron 때의 16pt로 되돌린다 (요구 `b7152ec3`, 왕복 0회)
 
