@@ -362,6 +362,186 @@ are `working`, and `ticket_wait` keeps waiting until `timeout_s` runs out in the
 know whether a worker has picked the ticket up, check `statusMessage` every time `changed` comes back
 `false`.
 
+### Getting notified when it finishes
+
+`ticket_wait` receives the result only while the session that called it is waiting. If your session hands
+work over and leaves the conversation, as a claude.ai project thread does, add `notify` to `ticket_create`.
+When the work you handed over is all finished, or stops midway to wait for an answer, dira tells you first.
+If `ticket_create` has no `notify` argument, update the app.
+
+```json
+{"fm": {"title": "가입 화면에 소셜 로그인 버튼을 단다", "kind": "request"},
+ "body": "...",
+ "notify": ["trigger:trig_01AbCdEfGh", "webhook:https://example.com/dira-hook"]}
+```
+
+`notify` is an array of destinations and sits at the same level as `fm`. Only two destination formats are
+accepted.
+
+| Format | Where the notification goes |
+|---|---|
+| `trigger:<id starting with trig_>` | A Remote scheduled task on claude.ai. That task's session wakes up and receives the notification text |
+| `webhook:<URL>` | A `POST` to that address. Only `https://` is accepted, and `http://` is accepted only when the host is `localhost` or `127.0.0.1` |
+
+You can attach up to four destinations. If one contains whitespace, matches neither format, or there are
+five or more, no ticket is created and an error is returned. When the check passes, one line appears in the
+ticket frontmatter, `notify: trigger:trig_01AbCdEfGh webhook:https://example.com/dira-hook`, and the array
+you passed comes back unchanged in the `notify` of the result JSON. In the app's ticket creation form, write
+them in the `알림 받을 곳` field, one per line.
+
+#### When a notification arrives
+
+Starting from the ticket that carries the notification (the root), dira gathers its follow-up tickets all
+the way down. A follow-up is a ticket that points to the root with `req:` or a handoff ticket written as
+`-> <hash>` in `## 결과`, and follow-ups of follow-ups are traced too. What it gathers is the tree. The
+`archive-manager` ticket that the completion trigger creates is not work you handed over, so it is left out
+of the tree.
+
+A `request` being `completed` does not mean the work is all done. When pm splits the request into work
+tickets and closes it as `.done`, that one `request` becomes `completed` at that moment, but the work
+tickets it was split into start running from then on. So the notification is decided by the state of the
+whole tree.
+
+| Tree status | Condition |
+|---|---|
+| `input_required` | At least one ticket in the tree is waiting for an answer |
+| `completed` | Every ticket is complete. A hash not found in the queue (`unknown`) counts as complete |
+| `working` | Anything else |
+
+A notification is sent at two moments. One is not sent each time a child ticket finishes.
+
+- `tree.completed` - Sent once, when the tree status first becomes `completed`. Once this notification is delivered, dira stops watching that root.
+- `tree.input_required` - Sent every time a ticket in the tree newly starts waiting for an answer. If the same ticket stops again on a second question, it is sent again.
+
+The app sends the notifications. While the app is running it checks the trees of registered projects about
+every 60 seconds, so a notification arrives around one minute after the tree finishes. While the app is
+off, notifications pause too, and when you turn the app back on it continues sending the backlog.
+
+#### What a notification contains
+
+Both kinds carry the same JSON.
+
+```json
+{"id": "caff757c-done",
+ "event": "tree.completed",
+ "queue": {"root": "/Users/<me>/Projects/app/.dira", "project": "app"},
+ "root": {"hash": "caff757c", "title": "가입 화면에 소셜 로그인 버튼을 단다", "kind": "request"},
+ "status": "completed",
+ "nodes": [
+   {"hash": "caff757c", "title": "...", "kind": "request", "persona": "pm", "status": "completed",
+    "result": "작업 티켓 둘로 나눴다", "commits": []},
+   {"hash": "1b2c3d4e", "title": "...", "kind": "work", "persona": "developer", "status": "completed",
+    "result": "로그인 버튼과 콜백 라우트를 넣었다", "commits": ["9f8e7d6"]}],
+ "input": null,
+ "at": "2026-12-16T06:10:00+09:00"}
+```
+
+| Key | How to read it |
+|---|---|
+| `event` | `tree.completed` or `tree.input_required` |
+| `status` | The tree status at the time of sending |
+| `id` | The delivery id. For completion it is `<root hash>-done`, and for waiting on an answer it is `<root hash>-input-<that ticket's hash>-<awaiting value>`. If the same notification arrives twice, this value is the same, so the receiving side filters on it |
+| `nodes` | For each ticket in the tree: hash, title, `kind`, `persona`, status, `result` (the first line of `## 결과`, up to 120 characters), and `commits` (that ticket's commits, up to 5) |
+| `input` | `{hash, question}` for `tree.input_required`: the stopped ticket and the title of its last `## 질문 n`. `null` in a completion notification |
+
+When you receive a waiting-for-answer notification, answer with `ticket_answer` as described in
+[Handing answers to another agent](#handing-answers-to-another-agent). Once the answer is attached, that
+ticket runs again, and when the tree finishes a completion notification is sent.
+
+#### Receiving it through a Remote scheduled task
+
+For the session that handed work over on claude.ai to receive the result directly, use one scheduled task
+as the receiving end.
+
+1. In Claude Code, create a scheduled task with `/schedule`. In the prompt, write what to do when a notification arrives. For example:
+   > When a dira notification arrives, look at the `delivery:` line and ignore it if you have already handled that value. For `tree.completed`, summarize the result of each node, and for `tree.input_required`, show me the question.
+2. Call Claude Code's `RemoteTrigger` tool with `action: list` to find that task's id. It starts with `trig_`.
+3. Put `trigger:<that id>` in the `notify` of `ticket_create`.
+
+For every notification, the app starts `claude -p --model haiku` on this Mac, and that session runs the
+scheduled task with `RemoteTrigger`'s `run`. So Claude Code on this Mac must be signed in with a personal
+account, and each notification uses one haiku call on that account. In the scheduled task's session, the
+notification text arrives inside a `<routine-fire-payload>` block.
+
+```text
+[dira] tree.completed caff757c 가입 화면에 소셜 로그인 버튼을 단다
+- caff757c pm completed 작업 티켓 둘로 나눴다
+- 1b2c3d4e developer completed 로그인 버튼과 콜백 라우트를 넣었다
+delivery: caff757c-done
+{"id": "caff757c-done", "event": "tree.completed", ...}
+```
+
+The first line is the event and the root, then one line per ticket, and the JSON above follows the
+`delivery:` line. Running a scheduled task has no mechanism to prevent duplicates, so if a request is sent
+again without a response having been received, the same notification can arrive twice. Have the receiving
+prompt filter on the `delivery:` value.
+
+#### Receiving it through a webhook
+
+The JSON above is sent as the body in a `POST` to the webhook address. Five headers are attached.
+
+| Header | Value |
+|---|---|
+| `Content-Type` | `application/json` |
+| `X-Dira-Event` | The same value as `event` |
+| `X-Dira-Delivery` | The delivery id (the same value as `id`) |
+| `X-Dira-Timestamp` | The send time (Unix seconds) |
+| `X-Dira-Signature` | `sha256=<hex>`. The HMAC-SHA256 of `<X-Dira-Timestamp>.<body bytes>` |
+
+The signing key is `secret` (a 64-character hex string) in `~/.config/dira/notify.json`. The app creates it
+when it first sends a notification and sets the file permissions to 0600. Copy this value to the receiving
+server and recompute the signature for every request to compare.
+
+```python
+import hashlib, hmac
+
+def verify(secret: str, headers, body: bytes) -> bool:
+    msg = headers["X-Dira-Timestamp"].encode() + b"." + body
+    want = "sha256=" + hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, headers["X-Dira-Signature"])
+```
+
+Use the body exactly as the bytes you received. If you parse the JSON and serialize it again, the signature
+will not match. A reply with 2xx within 10 seconds counts as delivered. If the same `X-Dira-Delivery`
+arrives again, do not process it and just return 2xx.
+
+#### When no notification arrives
+
+If you give `tree: true` to `ticket_status` or `ticket_wait`, the result gets `tree: {status, nodes, notify}`
+attached. In that case `ticket_wait` returns when the tree status differs from `since`.
+
+```json
+{"hash": "caff757c", "tree": true}
+```
+
+`tree.notify` is the record of attempts made for that root, and one line is one attempt. The record is also
+in `notify/<root hash>.log` at the queue root.
+
+```text
+2026-12-16T06:10:03+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 1/5 HTTP 401
+2026-12-16T06:10:04+09:00 caff757c-done webhook:example.com ok
+2026-12-16T06:11:05+09:00 caff757c-done trigger:trig_01AbCdEfGh ok
+```
+
+For webhooks only the host is written, because the path and query of the address may contain a secret. Read
+the record and sort the cause out like this.
+
+| What you see | Cause and what to do |
+|---|---|
+| `tree.status` is `working` | The tree has not finished yet. Look in `nodes` for tickets that are `working` |
+| `tree.status` is `completed` but `notify` is empty | The app is off or has just started. If you keep the app on, it is sent about a minute later |
+| `fail n/5` | Sending failed. A short reason is attached at the end of the line. It is sent again after 1 minute, 5 minutes, 30 minutes, and 2 hours |
+| `giveup` | It failed five times and that notification stopped. It is not sent again, so read the result yourself with `ticket_status` |
+
+If the trigger side fails with `HTTP 401`, it is often because `claude` on this Mac is not signed in with a
+personal account. Start `claude` once in a shell and check the sign-in state. If the record says `ok` but you
+see nothing on the scheduled task side, call `RemoteTrigger` in Claude Code with `action: list_runs` and
+that task's id to look at recent runs.
+
+Even without `tree`, for a `request` ticket or a ticket that has follow-ups, the `ticket_status` result
+carries one extra field, `tree_status`. If `status` is `completed` but `tree_status` is `working`, the work
+it was split into is still running.
+
 ### Handing project registration and settings to another agent
 
 The app's project list and settings can be changed over MCP too. The tools write the same files the
