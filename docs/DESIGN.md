@@ -9097,13 +9097,13 @@ claude.ai 프로젝트 스레드(클라우드 세션)가 dira에 티켓을 맡�
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P626-1 | 결정 1, 2, 10: `mcp_tools.py`의 `ticket_tree`, `ticket_create`의 `notify` 검사와 fm 쓰기, `ticket_status` - `ticket_wait`의 `tree`와 `tree_status` + 테스트 | developer | - | 발행 대기 |
-| P626-2 | 결정 3 - 8: `notify.py`(판정 - 웹훅 - trigger - 로그 - 재시도 - 잠금), `stage.sh` 묶음 목록, `test_notify.py` | developer | P626-1 | 발행 대기 |
-| P626-3 | 결정 9: 앱 박동이 60초마다 `notify.py tick`을 띄운다 + 테스트 | developer | P626-2 | 발행 대기 |
-| P626-4 | 결정 11: 티켓 만들기 폼의 `알림 받을 곳` 칸 + i18n + 테스트 | developer | - | 발행 대기 |
-| P626-5 | 매뉴얼 `apps/teams/docs/mcp.md`에 "끝나면 알림 받기" 절(한국어) | writer | P626-1 | 발행 대기 |
-| P626-6 | P626-5의 영어판 `apps/teams/en/docs/mcp.md` | translator | P626-5 | 발행 대기 |
-| P626-7 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P626-3, P626-4 | 발행 대기 |
+| P626-1 | 결정 1, 2, 10: `mcp_tools.py`의 `ticket_tree`, `ticket_create`의 `notify` 검사와 fm 쓰기, `ticket_status` - `ticket_wait`의 `tree`와 `tree_status` + 테스트 | developer | - | 발행 `5fedfd78` |
+| P626-2 | 결정 3 - 8: `notify.py`(판정 - 웹훅 - trigger - 로그 - 재시도 - 잠금), `stage.sh` 묶음 목록, `test_notify.py` | developer | P626-1 | 발행 `026d0565` |
+| P626-3 | 결정 9: 앱 박동이 60초마다 `notify.py tick`을 띄운다 + 테스트 | developer | P626-2 | 발행 `ffcf4b2d` |
+| P626-4 | 결정 11: 티켓 만들기 폼의 `알림 받을 곳` 칸 + i18n + 테스트 | developer | - | 발행 `9b0ce89d` |
+| P626-5 | 매뉴얼 `apps/teams/docs/mcp.md`에 "끝나면 알림 받기" 절(한국어) | writer | P626-1 | 발행 `820cd6af` |
+| P626-6 | P626-5의 영어판 `apps/teams/en/docs/mcp.md` | translator | P626-5 | 발행 `8fa61b95` |
+| P626-7 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P626-3, P626-4 | 발행 `9158c22c` |
 
 P626-2가 P626-1에 걸린 이유는 `ticket_tree`를 가져다 쓰기 때문이고, P626-3은 부를 `notify.py`가 있어야 한다. P626-5는 인자 이름과
 결과 모양이 코드에 들어간 뒤에 써야 매뉴얼이 실제와 맞는다. 매뉴얼의 독자는 MCP로 티켓을 맡기는 사람과 에이전트 세션이고, 그 절을 읽고 나면
