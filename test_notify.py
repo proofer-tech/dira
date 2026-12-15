@@ -1,0 +1,137 @@
+"""notify.py 검증 (P626-2): 로컬 HTTP 서버, 500 재시도와 giveup, 가짜 claude."""
+import glob
+import hashlib
+import hmac
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+tmp = tempfile.mkdtemp()
+home = os.path.join(tmp, "home")
+root = os.path.join(tmp, "q", ".dira")
+os.makedirs(home)
+os.makedirs(os.path.join(root, "tickets"))
+got, code = [], [200]
+
+
+class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        got.append((dict(self.headers), self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send_response(code[0])
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+srv = HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = "webhook:http://127.0.0.1:%d/h" % srv.server_port
+T0 = 1_800_000_000
+
+
+def tick(at, **extra):
+    env = dict(os.environ, HOME=home, DIRA_NOTIFY_NOW=str(at), **extra)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "notify.py"), "tick", root], env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r
+
+
+def put(name, fm, body=""):
+    with open(os.path.join(root, "tickets", name + ".md"), "w", encoding="utf-8") as f:
+        f.write("---\n" + "".join("%s: %s\n" % kv for kv in fm.items()) + "---\n\n" + body + "\n")
+
+
+def mv(a, b):
+    os.rename(os.path.join(root, "tickets", a + ".md"), os.path.join(root, "tickets", b + ".md"))
+
+
+def snap():
+    return {p: open(p, "rb").read() for p in glob.glob(os.path.join(root, "tickets", "*"))}
+
+
+def log(h="aaaaaaa1"):
+    try:
+        return open(os.path.join(root, "notify", h + ".log"), encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+
+
+put("aaaaaaa1.wip", {"ticket": "aaaaaaa1", "title": "R", "kind": "request", "persona": "pm", "notify": URL})
+tick(T0)
+assert not got, "트리가 안 끝났으니 안 보낸다"
+mv("aaaaaaa1.wip", "aaaaaaa1.done")
+tick(T0)
+tick(T0 + 5)
+assert len(got) == 1, got
+hd, body = got[0]
+sec = json.load(open(os.path.join(home, ".config", "dira", "notify.json")))["secret"]
+assert len(sec) == 64 and oct(os.stat(os.path.join(home, ".config", "dira", "notify.json")).st_mode & 0o777) == "0o600"
+want = hmac.new(sec.encode(), hd["X-Dira-Timestamp"].encode() + b"." + body, hashlib.sha256).hexdigest()
+assert hd["X-Dira-Signature"] == "sha256=" + want, hd
+assert hd["X-Dira-Event"] == "tree.completed" and hd["X-Dira-Delivery"] == "aaaaaaa1-done", hd
+p = json.loads(body)
+assert {"id", "event", "queue", "root", "status", "nodes", "input", "at"} <= set(p) and p["status"] == "completed", p
+assert len(log()) == 1 and log()[0].split()[1:4] == ["aaaaaaa1-done", "webhook:127.0.0.1", "ok"], log()
+
+# input_required: (노드, awaiting)마다 한 번, awaiting이 바뀌면 다시
+del got[:]
+put("bbbbbbb1.wip", {"ticket": "bbbbbbb1", "title": "R2", "kind": "request", "persona": "pm", "notify": URL})
+mv("bbbbbbb1.wip", "bbbbbbb1")
+put("ccccccc1", {"ticket": "ccccccc1", "title": "C", "kind": "work", "persona": "developer", "req": "bbbbbbb1",
+                 "awaiting": "ddddddd1", "deps": "ddddddd1"}, "## 질문 1\n\n### 1. 뭘 할까\n- (a) 가\n- (b) 나")
+put("ddddddd1", {"ticket": "ddddddd1", "title": "X", "kind": "work", "persona": "developer"})
+tick(T0 + 10)
+tick(T0 + 20)
+assert len(got) == 1 and got[0][0]["X-Dira-Event"] == "tree.input_required", got
+assert got[0][0]["X-Dira-Delivery"] == "bbbbbbb1-input-ccccccc1-ddddddd1"
+assert json.loads(got[0][1])["input"] == {"hash": "ccccccc1", "question": "질문 1"}, got[0][1]
+put("ccccccc1", {"ticket": "ccccccc1", "title": "C", "kind": "work", "persona": "developer", "req": "bbbbbbb1",
+                 "awaiting": "ddddddd2", "deps": "ddddddd2"}, "## 질문 1\n\n### 1. 뭘 할까\n- (a) 가")
+put("ddddddd2", {"ticket": "ddddddd2", "title": "X", "kind": "work", "persona": "developer"})
+tick(T0 + 30)
+assert len(got) == 2 and got[1][0]["X-Dira-Delivery"] == "bbbbbbb1-input-ccccccc1-ddddddd2", got
+
+# 500: 재시도 간격과 giveup. 티켓 파일은 안 바뀐다
+put("eeeeeee1.done", {"ticket": "eeeeeee1", "title": "E", "kind": "work", "persona": "developer", "notify": URL})
+code[0] = 500
+before, n0 = snap(), len(got)
+L = lambda: log("eeeeeee1")
+tick(T0 + 100)
+assert len(got) == n0 + 1 and L()[-1].split()[3:5] == ["fail", "1/5"], L()
+tick(T0 + 130)
+assert len(got) == n0 + 1, "1분 전엔 안 보낸다"
+for dt, want_n in ((161, "2/5"), (161 + 299, None), (161 + 301, "3/5"), (161 + 301 + 1801, "4/5")):
+    tick(T0 + 100 + dt)
+    if want_n:
+        assert L()[-1].split()[4] == want_n, (dt, L())
+    else:
+        assert len(L()) == 2, L()
+tick(T0 + 100 + 161 + 301 + 1801 + 7201)
+assert L()[-1].split()[3] == "giveup" and len(L()) == 5, L()
+n = len(got)
+tick(T0 + 10_000_000)
+assert len(got) == n and len(L()) == 5, "giveup 뒤로는 안 보낸다"
+assert snap() == before, "티켓 파일이 바뀌었다"
+
+# trigger: 가짜 claude
+def fakeclaude(out):  # env -i라 환경변수가 안 넘어간다. 출력을 스크립트에 박는다
+    f = os.path.join(tmp, "fake-" + out.replace(" ", ""))
+    open(f, "w").write("#!/bin/sh\ncat > \"%s/stdin\"\necho \"%s\"\n" % (tmp, out))
+    os.chmod(f, 0o755)
+    return f
+put("fffffff1.done", {"ticket": "fffffff1", "title": "F", "kind": "work", "persona": "developer",
+                      "notify": "trigger:trig_abc12345"})
+F = lambda: log("fffffff1")
+tick(T0 + 200, DIRA_NOTIFY_CLAUDE=fakeclaude("HTTP 401"))
+assert F()[-1].split()[2:5] == ["trigger:trig_abc12345", "fail", "1/5"], F()
+stdin = open(os.path.join(tmp, "stdin"), encoding="utf-8").read()
+assert "trig_abc12345" in stdin and "delivery: fffffff1-done" in stdin, stdin
+tick(T0 + 300, DIRA_NOTIFY_CLAUDE=fakeclaude("HTTP 200"))
+assert F()[-1].split()[3] == "ok", F()
+print("P626-2 ok")
