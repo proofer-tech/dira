@@ -169,3 +169,33 @@ test("recordResumeEvent — 머신 전체 상한 200건, 넘치면 `to`가 이�
   assert.strictEqual(keys.length, 200);
   assert.strictEqual(keys[0], 5 * 1_000_000 + 1_000); // 가장 이른 5개(i=0..4)가 버려졌다
 });
+
+test("notifyBeat - 4박마다 한 번, 앞 실행이 살아 있으면 건너뛰고, 실패가 박동을 안 멈춘다 (P626-3)", async () => {
+  const { notifyBeat, resetNotifyForTest } = await import("./machine-state.ts");
+  resetNotifyForTest();
+  const calls: string[] = [];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  const deps = {
+    roots: async () => ["/a/.dira", "/b/.dira"],
+    run: (root: string) => {
+      calls.push(root);
+      if (root === "/a/.dira") return gate; // a는 계속 살아 있다
+      return Promise.reject(new Error("exit 1")); // b는 실패한다
+    },
+  };
+  const first = await notifyBeat(deps); // 1박: 띄운다
+  assert.deepStrictEqual(calls, ["/a/.dira", "/b/.dira"]);
+  await Promise.all([first[1]]); // b 실패는 삼켜진다
+  for (let i = 0; i < 3; i++) assert.deepStrictEqual(await notifyBeat(deps), []); // 2-4박: 안 띄운다
+  assert.strictEqual(calls.length, 2);
+  const fifth = await notifyBeat(deps); // 5박: a는 아직 살아 있어 건너뛰고 b만 다시
+  assert.deepStrictEqual(calls.slice(2), ["/b/.dira"]);
+  await Promise.all(fifth);
+  release();
+  await first[0];
+  // 소유자가 아니면 tickOnce가 notifyBeat를 부르지 않는다 - 호출 자리가 `if (nowOwner)` 안인지 확인
+  const src = readFileSync(new URL("./machine-state.ts", import.meta.url), "utf8");
+  const owner = src.indexOf("if (nowOwner) {");
+  assert.ok(owner > 0 && src.indexOf("await notifyBeat();") > owner);
+});

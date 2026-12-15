@@ -5,9 +5,11 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import os from "node:os";
 import { promisify } from "node:util";
 import { migrateSchedulesToCommands, runSchedules } from "./home-session.ts";
 import { localDir } from "./paths.ts";
+import { readProjects } from "./projects.ts";
 import { selfishHeartbeat } from "./selfish-server.ts";
 import { webhookTick } from "./webhook.ts";
 import { readAlerts, writeAlerts } from "./workers.ts";
@@ -175,6 +177,50 @@ async function boottimeMs(): Promise<number | null> {
   }
 }
 
+// P626 결정 9 - 소유자 박 4번(약 60초)마다 등록 프로젝트마다 `notify.py tick`을 자식으로 띄운다.
+// 박동은 기다리지 않고, 앞 실행이 살아 있는 프로젝트는 건너뛴다. 실패는 삼킨다(알림이 박동을 멈추면 안 된다).
+export const NOTIFY_EVERY = 4;
+const notifyRunning = new Set<string>();
+let notifyBeats = 0;
+
+export type NotifyDeps = {
+  roots: () => Promise<string[]>;
+  run: (root: string) => Promise<unknown>;
+};
+
+const defaultNotifyDeps: NotifyDeps = {
+  roots: async () => (await readProjects()).map((p) => p.root),
+  // bin은 TICKET_LOCAL을 안 탄다(home-session.ts의 dira_env.py와 같은 자리)
+  run: (root) =>
+    execFileP("python3", [path.join(os.homedir(), ".config", "dira", "bin", "engines", "notify.py"), "tick", root], {
+      timeout: 600_000,
+    }),
+};
+
+export function resetNotifyForTest(): void {
+  notifyRunning.clear();
+  notifyBeats = 0;
+}
+
+/** 소유자인 박마다 한 번 부른다. 띄운 실행이 끝나기를 기다리지 않는다(테스트는 반환값으로 기다린다). */
+export async function notifyBeat(deps: NotifyDeps = defaultNotifyDeps): Promise<Promise<unknown>[]> {
+  notifyBeats += 1;
+  if ((notifyBeats - 1) % NOTIFY_EVERY !== 0) return [];
+  const roots = await deps.roots().catch(() => [] as string[]);
+  const started: Promise<unknown>[] = [];
+  for (const root of roots) {
+    if (notifyRunning.has(root)) continue;
+    notifyRunning.add(root);
+    started.push(
+      Promise.resolve()
+        .then(() => deps.run(root))
+        .catch((e: Error) => console.error(`[dira] notify tick 실패: ${root} ${e.message}`))
+        .finally(() => notifyRunning.delete(root)),
+    );
+  }
+  return started;
+}
+
 type LiveState = {
   offline: OfflineTally;
   resume: ResumeEvent | null;
@@ -217,6 +263,7 @@ async function tickOnce(): Promise<void> {
     // §0-10 §답변 대기가 앱 밖으로 나간다 — 같은 이유로 새 타이머 0. 주소가 없으면 `webhookTick`이
     // 그 자리에서 돌아온다(큐를 안 훑는다).
     await webhookTick(now, justRegainedOwnership);
+    await notifyBeat();
   }
 }
 
