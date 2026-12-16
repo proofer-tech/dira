@@ -280,3 +280,117 @@ def handle(root, persona, body, version_header=None):
         return err(e.code, e.msg)
     except M.ToolError as e:
         return err(-32603, str(e))
+
+
+# ---------------------------------------------------------------- 바깥 에이전트에게 맡기기 (결정 8)
+
+TIMEOUT = 30
+
+
+class CliError(Exception):
+    pass
+
+
+def _http(url, body, token, ver):
+    import json
+    import urllib.error
+    import urllib.request
+    h = {"Accept": "application/json"}
+    if body is not None:
+        h["Content-Type"] = "application/json"
+    if ver == V1:
+        h["A2A-Version"] = V1
+    if token:
+        h["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(url, None if body is None else json.dumps(body).encode(), h)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise CliError("HTTP %s: %s" % (e.code, url))
+    except (urllib.error.URLError, OSError) as e:
+        raise CliError("응답이 없습니다(%s초 제한): %s" % (TIMEOUT, getattr(e, "reason", e)))
+    except ValueError:
+        raise CliError("JSON이 아닌 응답입니다: %s" % url)
+
+
+def _endpoint(card):
+    """카드 -> (끝점 URL, 판). v1.0 JSONRPC 끝점이 있으면 v1.0, 아니면 `url`과 v0.3."""
+    for i in card.get("supportedInterfaces") or []:
+        if isinstance(i, dict) and i.get("url") and str(i.get("protocolBinding", "JSONRPC")).upper() == "JSONRPC" \
+                and str(i.get("protocolVersion", "")).startswith("1."):
+            return i["url"], V1
+    if card.get("url"):
+        return card["url"], V03
+    raise CliError("카드에 끝점이 없습니다")
+
+
+def _norm(task):
+    """Task(dict) -> {task_id, context_id, state, text}. 상태는 v0.3 표기(input-required)로 맞춘다."""
+    if not isinstance(task, dict) or "id" not in task:
+        raise CliError("작업이 아닌 응답입니다")
+    st = task.get("status") or {}
+    state = str(st.get("state", "")).replace("TASK_STATE_", "").lower().replace("_", "-")
+
+    def txt(parts):
+        return "\n".join(p["text"] for p in parts or [] if isinstance(p, dict) and isinstance(p.get("text"), str))
+    texts = [txt(a.get("parts")) for a in task.get("artifacts") or [] if isinstance(a, dict)]
+    text = "\n".join(t for t in texts if t) or txt((st.get("message") or {}).get("parts"))
+    return {"task_id": task["id"], "context_id": task.get("contextId", ""), "state": state, "text": text}
+
+
+def call(card_url, method_v1, method_v03, params, token):
+    card = _http(card_url, None, token, V03)
+    url, ver = _endpoint(card)
+    body = {"jsonrpc": "2.0", "id": 1, "method": method_v1 if ver == V1 else method_v03, "params": params(ver)}
+    res = _http(url, body, token, ver)
+    if isinstance(res, dict) and res.get("error"):
+        raise CliError("A2A 오류 %s: %s" % (res["error"].get("code"), res["error"].get("message")))
+    r = res.get("result") if isinstance(res, dict) else None
+    return _norm(r.get("task") if isinstance(r, dict) and "task" in r else r)
+
+
+def cli(argv):
+    import argparse
+    import json
+    ap = argparse.ArgumentParser(prog="a2a.py")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("send")
+    s.add_argument("card")
+    s.add_argument("text")
+    s.add_argument("--task")
+    g = sub.add_parser("get")
+    g.add_argument("card")
+    g.add_argument("task")
+    for p in (s, g):
+        p.add_argument("--token-env")
+    a = ap.parse_args(argv)
+    token = None
+    if a.token_env:
+        token = os.environ.get(a.token_env)
+        if not token:
+            print("환경변수 %s가 비어 있습니다" % a.token_env, file=sys.stderr)
+            return 1
+    try:
+        if a.cmd == "send":
+            def params(ver):
+                v1 = ver == V1
+                m = {"messageId": "m-" + os.urandom(4).hex(), "role": "ROLE_USER" if v1 else "user",
+                     "parts": [{"text": a.text} if v1 else {"kind": "text", "text": a.text}]}
+                if not v1:
+                    m["kind"] = "message"
+                if a.task:
+                    m["taskId"] = a.task
+                return {"message": m}
+            out = call(a.card, "SendMessage", "message/send", params, token)
+        else:
+            out = call(a.card, "GetTask", "tasks/get", lambda ver: {"id": a.task}, token)
+    except CliError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli(sys.argv[1:]))

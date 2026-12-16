@@ -114,4 +114,90 @@ assert rpc("developer", "Nope", {})["error"]["code"] == -32601
 assert rpc("developer", "SendStreamingMessage", msg("x"))["error"]["code"] == -32004
 assert rpc("developer", "tasks/pushNotificationConfig/set", {})["error"]["code"] == -32003
 assert a2a.handle(root, "developer", {"id": 1}, "1.0")["error"]["code"] == -32600
+
+# 6. 바깥 에이전트 CLI (결정 8): 가짜 서버 v1.0 / v0.3, 토큰, 500, 시간 초과
+import io
+import json
+import threading
+import time
+from contextlib import redirect_stdout, redirect_stderr
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+seen = []
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _j(self, obj, code=200):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        port = self.server.server_port
+        if self.path == "/v1/card":
+            self._j({"supportedInterfaces": [{"url": "http://127.0.0.1:%d/v1/rpc" % port, "protocolBinding": "JSONRPC",
+                                              "protocolVersion": "1.0"}]})
+        elif self.path == "/v03/card":
+            self._j({"url": "http://127.0.0.1:%d/v03/rpc" % port, "protocolVersion": "0.3.0"})
+        elif self.path == "/500/card":
+            self._j({"url": "http://127.0.0.1:%d/500/rpc" % port})
+        elif self.path == "/slow/card":
+            time.sleep(3)
+            try:
+                self._j({})
+            except OSError:
+                pass
+        else:
+            self._j({}, 404)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        seen.append((self.path, body["method"], self.headers.get("Authorization"), self.headers.get("A2A-Version")))
+        if self.path.startswith("/500"):
+            return self._j({}, 500)
+        v1 = self.path.startswith("/v1")
+        if body["method"] in ("SendMessage", "message/send"):
+            st = "TASK_STATE_WORKING" if v1 else "working"
+            t = {"id": "t1", "contextId": "c1", "status": {"state": st}}
+        else:
+            part = {"text": "끝"} if v1 else {"kind": "text", "text": "끝"}
+            t = {"id": body["params"]["id"], "contextId": "c1",
+                 "status": {"state": "TASK_STATE_COMPLETED" if v1 else "completed"}, "artifacts": [{"parts": [part]}]}
+        self._j({"jsonrpc": "2.0", "id": 1, "result": {"task": t} if v1 else t})
+
+
+srv = HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = "http://127.0.0.1:%d" % srv.server_port
+
+
+def run(*argv):
+    o, er = io.StringIO(), io.StringIO()
+    with redirect_stdout(o), redirect_stderr(er):
+        rc = a2a.cli(list(argv))
+    return rc, o.getvalue(), er.getvalue()
+
+
+os.environ["TOK"] = "s3cret"
+rc, out, _ = run("send", base + "/v1/card", "안녕", "--token-env", "TOK")
+assert rc == 0 and json.loads(out) == {"task_id": "t1", "context_id": "c1", "state": "working", "text": ""}, out
+assert seen[-1] == ("/v1/rpc", "SendMessage", "Bearer s3cret", "1.0"), seen[-1]
+rc, out, _ = run("send", base + "/v03/card", "안녕")
+assert rc == 0 and json.loads(out)["state"] == "working" and out.count("\n") == 1, out
+assert seen[-1] == ("/v03/rpc", "message/send", None, None), seen[-1]
+rc, out, _ = run("get", base + "/v1/card", "t9")
+assert json.loads(out) == {"task_id": "t9", "context_id": "c1", "state": "completed", "text": "끝"}, out
+rc, out, _ = run("get", base + "/v03/card", "t9")
+assert seen[-1][1] == "tasks/get" and json.loads(out)["text"] == "끝", out
+rc, out, err = run("get", base + "/500/card", "t9")
+assert rc == 1 and out == "" and err.count("\n") == 1 and "500" in err, (rc, err)
+a2a.TIMEOUT = 1
+rc, out, err = run("get", base + "/slow/card", "t9")
+assert rc == 1 and err.count("\n") == 1, (rc, err)
+srv.shutdown()
 print("test_a2a OK")
