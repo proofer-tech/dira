@@ -489,9 +489,16 @@ def make_handler(token):
                 return self.send(405, b'{"error":"method not allowed"}')
             if not self.guard():
                 return
-            host = self.headers.get("Host") or "127.0.0.1"
-            # ponytail: 요청 Host 기준 주소. 터널 공개 주소 머리는 P627-3에서 받는다
-            base = "http://%s/a2a" % host
+            # 터널이 단 머리(밖에서 단 것은 지운다)가 있으면 공개 주소 기준, 없으면 Host 기준
+            pub = (self.headers.get("X-Dira-Public-Url") or "").rstrip("/")
+            oauth = None
+            if pub:
+                base = pub + "/a2a"
+                if "/t/" in pub:
+                    origin, tid = pub.split("/t/", 1)
+                    oauth = "%s/.well-known/oauth-authorization-server/t/%s" % (origin, tid.split("/")[0])
+            else:
+                base = "http://%s/a2a" % (self.headers.get("Host") or "127.0.0.1")
             if route[0] == "list":
                 out = []
                 try:
@@ -509,7 +516,7 @@ def make_handler(token):
                 return self.json_out(200, out)
             t = self.a2a_target(route)
             if t:
-                self.json_out(200, a2a.agent_card(t[0], t[1], t[2], "%s/%s" % (base, route[1])))
+                self.json_out(200, a2a.agent_card(t[0], t[1], t[2], "%s/%s" % (base, route[1]), oauth))
 
         def post_a2a(self, route):
             n = int(self.headers.get("Content-Length") or 0)

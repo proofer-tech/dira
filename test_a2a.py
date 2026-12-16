@@ -152,6 +152,13 @@ try:
     code, lst = http("GET", "/a2a")
     assert code == 200 and sorted(x["persona"] for x in lst) == ["developer", "pm"], lst
     assert lst[0]["card_url"].endswith("/a2a/proj/developer/.well-known/agent-card.json") or lst[0]["persona"] == "developer"
+    ph = {"X-Dira-Public-Url": "https://pub.example/t/abc123"}
+    code, card = http("GET", cu, hdr=ph)
+    assert card["url"] == "https://pub.example/t/abc123/a2a/proj/developer", card["url"]
+    assert card["supportedInterfaces"][0]["url"] == card["url"], card
+    assert card["securitySchemes"]["oauth"]["oauth2SecurityScheme"]["oauth2MetadataUrl"] == "https://pub.example/.well-known/oauth-authorization-server/t/abc123", card
+    assert http("GET", "/a2a", hdr=ph)[1][0]["card_url"].startswith("https://pub.example/t/abc123/a2a/proj/"), "list"
+    assert card["url"] != http("GET", cu)[1]["url"] and "oauth" not in http("GET", cu)[1]["securitySchemes"]
     assert http("GET", "/a2a/nope/developer/.well-known/agent-card.json")[0] == 404
     assert http("GET", "/a2a/proj/ghost/.well-known/agent-card.json")[0] == 404
     assert http("GET", "/a2a/proj/developer")[0] == 405 and http("GET", "/mcp")[0] == 405 and http("GET", "/x")[0] == 405
