@@ -159,6 +159,22 @@ def _in_tree(root, persona, h):
     return None
 
 
+def _root_of(root, h):
+    """req:를 끝까지 거슬러 올라간 뿌리 해시. 없으면 h."""
+    T, seen = M._tickets(), set()
+    while M.nfc(h) not in seen and len(seen) < M.TREE_MAX:
+        seen.add(M.nfc(h))
+        try:
+            fm = T.read_fm(M._ticket_state(root, h)[1])[0]
+        except (M.ToolError, OSError, UnicodeDecodeError):
+            break
+        r = M._unq(fm.get("req"))
+        if not r or r == h:
+            break
+        h = r
+    return h
+
+
 def _owned(root, persona, h):
     """결정 6: 이 큐에 있고, 티켓 persona가 경로의 페르소나이거나 그 페르소나 트리 안이어야 한다. -> 뿌리 해시."""
     try:
@@ -167,7 +183,7 @@ def _owned(root, persona, h):
     except (M.ToolError, OSError, UnicodeDecodeError):
         raise RpcError(-32001, "작업이 없습니다: %s" % h)
     if M._tickets().persona_of(fm) == persona:
-        return h
+        return _root_of(root, h)
     r = _in_tree(root, persona, h)
     if r:
         return r

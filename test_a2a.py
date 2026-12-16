@@ -105,8 +105,18 @@ e = rpc("developer", "SendMessage", msg("답", taskId="ffffffff"))
 assert e["error"]["code"] == -32001, e
 r = rpc("pm", "SendMessage", msg("(a) 엔진만으로 가자", taskId="cccc0003"))
 assert "result" in r, r  # pm 트리 안 노드이므로 pm 끝점에서도 답할 수 있다
+assert r["result"]["task"]["contextId"] == "aaaa0001", r  # 결정 4: contextId는 뿌리
 ans = os.path.join(T, "dddd0004.done.md")
 assert os.path.isfile(ans) and "(a) 엔진만으로 가자" in open(ans).read()
+
+# 4b. 노드 페르소나가 끝점 페르소나와 같아도 contextId는 뿌리, id도 뿌리다(GetTask(뿌리)와 같은 작업)
+put("gggg0007.wip.md", {"ticket": "gggg0007", "persona": "developer"}, "## Goal\nx\n")
+put("hhhh0008.md", {"ticket": "hhhh0008", "persona": "developer", "req": "gggg0007", "awaiting": "abcd0009", "deps": "[abcd0009]"}, "## Goal\nx\n\n" + Q)
+r = rpc("developer", "SendMessage", msg("(b)", taskId="hhhh0008"))
+assert "result" in r, r
+r = r["result"]["task"]
+assert r["contextId"] == "gggg0007" and r["id"] == "gggg0007", r
+assert rpc("developer", "GetTask", {"id": "gggg0007"})["result"]["task"]["contextId"] == "gggg0007"
 
 # 5. 다른 페르소나의 티켓과 오류
 put("eeee0005.md", {"ticket": "eeee0005", "persona": "qa"}, "x\n")
