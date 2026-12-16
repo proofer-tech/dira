@@ -42,6 +42,7 @@ New here? Read the four below in order. By the time you finish them, dira is alr
 - [Epics](/docs/epics)
 - [Authentication](/docs/auth)
 - [Engine MCP](/docs/mcp)
+- [A2A agents](/docs/a2a)
 - [Remote queue](/docs/remote)
 - [Working with colleagues](/docs/collaborate)
 
