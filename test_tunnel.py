@@ -138,6 +138,24 @@ class T(unittest.TestCase):
         self.assertEqual(tunnel.forward("mcp", "mcp", req("/mcp", query="key=k", headers={}))["status"], 201)
         self.assertEqual(Local.seen[-1][1], "/mcp")
 
+    def test_mcp_a2a_requires_auth_and_sends_public_url(self):
+        d = os.path.join(self.home, ".config", "dira")
+        t = tunnel.ensure_tunnel("mcp", "mcp"); self.static("pub")
+        os.makedirs(os.path.join(d, "run"), exist_ok=True); os.makedirs(os.path.join(d, "mcp"), exist_ok=True)
+        json.dump({"url": "http://127.0.0.1:%s/mcp" % self.lport()}, open(os.path.join(d, "run", "mcp.json"), "w"))
+        open(os.path.join(d, "mcp", "token"), "w").write("local-tok\n")
+        p = "/a2a/x/developer/.well-known/agent-card.json"
+        out = tunnel.forward("mcp", "mcp", req(p, method="GET", query="", body_b64="", headers={"Authorization": "Bearer pub", "X-Dira-Public-Url": "https://evil"}))
+        self.assertEqual(out["status"], 201)
+        m, path, h, _ = Local.seen[-1]
+        self.assertEqual(path, p)
+        self.assertEqual(h.get("X-Dira-Public-Url"), t["public_url"])
+        n = len(Local.seen)
+        for hd, q in (({}, ""), ({"Authorization": "Bearer wrong"}, ""), ({}, "key=wrong")):
+            out = tunnel.forward("mcp", "mcp", req(p, method="GET", query=q, body_b64="", headers=hd))
+            self.assertEqual(out["status"], 401)
+        self.assertEqual(len(Local.seen), n)  # 대상에 요청이 안 갔다
+
     def test_same_tunnel_id_on_restart(self):
         a = tunnel.ensure_tunnel("p2", "1")
         b = tunnel.ensure_tunnel("p2", "1")

@@ -897,6 +897,10 @@ def gate(name, req):
         mm = re.match(r"^Bearer (\S+)$", auth, re.I)
         return None if mm and valid_token(name, mm.group(1)) else deny_why("invalid bearer token", "bad bearer")
     if name == "mcp":
+        if path == "/a2a" or path.startswith("/a2a/"):  # P627: /a2a는 토큰 없이 통과하는 길이 없다
+            if "key" in q and valid_static(q["key"][0]):
+                return None
+            return deny_why("a2a requires a bearer token or ?key=", "a2a no auth")
         if "key" in q:  # 로그인 없음: URL 키. 헤더가 없을 때만 본다
             return None if valid_static(q["key"][0]) else deny_why("invalid key", "bad key")
         try:
@@ -1100,6 +1104,9 @@ def forward(name, target, req):
         for k in [k for k in headers if k.lower() in ("authorization", "origin")]:
             del headers[k]
         headers["Authorization"] = "Bearer " + tok
+        for k in [k for k in headers if k.lower().startswith("x-dira-")]:
+            del headers[k]  # 밖에서 단 x-dira-*는 믿지 않는다
+        headers["X-Dira-Public-Url"] = (read_json(tunnel_file(name)) or {}).get("public_url", "")  # P627: 카드 끝점의 기준
         u = urlsplit(url)
         full = "%s://%s%s" % (u.scheme, u.netloc, req["path"])
     elif name == "app":
