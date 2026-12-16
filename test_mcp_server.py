@@ -131,7 +131,7 @@ assert call("dispatch_now", worker="../x")[1], "worker 이름 검증"
 import shutil
 eng = os.path.join(tmp, "eng")
 os.makedirs(eng)
-for f in "mcp_server.py mcp_tools.py tickets.py graph.py learn.py remote.py ontology_read.py".split():
+for f in "mcp_server.py a2a.py mcp_tools.py tickets.py graph.py learn.py remote.py ontology_read.py".split():
     shutil.copy(os.path.join(HERE, f), eng)
 SERVER_SAVED, SERVER = SERVER, os.path.join(eng, "mcp_server.py")
 res, err = call("ticket_create", hash="a4a4a4a4", fm={**mk, "kind": "request"}, body="## Goal\nx")

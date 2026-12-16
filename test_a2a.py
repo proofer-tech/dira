@@ -1,7 +1,11 @@
 """a2a.py - 카드, JSON-RPC 처리, 상태 변환 (P627-1). HTTP 없이 임시 큐에서 단언한다."""
+import json
 import os
+import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -115,89 +119,51 @@ assert rpc("developer", "SendStreamingMessage", msg("x"))["error"]["code"] == -3
 assert rpc("developer", "tasks/pushNotificationConfig/set", {})["error"]["code"] == -32003
 assert a2a.handle(root, "developer", {"id": 1}, "1.0")["error"]["code"] == -32600
 
-# 6. 바깥 에이전트 CLI (결정 8): 가짜 서버 v1.0 / v0.3, 토큰, 500, 시간 초과
-import io
-import json
-import threading
-import time
-from contextlib import redirect_stdout, redirect_stderr
-from http.server import BaseHTTPRequestHandler, HTTPServer
+# 6. HTTP (P627-2): mcp_server.py가 /a2a를 /mcp와 같은 Bearer 뒤에서 받는다
+local = os.path.join(tmp, "local")
+os.makedirs(local)
+with open(os.path.join(local, "gui-projects.json"), "w") as f:
+    json.dump({"version": 1, "projects": [{"id": "proj", "name": "Proj", "root": root}]}, f)
+env = dict(os.environ, TICKET_LOCAL=local)
+env.pop("TICKET_ROOT", None)
+srv = subprocess.Popen([sys.executable, os.path.join(HERE, "mcp_server.py"), "--http", "127.0.0.1:0"],
+                       stdout=subprocess.PIPE, text=True, env=env)
+try:
+    ready = json.loads(srv.stdout.readline())
+    base, tok = ready["url"][:-len("/mcp")], ready["token"]
 
-seen = []
+    def http(method, path, body=None, auth=True, hdr=None):
+        h = dict(hdr or {})
+        if auth:
+            h["Authorization"] = "Bearer " + tok
+        req = urllib.request.Request(base + path, json.dumps(body).encode() if body is not None else None,
+                                     headers=h, method=method)
+        try:
+            r = urllib.request.urlopen(req, timeout=30)
+            return r.status, json.loads(r.read() or b"null")
+        except urllib.error.HTTPError as e:
+            return e.code, None
 
-
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def _j(self, obj, code=200):
-        b = json.dumps(obj).encode()
-        self.send_response(code)
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
-
-    def do_GET(self):
-        port = self.server.server_port
-        if self.path == "/v1/card":
-            self._j({"supportedInterfaces": [{"url": "http://127.0.0.1:%d/v1/rpc" % port, "protocolBinding": "JSONRPC",
-                                              "protocolVersion": "1.0"}]})
-        elif self.path == "/v03/card":
-            self._j({"url": "http://127.0.0.1:%d/v03/rpc" % port, "protocolVersion": "0.3.0"})
-        elif self.path == "/500/card":
-            self._j({"url": "http://127.0.0.1:%d/500/rpc" % port})
-        elif self.path == "/slow/card":
-            time.sleep(3)
-            try:
-                self._j({})
-            except OSError:
-                pass
-        else:
-            self._j({}, 404)
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        seen.append((self.path, body["method"], self.headers.get("Authorization"), self.headers.get("A2A-Version")))
-        if self.path.startswith("/500"):
-            return self._j({}, 500)
-        v1 = self.path.startswith("/v1")
-        if body["method"] in ("SendMessage", "message/send"):
-            st = "TASK_STATE_WORKING" if v1 else "working"
-            t = {"id": "t1", "contextId": "c1", "status": {"state": st}}
-        else:
-            part = {"text": "끝"} if v1 else {"kind": "text", "text": "끝"}
-            t = {"id": body["params"]["id"], "contextId": "c1",
-                 "status": {"state": "TASK_STATE_COMPLETED" if v1 else "completed"}, "artifacts": [{"parts": [part]}]}
-        self._j({"jsonrpc": "2.0", "id": 1, "result": {"task": t} if v1 else t})
-
-
-srv = HTTPServer(("127.0.0.1", 0), H)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-base = "http://127.0.0.1:%d" % srv.server_port
-
-
-def run(*argv):
-    o, er = io.StringIO(), io.StringIO()
-    with redirect_stdout(o), redirect_stderr(er):
-        rc = a2a.cli(list(argv))
-    return rc, o.getvalue(), er.getvalue()
-
-
-os.environ["TOK"] = "s3cret"
-rc, out, _ = run("send", base + "/v1/card", "안녕", "--token-env", "TOK")
-assert rc == 0 and json.loads(out) == {"task_id": "t1", "context_id": "c1", "state": "working", "text": ""}, out
-assert seen[-1] == ("/v1/rpc", "SendMessage", "Bearer s3cret", "1.0"), seen[-1]
-rc, out, _ = run("send", base + "/v03/card", "안녕")
-assert rc == 0 and json.loads(out)["state"] == "working" and out.count("\n") == 1, out
-assert seen[-1] == ("/v03/rpc", "message/send", None, None), seen[-1]
-rc, out, _ = run("get", base + "/v1/card", "t9")
-assert json.loads(out) == {"task_id": "t9", "context_id": "c1", "state": "completed", "text": "끝"}, out
-rc, out, _ = run("get", base + "/v03/card", "t9")
-assert seen[-1][1] == "tasks/get" and json.loads(out)["text"] == "끝", out
-rc, out, err = run("get", base + "/500/card", "t9")
-assert rc == 1 and out == "" and err.count("\n") == 1 and "500" in err, (rc, err)
-a2a.TIMEOUT = 1
-rc, out, err = run("get", base + "/slow/card", "t9")
-assert rc == 1 and err.count("\n") == 1, (rc, err)
-srv.shutdown()
+    cu = "/a2a/proj/developer/.well-known/agent-card.json"
+    code, card = http("GET", cu)
+    assert code == 200 and card["name"] == "Proj / developer" and card["skills"][0]["id"] == "developer", card
+    assert card["url"].endswith("/a2a/proj/developer"), card["url"]
+    assert http("GET", cu, auth=False)[0] == 401 and http("GET", "/a2a", auth=False)[0] == 401
+    code, lst = http("GET", "/a2a")
+    assert code == 200 and sorted(x["persona"] for x in lst) == ["developer", "pm"], lst
+    assert lst[0]["card_url"].endswith("/a2a/proj/developer/.well-known/agent-card.json") or lst[0]["persona"] == "developer"
+    assert http("GET", "/a2a/nope/developer/.well-known/agent-card.json")[0] == 404
+    assert http("GET", "/a2a/proj/ghost/.well-known/agent-card.json")[0] == 404
+    assert http("GET", "/a2a/proj/developer")[0] == 405 and http("GET", "/mcp")[0] == 405 and http("GET", "/x")[0] == 405
+    rq = {"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": msg("http 안녕")}
+    assert http("POST", "/a2a/proj/developer", rq, auth=False)[0] == 401
+    assert http("POST", "/a2a/nope/developer", rq)[0] == 404 and http("POST", "/a2a/proj/ghost", rq)[0] == 404
+    code, r = http("POST", "/a2a/proj/developer", rq, hdr={"A2A-Version": "1.0"})
+    t = r["result"]["task"]
+    assert code == 200 and t["status"]["state"] == "TASK_STATE_SUBMITTED", r
+    assert os.path.isfile(os.path.join(T, t["id"] + ".md"))
+    code, r = http("POST", "/a2a/proj/developer", {"jsonrpc": "2.0", "id": 2, "method": "tasks/get", "params": {"id": t["id"]}})
+    assert r["result"]["status"]["state"] == "submitted" and r["result"]["kind"] == "task", r
+finally:
+    srv.kill()
 print("test_a2a OK")

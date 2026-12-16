@@ -20,6 +20,7 @@ import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
+import a2a
 import mcp_tools
 
 PROTOCOL = "2025-06-18"
@@ -428,6 +429,21 @@ def origin_ok(origin):
     return u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")
 
 
+def a2a_route(path):
+    """P627 결정 1. 경로 -> ("list",) | ("card", 프로젝트 id, 페르소나) | ("rpc", 프로젝트 id, 페르소나) | None."""
+    parts = [x for x in path.split("?")[0].split("/")]
+    if parts[:2] != ["", "a2a"]:
+        return None
+    rest = parts[2:]
+    if rest in ([], [""]):
+        return ("list",)
+    if len(rest) == 2:
+        return ("rpc",) + tuple(rest)
+    if len(rest) == 4 and rest[2:] == [".well-known", "agent-card.json"]:
+        return ("card",) + tuple(rest[:2])
+    return None
+
+
 def make_handler(token):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -440,13 +456,83 @@ def make_handler(token):
             self.end_headers()
             self.wfile.write(body)
 
-        def do_POST(self):
+        def guard(self):
+            """/mcp와 /a2a가 같은 Bearer - Origin 검사를 쓴다. 통과하면 True."""
             auth = self.headers.get("Authorization", "")
             if not hmac.compare_digest(auth.encode(), ("Bearer " + token).encode()):
-                return self.send(401, b'{"error":"unauthorized"}')
+                self.send(401, b'{"error":"unauthorized"}')
+                return False
             origin = self.headers.get("Origin")
             if origin is not None and not origin_ok(origin):
-                return self.send(403, b'{"error":"forbidden origin"}')
+                self.send(403, b'{"error":"forbidden origin"}')
+                return False
+            return True
+
+        def json_out(self, code, obj):
+            self.send(code, json.dumps(obj, ensure_ascii=False).encode())
+
+        def a2a_target(self, route):
+            """(큐 루트, 프로젝트 이름, 페르소나) 또는 None(404를 이미 보냄)."""
+            try:
+                pr = next((x for x in mcp_tools.read_registry() if x.get("id") == route[1]), None)
+                root = mcp_tools.get_root({"root": pr.get("root")}) if pr else None
+            except mcp_tools.ToolError:
+                root = None
+            if not root or route[2] not in a2a.personas(root):
+                self.send(404, b'{"error":"not found"}')
+                return None
+            return root, pr.get("name") or pr["id"], route[2]
+
+        def do_GET(self):
+            route = a2a_route(self.path)
+            if not route or route[0] == "rpc":
+                return self.send(405, b'{"error":"method not allowed"}')
+            if not self.guard():
+                return
+            host = self.headers.get("Host") or "127.0.0.1"
+            # ponytail: 요청 Host 기준 주소. 터널 공개 주소 머리는 P627-3에서 받는다
+            base = "http://%s/a2a" % host
+            if route[0] == "list":
+                out = []
+                try:
+                    projects = mcp_tools.read_registry()
+                except mcp_tools.ToolError:
+                    projects = []
+                for pr in projects:
+                    try:
+                        root = mcp_tools.get_root({"root": pr.get("root")})
+                    except mcp_tools.ToolError:
+                        continue
+                    for pe in a2a.personas(root):
+                        out.append({"project": pr.get("id"), "persona": pe,
+                                    "card_url": "%s/%s/%s/.well-known/agent-card.json" % (base, pr.get("id"), pe)})
+                return self.json_out(200, out)
+            t = self.a2a_target(route)
+            if t:
+                self.json_out(200, a2a.agent_card(t[0], t[1], t[2], "%s/%s" % (base, route[1])))
+
+        def post_a2a(self, route):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                return self.send(413, b'{"error":"too large"}')
+            raw = self.rfile.read(n).decode("utf-8", "replace")
+            t = self.a2a_target(route)
+            if not t:
+                return
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                return self.json_out(200, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "JSON이 아닙니다"}})
+            self.json_out(200, a2a.handle(t[0], t[2], body, self.headers.get("A2A-Version")))
+
+        def do_POST(self):
+            route = a2a_route(self.path)
+            if route and route[0] == "rpc":
+                if not self.guard():
+                    return
+                return self.post_a2a(route)
+            if not self.guard():
+                return
             if self.path != "/mcp":
                 return self.send(404, b'{"error":"not found"}')
             n = int(self.headers.get("Content-Length") or 0)
@@ -483,7 +569,7 @@ def make_handler(token):
             sub["sse"], sub["heartbeat"] = True, lambda: out(b": ping\n\n")
             sub["done"].wait()
 
-        do_GET = do_DELETE = lambda self: self.send(405, b'{"error":"method not allowed"}')
+        do_DELETE = lambda self: self.send(405, b'{"error":"method not allowed"}')
 
     return H
 
