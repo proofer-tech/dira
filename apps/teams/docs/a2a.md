@@ -230,3 +230,5 @@ dira env run --keys PARTNER_A2A_TOKEN -- \
 - 바깥에서 작업 취소. 티켓을 닫거나 멈추는 일은 사람과 pm이 dira 안에서 합니다.
 - 글이 아닌 입력. 파일과 이미지 부분은 무시합니다.
 - gRPC와 HTTP+JSON 바인딩. JSON-RPC만 받습니다.
+
+다음은 [원격 큐](/docs/remote)입니다.

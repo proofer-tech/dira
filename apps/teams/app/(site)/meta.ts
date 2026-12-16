@@ -20,7 +20,7 @@ const TITLE_SUFFIX: Record<Locale, string> = { ko: "디라(dira)", en: "dira doc
 /** P597 결정 7 - Search Console 소유 확인 값. 비어 있으면 태그를 안 낸다. 값은 사람이 Vercel 환경변수에 넣는다. */
 export const GOOGLE_VERIFICATION_ENV = "GOOGLE_SITE_VERIFICATION";
 
-/** 매뉴얼 28장(`docs/*.md` — 27장 + 목차). `docs/[[...slug]]`가 이 목록으로 굽는다. */
+/** 매뉴얼 32장(`docs/*.md` — 31장 + 목차). `docs/[[...slug]]`가 이 목록으로 굽는다. */
 export const docNames = readdirSync(join(process.cwd(), "docs"))
   .filter((f) => f.endsWith(".md"))
   .map((f) => f.slice(0, -3));
