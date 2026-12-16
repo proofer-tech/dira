@@ -44,6 +44,7 @@ import {
   readAnalyticsAction,
   createPreregAction,
   createStaticTokenAction,
+  readA2aAction,
   readMcpAction,
   readRemoteAction,
   readHostingAction,
@@ -607,22 +608,24 @@ function ProjectHostingField({ projectId, open }: { projectId: string; open: boo
 /** P476 `MCP` 절 - 상태 한 줄과 복사 버튼이 붙은 연결 설정 두 벌. 값은 다이얼로그가 열릴 때 읽는다
  *  (`AnalyticsSection`과 같은 이유). 상태는 `mcp.json`의 `pid`가 살아 있는지로 판정한다(서버).
  *  P584-5: 맨 위 승인 카드, 아래 `외부 접속` 스위치 - 연결 방법 - 헤더 토큰 - 연결된 앱. 외부 접속 값은 3초마다 다시 읽는다. */
-function McpSection({ className }: { className?: string }) {
+function McpSection({ className, projectId }: { className?: string; projectId?: string }) {
   const [view, setView] = useState<Awaited<ReturnType<typeof readMcpAction>> | null>(null);
   const [remote, setRemote] = useState<Awaited<ReturnType<typeof readRemoteAction>> | null>(null);
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState<{ token?: string; prereg?: { clientId: string; secret: string } }>({});
   const [name, setName] = useState("");
+  const [a2a, setA2a] = useState<{ persona: string; url: string }[]>([]);
   const t = useT();
 
   useEffect(() => {
     void readMcpAction().then(setView);
+    if (projectId) void readA2aAction(projectId).then((r) => setA2a(r.cards));
     const load = () => void readRemoteAction().then(setRemote);
     load();
     const id = setInterval(load, 3000);
     return () => clearInterval(id);
-  }, []);
+  }, [projectId]);
 
   const refresh = () => void readRemoteAction().then(setRemote);
   const toggle = async () => {
@@ -664,6 +667,18 @@ function McpSection({ className }: { className?: string }) {
               <p className="text-xs text-muted-foreground">{t("settings.mcp.offHint")}</p>
             </>
           )}
+        </div>
+      )}
+      {projectId && a2a.length > 0 && (
+        <div className="space-y-2 border-t pt-3" data-setting="mcp.a2a">
+          <p className="text-sm font-medium">{t("settings.mcp.a2a.title")}</p>
+          {a2a.map((c) => (
+            <div key={c.persona} className="space-y-1">
+              <p className="text-xs text-muted-foreground">{c.persona}</p>
+              <CopyCommand cmd={c.url} />
+            </div>
+          ))}
+          <p className="text-xs text-muted-foreground">{t("settings.mcp.a2a.token")}</p>
         </div>
       )}
       {remote && (
@@ -3566,7 +3581,7 @@ export function SettingsDialog({
 
             <KeymapSection className={cn(activeNode !== "keymap" && "md:hidden")} />
             <AnalyticsSection className={cn(activeNode !== "stats" && "md:hidden")} />
-            <McpSection className={cn(activeNode !== "mcp" && "md:hidden")} />
+            <McpSection className={cn(activeNode !== "mcp" && "md:hidden")} projectId={project?.id} />
             <HostingSection
               className={cn(activeNode !== "hosting" && "md:hidden")}
               currentProject={project?.id}

@@ -14,6 +14,7 @@ import { headers } from "next/headers";
 import { guestFromHeaders } from "@/lib/guest";
 import { adoptTunnel, reconcileTunnel } from "@/lib/share";
 import { isProjectOpen, setProjectOpen } from "@/lib/hosting";
+import { a2aBase, a2aCardUrls } from "@/lib/a2a-urls";
 import { MCP_STDIO_CONFIG, readMcpStatus, type McpStatus } from "@/lib/mcp-status";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -707,6 +708,15 @@ export async function testWebhookAction(): Promise<WebhookTestResult> {
 /** 설정 다이얼로그 `MCP` 절(P476, P480) - 열릴 때 한 번 읽는다. 앱이든 브라우저 셸이든 `mcp.json` 판정 하나다. */
 export async function readMcpAction(): Promise<{ status: McpStatus; stdio: string }> {
   return { status: readMcpStatus(), stdio: MCP_STDIO_CONFIG };
+}
+
+/** P627-5 `A2A 에이전트` 칸. 휴지통 - 숨김 페르소나는 `personaNames`가 이미 뺀다. 기준 주소는 터널 `public_url` 우선, 없으면 로컬 `mcp.json`. */
+export async function readA2aAction(projectId: string): Promise<{ cards: { persona: string; url: string }[] }> {
+  const project = await getProject(projectId);
+  if (!project) return { cards: [] };
+  const st = readMcpStatus();
+  const base = a2aBase(readRemote().mcpUrl, st.state === "alive" ? st.url : null);
+  return { cards: a2aCardUrls(base, projectId, await personaNames((await resolveConfig(project)).personas)) };
 }
 
 /** P584-5 외부 접속. 화면에 나가는 값은 서버가 `lib/tunnel.ts`로 읽은 것뿐이다(파일 모양은 P584 §값). */
