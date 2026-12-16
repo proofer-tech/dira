@@ -235,6 +235,8 @@ is built to wait for it to finish.
 - Input that isn't text. File and image parts are ignored.
 - The gRPC and HTTP+JSON bindings. Only JSON-RPC is accepted.
 
+Next is [Remote queue](/docs/remote).
+
 ## Glossary
 
 | 한국어 | English |
