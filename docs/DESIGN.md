@@ -9001,6 +9001,128 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P627. 페르소나마다 A2A 에이전트가 된다 - 에이전트 카드로 소개하고, 메시지를 받으면 그 페르소나의 티켓이 된다 (요구 `d716869a`, 왕복 0회)
+
+사람 요구(2026-12-17): *"우리 페르소나 각각이 A2A가 가능하면 좋겠어요."*
+A2A는 Agent2Agent 프로토콜(Linux Foundation, 현행 v1.0, 정본 `https://a2a-protocol.org/latest/specification/`)이다. 지금 dira에
+일을 맡기는 외부 에이전트의 입구는 MCP 하나라, MCP 클라이언트가 아닌 에이전트(A2A 클라이언트)는 dira 페르소나에게 일을 맡길 수 없고,
+dira 페르소나도 바깥의 A2A 에이전트에게 일을 맡길 수 없다.
+
+#### 실측 - 2026-12-17
+
+- 엔진 HTTP MCP 서버(`mcp_server.py --http 127.0.0.1:<port>`)는 `POST /mcp` 하나만 받고, `Authorization: Bearer <토큰>`을
+  `hmac.compare_digest`로 비교한다. 앱이 `~/.config/dira/run/mcp.json`에 `{url, token, pid}`를 적는다.
+- 외부 접속은 `tunnel.py mcp`가 dira.im 중계로 연다. 공개 주소는 `<public_url>/mcp`이고 OAuth(동적 등록 - 토큰 발급)와 정적
+  토큰을 받는다(P584 - P606).
+- 티켓을 만드는 길(`mcp_tools.t_ticket_create`), 티켓 하나의 작업 상태(`ticket_task`: `working` - `input_required` - `completed`),
+  트리 상태(`ticket_tree`, §P626 결정 2), 답변 대기에 답하는 길(`t_ticket_answer`)이 이미 있다. A2A의 작업(Task) 수명은 이것으로
+  다 표현된다.
+- A2A v1.0의 JSON-RPC 바인딩은 메서드가 `SendMessage` - `GetTask` - `CancelTask` 등이고, 클라이언트가 머리 `A2A-Version: 1.0`을
+  보낸다. 머리가 없으면 v0.3으로 본다(v0.3 메서드는 `message/send` - `tasks/get` - `tasks/cancel`). 에이전트 카드는
+  `/.well-known/agent-card.json`에 둔다.
+
+#### 결정
+
+1. **A2A 에이전트의 단위는 (프로젝트, 페르소나) 한 쌍이다.** 등록 프로젝트마다 그 큐의 페르소나 중 휴지통 - 숨김(P464 - P465)이
+   아닌 것이 각각 에이전트 하나다. 주소는 같은 HTTP 서버 아래 경로 하나다.
+   - JSON-RPC 끝점: `POST /a2a/<프로젝트 id>/<페르소나>`
+   - 에이전트 카드: `GET /a2a/<프로젝트 id>/<페르소나>/.well-known/agent-card.json`
+   - 목록: `GET /a2a` - 등록 프로젝트 전부의 `{project, persona, card_url}` 배열
+2. **판정과 변환은 새 엔진 파일 `a2a.py` 하나다.** 카드 만들기 - JSON-RPC 처리 - 상태 변환 - 바깥 에이전트 호출(결정 8)이 다 이
+   파일에 있고, 티켓을 만들고 읽는 일은 `mcp_tools.py`의 함수(`t_ticket_create` - `ticket_task` - `ticket_tree` -
+   `t_ticket_answer`)를 가져다 쓴다. MCP와 A2A가 같은 티켓 규칙을 본다. `a2a.py`는 `apps/tauri/scripts/stage.sh`의 묶음 목록에
+   들어간다. `tickets.py` - `tick.sh` - `dispatch.py`는 안 고친다.
+3. **에이전트 카드.** 필드 이름은 v1.0 정본을 따른다(구현 티켓이 정본 문서와 대조하고 `## 결과`에 대조한 판을 적는다).
+   - `name`: `<프로젝트 이름> / <페르소나>`. `description`: 그 페르소나 `PROFILE.md`의 첫 `# ` 제목 다음 첫 문단(없으면 제목).
+   - `skills`: 첫째는 페르소나 자체(`id` = 페르소나 이름, 설명 = 위 문단), 그 뒤로 `skills.md`의 `- \`<이름>\` - <설명>` 줄마다
+     하나(`id` = 이름).
+   - 끝점 URL은 요청을 받은 호스트 기준이다. 터널을 지나 온 요청이면 `public_url` 기준이다(결정 7).
+   - 능력: `streaming: false`, `pushNotifications: false`. 기본 입출력 형식은 `text/plain`만이다.
+   - 보안 체계: HTTP Bearer 하나. 터널 경유 카드에는 터널의 OAuth 메타데이터 주소를 함께 싣는다.
+   - **카드도 인증을 요구한다.** 카드에 프로젝트 이름과 페르소나 목록이 들어 있어서, `/mcp`와 같은 인증 없이 카드를 내주지 않는다.
+4. **작업(Task) = 티켓.** 작업 id는 티켓 해시, `contextId`는 뿌리 티켓 해시다.
+   - **새 메시지(`taskId` 없음)**: 메시지의 `text` 부분을 이어 붙인 글로 티켓을 만든다. 페르소나가 `pm`이면 `kind: request`, 그 밖은
+     `kind: work`다. 제목은 글의 첫 줄(80자에서 자른다). `kind: work`의 본문은 `## Goal`에 받은 글, `## Done when`에 상자 한 줄
+     `- [ ] 요청한 일을 마치고 \`## 결과\`에 답을 적는다`다. fm에 `via: a2a` 한 줄을 더한다. `text`가 하나도 없으면 오류다.
+   - **이어지는 메시지(`taskId` 있음)**: 그 티켓이 답변 대기(`input_required`)면 받은 글을 그 대기의 답으로 넣는다
+     (`t_ticket_answer`와 같은 길). 답변 대기가 아니면 오류를 돌려주고 아무것도 쓰지 않는다.
+   - 응답은 곧바로 작업 하나다(기다리지 않는다). 클라이언트는 `GetTask`로 상태를 다시 읽는다.
+5. **상태 변환.** 티켓 상태를 A2A 작업 상태로 옮긴다. 기준은 §P626 결정 2의 트리 상태다(`request`의 `completed`가 "다 끝남"과
+   다르기 때문이다).
+   - 티켓이 아직 claim 전(접미사 없음)이고 트리에 다른 노드가 없으면 `submitted`
+   - 트리 상태 `working`이면 `working`
+   - 트리 상태 `input_required`면 `input-required`. 상태 메시지에 그 노드 해시와 마지막 `## 질문 n` 절의 글을 싣는다. 이어지는
+     메시지의 `taskId`는 그 노드 해시다.
+   - 트리 상태 `completed`면 `completed`. 아티팩트는 노드마다 하나로, 이름은 `<해시> <persona>`, 내용은 그 티켓 `## 결과` 절 전문이다.
+   - 표기는 버전을 따른다. `A2A-Version: 1.0`이면 v1.0 표기(`TASK_STATE_WORKING` 등), 머리가 없으면 v0.3 표기(`working` 등)다.
+6. **메서드.** 받는 것은 셋이고, 두 버전 이름을 다 받는다.
+   - `SendMessage` / `message/send` - 결정 4
+   - `GetTask` / `tasks/get` - 결정 5. 해시가 이 프로젝트 큐에 없거나 그 티켓의 `persona`가 경로의 페르소나와 다르고 그 페르소나
+     트리 안에도 없으면 작업 없음 오류다.
+   - `CancelTask` / `tasks/cancel` - 언제나 취소 불가 오류다. 티켓 상태는 사람과 pm이 정한다.
+   - 그 밖의 메서드는 JSON-RPC `-32601`이다. 스트리밍 - 푸시 알림 설정 메서드는 결정 3의 능력 표시대로 지원하지 않는다고 답한다.
+7. **실어 나르는 곳은 이미 있는 HTTP MCP 서버와 터널이다.** 새 포트 - 새 프로세스를 만들지 않는다.
+   - `mcp_server.py`의 HTTP 처리기가 결정 1의 경로를 `/mcp`와 같은 Bearer 검사 뒤에 받아 `a2a.py`로 넘긴다. `GET`은 카드와 목록만
+     받고, 그 밖의 `GET`은 지금처럼 405다.
+   - `tunnel.py`가 `/a2a/...` 경로를 `/mcp`와 같은 인증(OAuth 토큰 - 정적 토큰)으로 검사한 뒤 같은 대상에 넘기고, 카드의 공개
+     주소가 `public_url` 기준이 되도록 원래 공개 주소를 머리 하나로 알린다. 인증이 없거나 틀리면 401이다.
+8. **바깥 에이전트에게 맡기기 - 같은 파일의 CLI.** 페르소나가 세션 안에서 바깥 A2A 에이전트에게 일을 맡기는 길이다.
+   - `python3 a2a.py send <카드 URL> "<글>" [--task <id>] [--token-env <환경변수 이름>]`: 카드를 읽어 끝점과 버전을 고르고
+     `SendMessage`(카드가 v0.3이면 `message/send`)를 부른다. stdout은 JSON 한 줄 `{task_id, context_id, state, text}`다.
+   - `python3 a2a.py get <카드 URL> <task id> [--token-env <이름>]`: 같은 모양으로 `GetTask`의 결과를 낸다. 아티팩트의 글은 `text`에
+     이어 붙인다.
+   - 토큰은 인자로 받지 않는다. 환경변수 이름만 받고, 프로젝트 환경변수(`dira_env.py run --keys`)로 넣는다(명령줄과 로그에 비밀이
+     남지 않게 하기 위해서다). 30초 안에 응답이 없거나 2xx가 아니면 종료 코드 1과 사유 한 줄이다.
+   - 오래 걸리는 바깥 작업은 `get`을 폴링한다(`폴링-대기.md`). 기다리는 장치를 새로 만들지 않는다.
+9. **GUI.** 설정의 MCP(외부 접속) 화면에 `A2A 에이전트`(영어 `A2A agents`) 칸을 둔다. 지금 프로젝트의 페르소나마다 카드 URL 한 줄과
+   복사 버튼이 있다. 터널이 켜져 있으면 공개 주소 기준, 아니면 로컬 주소 기준이다. 토큰은 MCP 칸의 것과 같다는 문장 한 줄을 붙인다.
+10. **매뉴얼.** `apps/teams/docs/a2a.md`(새 장)와 영어판. 독자는 A2A 클라이언트를 가진 사람 - 에이전트와 dira 페르소나에게
+    바깥 에이전트 일을 시키는 사람이다. 그 장을 덮고 나면 (가) 페르소나의 카드 URL과 토큰을 찾아 A2A 클라이언트에 붙이고 (나) 받은
+    작업 상태(`input-required`에 답하기 포함)를 읽고 (다) 티켓에 `a2a.py send`를 쓰라고 적어 바깥 에이전트에게 일을 맡길 수 있어야 한다.
+
+```autonomy
+주도성 5 판단: 요구의 "A2A"를 Agent2Agent 프로토콜로 읽었다. dira 페르소나끼리는 이미 티켓으로 일을 주고받으므로, 새로 필요한 것은 바깥 에이전트와의 상호 운용이다. 그래서 받기(페르소나마다 A2A 서버)와 맡기기(a2a.py send/get)를 둘 다 넣었다.
+주도성 5 판단: A2A 버전은 v1.0을 기준으로 하되 v0.3 메서드 이름과 상태 표기도 받는다. 2026-12 현재 v0.3 클라이언트가 아직 많고, 규격이 머리 없는 요청을 v0.3으로 보라고 정했기 때문이다.
+주도성 5 판단: 엔진 새 파일 a2a.py와 mcp_server.py - tunnel.py의 경로 추가는 P626과 같이 사람 승인을 기다리지 않는다. tickets.py - tick.sh - dispatch.py와 큐 상태 규칙은 안 바꾼다.
+주도성 5 판단: 카드도 인증 뒤에 둔다. 공개 카드가 상호 운용에 더 편하지만 프로젝트 이름과 페르소나 구성이 밖에 드러난다. 클라이언트에 머리를 설정하면 되므로 비용이 작다.
+주도성 5 판단: 스트리밍과 A2A 푸시 알림은 이번 범위 밖이다. 완료 알림은 P626 notify가 이미 있고, A2A 푸시 형식을 맞추는 일은 요구가 커진 뒤에 연다.
+주도성 5 판단: CancelTask는 언제나 취소 불가로 답한다. 티켓을 밖에서 지우거나 닫는 길을 열면 상태 3종 규칙을 바깥 클라이언트가 건드리게 된다.
+주도성 5 판단: 티켓이 여덟 장이고 엔진 새 파일이 생기므로 에픽 P627을 연다.
+```
+
+#### 안 하는 것
+
+- 스트리밍(`SendStreamingMessage` - `SubscribeToTask`), A2A 푸시 알림 설정, gRPC - HTTP+JSON 바인딩.
+- 바깥에서 티켓 취소 - 닫기. 파일 - 이미지 부분(`text` 아닌 부분)은 무시한다.
+- 바깥 에이전트 목록(레지스트리)을 dira가 들고 있는 것. 카드 URL은 맡기는 티켓 본문에 적는다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P627-1 | 결정 2 - 6: `a2a.py`의 카드 - JSON-RPC 처리 - 상태 변환 + `test_a2a.py` + `stage.sh` 묶음 목록 | developer | - | 발행 `10dece55` |
+| P627-2 | 결정 7 첫째: `mcp_server.py` HTTP 처리기가 `/a2a` 경로를 받는다 + 테스트 | developer | P627-1 | 발행 `c2c7e490` |
+| P627-3 | 결정 7 둘째: `tunnel.py`가 `/a2a/...`를 같은 인증으로 넘기고 공개 주소를 알린다 + `test_tunnel.py` | developer | - | 발행 `86009650` |
+| P627-4 | 결정 8: `a2a.py send` - `get` CLI + 테스트 | developer | P627-1 | 발행 `8373b5f3` |
+| P627-5 | 결정 9: 설정 화면 `A2A 에이전트` 칸 + i18n + 테스트 | developer | - | 발행 `9ff55e39` |
+| P627-6 | 결정 10: 매뉴얼 `apps/teams/docs/a2a.md`(한국어)와 목차 | writer | P627-2, P627-4 | 발행 `2099219f` |
+| P627-7 | P627-6의 영어판 | translator | P627-6 | 발행 `db4b4e39` |
+| P627-8 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P627-2, P627-3, P627-4, P627-5 | 발행 `88ff93fc` |
+
+P627-2와 P627-4는 같은 파일(`a2a.py`)의 함수를 쓰거나 고치므로 P627-1 뒤다. P627-3은 경로만 넘기면 되고 P627-5는 주소 형식만 알면
+되므로(결정 1) 먼저 시작한다. 매뉴얼은 메서드와 CLI 모양이 코드에 들어간 뒤에 써야 실제와 맞는다.
+
+#### 수용조건
+
+- [ ] `python3 test_a2a.py` - `python3 test_mcp_server.py` - `python3 test_tunnel.py`가 통과하고, 이 에픽의 커밋 범위 `git diff --stat`에 `tickets.py` - `tick.sh` - `dispatch.py`가 없으며, `stage.sh` 묶음 목록에 `a2a.py`가 있다.
+- [ ] 임시 큐(페르소나 `pm` - `developer`)를 등록하고 HTTP MCP 서버를 띄운 뒤 토큰을 붙여 `GET /a2a/<id>/developer/.well-known/agent-card.json`을 부르면 200이고, `name`이 `<프로젝트> / developer`, `skills` 첫째의 `id`가 `developer`다. 토큰 없이 부르면 401이다. `GET /a2a`는 페르소나 둘의 카드 URL을 낸다.
+- [ ] `A2A-Version: 1.0` 머리와 함께 `SendMessage`(글 `hello`)를 developer 끝점에 보내면 큐에 `kind: work` - `persona: developer` - `via: a2a` 티켓이 생기고 응답의 작업 id가 그 해시이며 상태가 `TASK_STATE_SUBMITTED`다. 머리 없이 `message/send`를 pm 끝점에 보내면 `kind: request` 티켓이 생기고 상태가 `submitted`다.
+- [ ] 그 work 티켓을 `.wip`으로 두면 `GetTask`가 working, `## 결과`를 적고 `.done`으로 두면 completed이고 아티팩트에 `## 결과` 글이 있다. request 티켓이 `.done`이어도 `req:`로 가리키는 열린 티켓이 있으면 working이다.
+- [ ] 트리 안 티켓이 `awaiting:` + `## 질문 1`로 답변 대기면 `GetTask`가 input-required이고 상태 메시지에 그 노드 해시와 질문 글이 있다. 그 해시를 `taskId`로 `SendMessage`를 보내면 답이 들어가 대기가 풀리고(답 stem이 `.done`), 대기가 아닌 티켓의 `taskId`로 보내면 오류이며 아무 파일도 안 바뀐다.
+- [ ] `CancelTask`는 취소 불가 오류, 모르는 메서드는 `-32601`, 없는 해시의 `GetTask`는 작업 없음 오류다.
+- [ ] 터널 시험 서버에서 `/a2a/<id>/<페르소나>/.well-known/agent-card.json`을 OAuth 토큰으로 부르면 200이고 카드의 끝점 URL이 `public_url`로 시작한다. 토큰이 없거나 틀리면 401이다.
+- [ ] 로컬 가짜 A2A 서버(v1.0 카드 하나, v0.3 카드 하나)를 대상으로 `a2a.py send`가 각각 `SendMessage` - `message/send`를 부르고 JSON 한 줄을 찍는다. `--token-env X`면 환경변수 `X`의 값이 Bearer로 가고, 명령줄 인자에 토큰이 없다. 서버가 500이면 종료 코드 1이다.
+- [ ] 설정의 MCP 화면에 `A2A 에이전트` 칸이 있고 페르소나마다 카드 URL과 복사 버튼이 있다. 영어 설정에서 `A2A agents`다. `cd apps/teams && pnpm exec tsc --noEmit`이 통과한다.
+- [ ] `apps/teams/docs/a2a.md`와 영어판이 있고 `agent-card.json` - `SendMessage` - `input-required` - `a2a.py send` - `--token-env`가 모두 나오며, 매뉴얼 목차에 그 장이 있다.
+
 ### P626. 맡긴 티켓의 트리가 끝나거나 답을 기다리면 맡긴 쪽에 알린다 - Remote 예약 작업 실행과 웹훅 (요구 `f6b1906d`, 왕복 0회)
 
 사람 요구(2026-12-16): *"자동으로 알려주는 장치를 만들 수 있나요? ego browser는 return to agent를 받고는 하더라고요."*
