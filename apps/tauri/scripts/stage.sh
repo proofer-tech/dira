@@ -24,7 +24,7 @@ cp scripts/mcp-keepalive.sh stage/mcp-keepalive.sh
 # 2. 엔진 
 R=../..
 for f in tick.sh tickets.py dispatch.py migrate.py dira_env.py dira_apm.py apm-version mcp_server.py mcp_tools.py \
-  graph.py learn.py plan_gate.py slim.py session_digest.py remote.py ontology_read.py notify.py tunnel.py agy-gui.sh worker.sh.example; do
+  graph.py learn.py plan_gate.py slim.py session_digest.py remote.py ontology_read.py notify.py a2a.py tunnel.py agy-gui.sh worker.sh.example; do
   cp $R/$f stage/engine/$f
 done
 cp -R $R/migrations $R/packages $R/templates stage/engine/
