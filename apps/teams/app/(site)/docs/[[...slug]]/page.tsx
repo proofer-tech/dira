@@ -60,6 +60,7 @@ const SIDEBAR: { textKey: string; items: { textKey: string; link: string }[] }[]
       { textKey: "manualSidebar.item.epics", link: "/docs/epics" },
       { textKey: "manualSidebar.item.auth", link: "/docs/auth" },
       { textKey: "manualSidebar.item.mcp", link: "/docs/mcp" },
+      { textKey: "manualSidebar.item.a2a", link: "/docs/a2a" },
       { textKey: "manualSidebar.item.remote", link: "/docs/remote" },
       { textKey: "manualSidebar.item.collaborate", link: "/docs/collaborate" },
     ],

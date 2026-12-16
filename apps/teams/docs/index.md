@@ -42,6 +42,7 @@ description: "디라(dira) 매뉴얼 목차입니다. 설치, 첫 프로젝트, 
 - [에픽](/docs/epics)
 - [인증](/docs/auth)
 - [엔진 MCP](/docs/mcp)
+- [A2A 에이전트](/docs/a2a)
 - [원격 큐](/docs/remote)
 - [동료와 협업하기](/docs/collaborate)
 
