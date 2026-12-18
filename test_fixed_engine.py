@@ -191,7 +191,7 @@ def case_source_time():
 코드 디렉터리마다 tick.sh 사본과 source-time 파일을 두고 같은 임시 HOME에서 dryrun으로 돌린다.
 """
     HERE = os.path.dirname(os.path.abspath(__file__))
-    FILES = "mcp_server.py mcp_tools.py tickets.py graph.py learn.py remote.py ontology_read.py dispatch.py slim.py session_digest.py tunnel.py a2a.py".split()
+    FILES = re.search(r"for f in (mcp_server\.py[^;]*);", open(os.path.join(HERE, "tick.sh"), encoding="utf-8").read()).group(1).split()
 
 
     def mkcode(tmp, name, stamp):
@@ -351,9 +351,49 @@ apps/tauri dist 스크립트가 빌드 앞에서 이 파일을 돌리고, 빌드
 
 
 
+def case_fixed_paths():
+    """P628-1: 앱과 tick.sh가 고정 경로(~/.config/dira/bin/engines/<이름>)로 부르는 .py가 전부 tick.sh에 구워지는가.
+
+굽기 목록(for f in ...)과 dira_env.py 개별 굽기의 합집합에 없으면 빠진 이름을 찍고 실패한다.
+"""
+    import glob
+    HERE = os.path.dirname(os.path.abspath(__file__))
+
+    def baked(tick_text):
+        m = re.search(r"for f in (mcp_server\.py[^;]*);", tick_text)
+        names = set(m.group(1).split()) if m else set()
+        if 'cp "$CODE/dira_env.py"' in tick_text:
+            names.add("dira_env.py")
+        return names
+
+    def called(tick_text):
+        # ponytail: 정규식 스캔. "engines", "x.py" 한 호출 모양과 셸의 engines/x.py만 잡는다
+        names = set(re.findall(r'engines/([a-z_][a-z0-9_]*\.py)', tick_text))
+        for ext in ("ts", "tsx"):
+            for f in glob.glob(os.path.join(HERE, "apps", "teams", "lib", "**", "*." + ext), recursive=True) + \
+                     glob.glob(os.path.join(HERE, "apps", "teams", "app", "**", "*." + ext), recursive=True):
+                if re.search(r"\.test\.tsx?$", f):
+                    continue
+                names.update(re.findall(r'"engines",\s*"([a-z_][a-z0-9_]*\.py)"', open(f, encoding="utf-8").read()))
+        return names
+
+    def missing(tick_text):
+        return sorted(called(tick_text) - baked(tick_text))
+
+    tick_text = open(os.path.join(HERE, "tick.sh"), encoding="utf-8").read()
+    assert "notify.py" in called(tick_text), called(tick_text)  # 스캔이 비어 통과하지 않는지
+    miss = missing(tick_text)
+    assert not miss, "굽기 목록에 없는 고정 경로 엔진: " + ", ".join(miss)
+    # 자체검증: notify.py를 뺀 사본은 실패하고 이름이 나온다
+    broken = tick_text.replace(" a2a.py notify.py; do", " a2a.py; do")
+    assert broken != tick_text
+    assert missing(broken) == ["notify.py"], missing(broken)
+    print("OK test_fixed_paths")
+
+
 if __name__ == "__main__":
     if "--check-only" in sys.argv or "--bundle" in sys.argv:  # dist 스크립트가 --bundle로 case_bundle만 돌린다
         case_bundle()
         sys.exit(0)
-    for case in (case_codex, case_agy, case_source_time, case_bundle):
+    for case in (case_codex, case_agy, case_source_time, case_bundle, case_fixed_paths):
         case()
