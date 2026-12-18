@@ -22,7 +22,7 @@ done
 [ -n "$bump" ] || { echo "사용법: pnpm release <patch|minor|major> [--draft]" >&2; exit 1; }
 
 cd "$(dirname "$0")/.." || exit 1
-. "$HOME/.cargo/env" 2>/dev/null || true
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"  # 파일이 없을 때 .이 sh를 끝내므로 || true로는 못 막는다(러너 실측)
 root=$(git rev-parse --show-toplevel) || { echo "git 저장소 루트를 못 찾는다." >&2; exit 1; }
 here=$(pwd)
 
