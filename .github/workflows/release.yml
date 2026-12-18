@@ -139,4 +139,5 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          ./scripts/publish.sh "${{ inputs.bump || 'patch' }}"
+          # 조용히 죽는 실패의 사유를 남긴다(P629-1): 추적을 파일에 모았다가 실패할 때만 끝을 찍는다. 비밀값은 러너가 가린다.
+          sh -x ./scripts/publish.sh "${{ inputs.bump || 'patch' }}" 2>"$RUNNER_TEMP/publish.trace" || { rc=$?; tail -60 "$RUNNER_TEMP/publish.trace"; exit $rc; }
