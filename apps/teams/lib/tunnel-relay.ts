@@ -139,6 +139,27 @@ export const createTunnel = (req: Request, store: Store | null) =>
   guarded(store, async (s) => {
     const hour = Math.floor(Date.now() / 3_600_000);
     if ((await s.incr(`rl:create:${clientIp(req)}:${hour}`, 3600)) > MAX_CREATE_PER_HOUR) return fail(429, "rate_limited");
+    // P629 결정 4: 본문에 tunnel_id와 agent_token이 있으면 재등록이다(저장소를 새로 붙인 뒤 같은 공개 주소를 되살린다).
+    // 이미 있는 id는 해시가 맞을 때만 받고, 없는 id는 형식이 맞으면 그 토큰의 해시로 새로 쓴다.
+    // ponytail: get 뒤 set이라 같은 id의 동시 최초 등록이 겹치면 나중 것이 이긴다. id가 80비트라 실제로는 본인뿐이다.
+    let given: { tunnel_id?: unknown; agent_token?: unknown } = {};
+    try {
+      given = JSON.parse((await req.text()) || "{}") ?? {};
+    } catch {
+      return fail(400, "bad_json");
+    }
+    if (given.tunnel_id !== undefined || given.agent_token !== undefined) {
+      const { tunnel_id: rid, agent_token: rtok } = given;
+      if (typeof rid !== "string" || !isTunnelId(rid) || typeof rtok !== "string" || !/^dta_[A-Za-z0-9_-]{43}$/.test(rtok)) return fail(400, "bad_request");
+      const raw = await s.get(`tunnel:${rid}`);
+      if (raw) {
+        const want = Buffer.from((JSON.parse(raw) as { agent_hash: string }).agent_hash);
+        const got = Buffer.from(sha256(rtok));
+        if (want.length !== got.length || !timingSafeEqual(want, got)) return fail(401, "unauthorized");
+      }
+      await s.set(`tunnel:${rid}`, JSON.stringify({ agent_hash: sha256(rtok), created_at: new Date().toISOString() }), TUNNEL_TTL);
+      return json(200, { tunnel_id: rid, agent_token: rtok, public_url: `https://${publicDomain(req)}/t/${rid}` });
+    }
     const id = base32(randomBytes(10));
     const agent_token = `dta_${randomBytes(32).toString("base64url")}`;
     await s.set(`tunnel:${id}`, JSON.stringify({ agent_hash: sha256(agent_token), created_at: new Date().toISOString() }), TUNNEL_TTL);

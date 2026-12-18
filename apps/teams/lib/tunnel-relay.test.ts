@@ -162,3 +162,25 @@ test("TTL - 폴이 tunnel TTL을 30일로 갱신하고 두 번째 요청은 q TT
   await new Promise((r) => setTimeout(r, 30));
   assert.strictEqual(ttls.get(`q:${id}`), 77);
 });
+
+test("P629 재등록: 같은 id - 토큰으로 되살리고 다른 토큰은 거절한다", async () => {
+  const old = fakeStore();
+  const { tunnel_id: id, agent_token: tok } = await mk(old);
+  const fresh = fakeStore(); // 저장소를 새로 붙인 상황: 터널 기록이 없다
+  const reg = (store: Store, body: unknown, ip: string) =>
+    createTunnel(post("/api/tunnel/v1/tunnels", { body: JSON.stringify(body), headers: { "x-forwarded-for": ip } }), store);
+  const a = await reg(fresh, { tunnel_id: id, agent_token: tok }, "5.5.5.1");
+  assert.strictEqual(a.status, 200);
+  assert.strictEqual(((await a.json()) as { tunnel_id: string }).tunnel_id, id);
+  const polled = await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, fresh);
+  assert.strictEqual(polled.status, 200);
+  // 같은 토큰으로 다시 등록해도 되지만 다른 토큰은 401이고 기존 소유자는 그대로다
+  assert.strictEqual((await reg(fresh, { tunnel_id: id, agent_token: tok }, "5.5.5.2")).status, 200);
+  const evil = `dta_${"x".repeat(43)}`;
+  assert.strictEqual((await reg(fresh, { tunnel_id: id, agent_token: evil }, "5.5.5.3")).status, 401);
+  assert.strictEqual((await pollTunnel(new Request("https://x.test/p", { headers: bearer(evil) }), id, 0, fresh)).status, 401);
+  assert.strictEqual((await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, fresh)).status, 200);
+  // 형식이 틀리면 400
+  assert.strictEqual((await reg(fresh, { tunnel_id: "../x", agent_token: tok }, "5.5.5.4")).status, 400);
+  assert.strictEqual((await reg(fresh, { tunnel_id: id }, "5.5.5.5")).status, 400);
+});

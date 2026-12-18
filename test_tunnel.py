@@ -702,7 +702,7 @@ class StatusProcesses(unittest.TestCase):
 
     def test_duplicate_and_single(self):
         a = self.spawn(sys.executable, self.script, "p614t")
-        tunnel.write_json(tunnel.run_file("p614t"), {"pid": a.pid})
+        tunnel.write_json(tunnel.run_file("p614t"), {"pid": a.pid, "relay_ok_at": tunnel.datetime.now().astimezone().isoformat(timespec="seconds")})
         s = self.st()
         self.assertEqual((len(s["processes"]), s["duplicate"], s["up"]), (1, False, True))
         p0 = s["processes"][0]
@@ -719,6 +719,91 @@ class StatusProcesses(unittest.TestCase):
         s = self.st()
         self.assertFalse(s["up"])
         self.assertEqual(s["processes"], [])
+
+
+class Flaky(BaseHTTPRequestHandler):
+    """가짜 중계: mode가 ok - 503 - 404 중 하나. 404 뒤 재등록(POST)을 받으면 ok로 돌아선다."""
+    mode = "ok"
+    posts = []
+
+    def do(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n)
+        code, out = 200, b'{"requests": []}'
+        if self.command == "POST":
+            Flaky.posts.append(json.loads(body))
+            Flaky.mode = "ok"
+        elif Flaky.mode == "503":
+            code, out = 503, b'{"error":"relay_unavailable"}'
+        elif Flaky.mode == "404":
+            code, out = 404, b"{}"
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    do_GET = do_POST = do
+    def log_message(self, *a): pass
+
+
+class RelayHealth(unittest.TestCase):
+    """P629 결정 4-5: relay_ok_at - relay_error - up 판정과 재등록."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        os.environ["HOME"] = self.home
+        self.srv = serve(Flaky)
+        os.environ["DIRA_RELAY_URL"] = "http://127.0.0.1:%d" % self.srv.server_port
+        Flaky.mode, Flaky.posts = "ok", []
+        self.t = {"tunnel_id": "abcdefghijklmnop", "agent_token": "dta_tok", "public_url": "https://r/t/x", "target": "mcp"}
+        tunnel.write_json(tunnel.tunnel_file("h629"), self.t)
+        tunnel.write_json(tunnel.run_file("h629"), {"pid": os.getpid()})
+        self.script = os.path.join(tempfile.mkdtemp(), "tunnel.py")
+        open(self.script, "w").write("import time\ntime.sleep(60)\n")
+        self.proc = subprocess.Popen([sys.executable, self.script, "h629"])
+        time.sleep(0.4)
+        tunnel.write_json(tunnel.run_file("h629"), {"pid": self.proc.pid})
+
+    def tearDown(self):
+        self.proc.kill(); self.proc.wait(); self.srv.shutdown()
+
+    def poll(self):
+        # run 파일의 pid가 시험 프로세스여야 note_relay가 쓴다
+        r = tunnel.read_json(tunnel.run_file("h629")); r["pid"] = os.getpid(); tunnel.write_json(tunnel.run_file("h629"), r)
+        pool = ThreadPoolExecutor(1)
+        ok = tunnel.poll_once(self.t, "h629", pool)
+        pool.shutdown(wait=True)
+        r["pid"] = self.proc.pid  # up 판정은 살아 있는 tunnel.py 프로세스를 본다
+        r = tunnel.read_json(tunnel.run_file("h629")); r["pid"] = self.proc.pid; tunnel.write_json(tunnel.run_file("h629"), r)
+        return ok
+
+    def st(self):
+        import io, contextlib
+        b = io.StringIO()
+        with contextlib.redirect_stdout(b):
+            tunnel.status()
+        return json.loads(b.getvalue())["tunnels"][0]
+
+    def test_up_follows_relay(self):
+        self.assertFalse(self.st()["up"])  # pid는 살아 있지만 중계에 붙은 적이 없다
+        Flaky.mode = "503"
+        self.assertFalse(self.poll())
+        s = self.st()
+        self.assertFalse(s["up"]); self.assertEqual(s["relay_error"], "503"); self.assertIsNone(s["relay_ok_at"])
+        Flaky.mode = "ok"
+        self.assertTrue(self.poll())
+        s = self.st()
+        self.assertTrue(s["up"]); self.assertIsNone(s["relay_error"]); self.assertTrue(s["relay_ok_at"])
+        r = tunnel.read_json(tunnel.run_file("h629")); r["relay_ok_at"] = "2000-01-01T00:00:00+00:00"
+        tunnel.write_json(tunnel.run_file("h629"), r)
+        self.assertFalse(self.st()["up"])  # 90초 넘게 지난 ok는 up이 아니다
+
+    def test_404_reregisters_same_tunnel(self):
+        Flaky.mode = "404"
+        self.assertFalse(self.poll())
+        self.assertEqual(Flaky.posts, [{"tunnel_id": self.t["tunnel_id"], "agent_token": "dta_tok"}])
+        self.assertTrue(self.poll())  # 재등록 뒤 같은 tunnel_id로 바로 붙는다
+        self.assertTrue(self.st()["up"])
 
 
 class AppPort(unittest.TestCase):

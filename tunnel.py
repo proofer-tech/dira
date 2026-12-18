@@ -1181,11 +1181,39 @@ def handle(t, name, req):
     call("POST", url, json.dumps(res).encode(), t["agent_token"])
 
 
+RELAY_FRESH = 90  # P629 결정 5: relay_ok_at이 이 초 안이어야 up
+
+
+def note_relay(name, err=None):
+    """폴 결과를 run 파일에 쓴다. 성공이면 relay_ok_at(+relay_error 삭제), 실패면 relay_error. 내 run 파일일 때만."""
+    r = read_json(run_file(name))
+    if not r or r.get("pid") != os.getpid():
+        return
+    if err is None:
+        r["relay_ok_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        r.pop("relay_error", None)
+    else:
+        r["relay_error"] = str(err)[:200]
+    write_json(run_file(name), r)
+
+
+def reregister(t):
+    """P629 결정 4: 중계가 터널을 모른다고 하면 저장된 tunnel_id - agent_token으로 다시 등록한다(공개 주소 유지)."""
+    st, body = call("POST", relay() + "/api/tunnel/v1/tunnels",
+                    json.dumps({"tunnel_id": t["tunnel_id"], "agent_token": t["agent_token"]}).encode(), timeout=15)
+    return st == 200
+
+
 def poll_once(t, name, pool):
     st, body = call("GET", "%s/api/tunnel/v1/tunnels/%s/next?wait=25" % (relay(), t["tunnel_id"]),
                     token=t["agent_token"], timeout=40)
     if st != 200:
+        if st in (401, 404):
+            note_relay(name, "%s reregistered" % st if reregister(t) else "%s unknown tunnel, reregister failed" % st)
+        else:
+            note_relay(name, st if st is not None else body.decode("utf-8", "replace"))
         return False
+    note_relay(name)
     for req in json.loads(body).get("requests", []):
         pool.submit(handle, t, name, req)
     return True
@@ -1251,8 +1279,16 @@ def status():
         t = read_json(os.path.join(d, fn)) or {}
         r = read_json(run_file(name))
         procs = find_same_name(name)
-        up = bool(r) and r.get("pid") in [p["pid"] for p in procs]
+        r = r or {}
+        ok_at = r.get("relay_ok_at")
+        fresh = False
+        try:
+            fresh = time.time() - datetime.fromisoformat(ok_at).timestamp() <= RELAY_FRESH
+        except (TypeError, ValueError):
+            pass
+        up = bool(r) and r.get("pid") in [p["pid"] for p in procs] and fresh
         out.append({"name": name, "public_url": t.get("public_url"), "target": t.get("target"), "up": up,
+                    "relay_ok_at": ok_at, "relay_error": r.get("relay_error"),
                     "processes": procs, "duplicate": len(procs) > 1})
     print(json.dumps({"tunnels": out}))
     return 0
