@@ -9057,14 +9057,14 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P629-1 | 결정 1: origin push - CI - 릴리스 - 앱 교체와 재시작 | developer | - | |
-| P629-2 | 결정 2: 새 Upstash 무료 저장소 연결과 재배포 | developer | - | |
-| P629-3 | 결정 3: 중계 빈 폴 명령 수 줄이기 + 하루 명령 수 시험 | developer | - | |
-| P629-4 | 결정 4, 5: `tunnel.py` 재등록 - `relay_ok_at` - `status` + `test_tunnel.py`(중계 재등록 경로 포함) | developer | - | |
-| P629-5 | 결정 6: 앱 박동의 `tunnel-down` 받은 편지함 + i18n + 테스트 | developer | P629-4 | |
-| P629-6 | P629-3 - P629-5를 다시 origin push - 릴리스 - 앱 교체 | developer | P629-1, P629-3, P629-4, P629-5 | |
-| P629-7 | QA - 알림: 아래 수용조건 1 - 4를 `kind: tc`로 발행하고 판정 | qa | P629-1 | |
-| P629-8 | QA - 중계와 터널: 아래 수용조건 5 - 9를 `kind: tc`로 발행하고 판정 | qa | P629-2, P629-6 | |
+| P629-1 | 결정 1: origin push - CI - 릴리스 - 앱 교체와 재시작 | developer | - | 발행 `b00ae45e` |
+| P629-2 | 결정 2: 새 Upstash 무료 저장소 연결과 재배포 | developer | - | 발행 `5ad065b6` |
+| P629-3 | 결정 3: 중계 빈 폴 명령 수 줄이기 + 하루 명령 수 시험 | developer | - | 발행 `bd413e3f` |
+| P629-4 | 결정 4, 5: `tunnel.py` 재등록 - `relay_ok_at` - `status` + `test_tunnel.py`(중계 재등록 경로 포함) | developer | - | 발행 `0c544c42` |
+| P629-5 | 결정 6: 앱 박동의 `tunnel-down` 받은 편지함 + i18n + 테스트 | developer | P629-4 | 발행 `e5ea9d19` |
+| P629-6 | P629-3 - P629-5를 다시 origin push - 릴리스 - 앱 교체 | developer | P629-1, P629-3, P629-4, P629-5 | 발행 `eba05d21` |
+| P629-7 | QA - 알림: 아래 수용조건 1 - 4를 `kind: tc`로 발행하고 판정 | qa | P629-1 | 발행 `54f92490` |
+| P629-8 | QA - 중계와 터널: 아래 수용조건 5 - 9를 `kind: tc`로 발행하고 판정 | qa | P629-2, P629-6 | 발행 `b664dadf` |
 
 P629-5는 P629-4가 쓰는 `relay_ok_at`을 읽는다. P629-6은 같은 push 절차를 P629-1이 먼저 밟아 둔 뒤라야 하고, P629-3 - P629-5가 든
 코드를 싣는다. P629-2는 코드 없이 Vercel 설정만 바꾸므로 P629-4보다 먼저 끝나도 되지만, 재등록 경로가 실리기 전까지 기존 터널은 새
