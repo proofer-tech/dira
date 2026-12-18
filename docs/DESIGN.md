@@ -9053,12 +9053,12 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P628-1 | 결정 1, 2: `tick.sh` 굽기 목록 + `test_fixed_engine.py` 대조 시험 | developer | - | 미발행 |
-| P628-2 | 결정 3: `notifyBeat` 실패를 받은 편지함에 한 번 + i18n + 테스트 | developer | - | 미발행 |
-| P628-3 | 결정 4: `ticket_create`의 `hint`와 도구 설명 + 테스트 | developer | - | 미발행 |
-| P628-4 | 결정 5: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 미발행 |
-| P628-5 | P628-4의 영어판 `apps/teams/en/docs/mcp.md` | translator | P628-4 | 미발행 |
-| P628-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P628-1, P628-2, P628-3 | 미발행 |
+| P628-1 | 결정 1, 2: `tick.sh` 굽기 목록 + `test_fixed_engine.py` 대조 시험 | developer | - | 발행 `a05e2b8e` |
+| P628-2 | 결정 3: `notifyBeat` 실패를 받은 편지함에 한 번 + i18n + 테스트 | developer | - | 발행 `5d93a777` |
+| P628-3 | 결정 4: `ticket_create`의 `hint`와 도구 설명 + 테스트 | developer | - | 발행 `e748671d` |
+| P628-4 | 결정 5: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 발행 `9eef0e74` |
+| P628-5 | P628-4의 영어판 `apps/teams/en/docs/mcp.md` | translator | P628-4 | 발행 `9262369a` |
+| P628-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P628-1, P628-2, P628-3 | 발행 `0624ae9e` |
 
 에픽은 안 연다. 엔진 새 파일이 없고, 각 장은 P626 코드의 한 자리씩만 고친다. P628-4는 결정 4의 `hint`가 영어 한 문장이라는 것과
 고정 경로가 이미 정해져 있어 코드를 기다리지 않는다. 매뉴얼 독자는 MCP로 티켓을 맡기는 에이전트 세션이고, 그 절을 읽고 나면 알림이 안
