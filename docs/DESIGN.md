@@ -9001,6 +9001,88 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P629. 알림과 터널이 사람 맥에서 실제로 돈다 - 릴리스를 내고, 중계 한도를 줄이고, 터널 `up`을 중계 연결로 판정한다 (요구 `40068c8e`, 왕복 0회)
+
+사람 요구(2026-12-18): §P628 뒤에도 알림이 한 번도 나가지 않았다. quiry `86fcb43e`에 `notify: ["trigger:trig_013jhvkqKZDBH22tjnkjvxRy"]`를
+붙여 18:17 KST에 냈고 트리는 18:29 무렵 끝났지만 세션은 깨어나지 않았다. 같은 날 클라우드 세션들에서 dira MCP 커넥터가 `502`로 막혔다.
+
+#### 실측 - 2026-12-18 18:50 KST
+
+- 돌고 있는 앱은 1.2.97이고 최신 태그도 v1.2.97이다. 로컬 master가 origin보다 23커밋 앞서 있어서 P626-3(`notifyBeat`)과 P628은 어느
+  릴리스에도 없다. 릴리스는 origin master push 뒤 CI 성공에 걸린 `release.yml`이 낸다(§P607). 앱 엔진 자리
+  `~/Library/Application Support/dira/engine/`에 `notify.py`가 없고, 어느 큐에도 `<큐 루트>/notify/`가 없다.
+- QA `9158c22c`(P626-7)와 `0624ae9e`(P628-6)는 저장소 체크아웃에서 판정했다. 돌고 있는 앱의 버전은 수용조건에 없었다.
+- `tunnel.py mcp`(pid 69753, 앱 엔진 자리 사본)는 `poll_once` 실패 뒤 `time.sleep` 백오프(최대 30초) 중이라 소켓이 없다. 중계의
+  `GET /api/tunnel/v1/tunnels/<id>/next`는 `503 {"error":"relay_unavailable"}`다. 원인은 Upstash 무료 한도다 - 저장소에 `PING`을
+  보내면 `ERR max requests limit exceeded. Limit: 500000, Usage: 500000`이 온다. 공개 주소가 `502`인 것도 같은 원인이다.
+- 한 번의 빈 폴(`pollTunnel`)은 명령 다섯 개(`GET` 소유 확인, `SET alive`, `EXPIRE`, `BLPOP` 25초, `SET alive`)를 쓴다. 터널 하나가
+  하루 3,456번 폴하므로 약 17,000개이고, 터널 둘(`app` - `mcp`)이면 한 달 약 104만 개다. 무료 한도(한 달 50만)의 두 배라서, 쓰는 사람이
+  한 명이어도 달마다 중순에 중계가 멎는다. `BLPOP`이 실패하면 0.5초마다 `LPOP`하는 갈래가 있어 더 빨리 마른다.
+- `tunnel.py status`의 `up`은 run 파일의 pid가 살아 있는지만 본다.
+
+#### 결정
+
+1. **릴리스를 낸다.** origin master push로 CI와 `release.yml`을 돌리고, 자산 이름에 새 버전이 들었는지 본다. 앱 업데이터로 사람 맥의 앱을
+   새 버전으로 바꾸고 다시 띄운다. 업데이터가 안 되면 릴리스 자산을 `/Applications`에 설치한다. 확인은 돌고 있는 프로세스의 번들 버전이다.
+2. **중계를 지금 살린다.** 결제 없이 되는 길을 쓴다 - Vercel 프로젝트 `dira`에 Upstash 무료 저장소를 새로 붙이고 `KV_REST_API_URL` -
+   `KV_REST_API_TOKEN`을 새 저장소로 바꾸고 다시 배포한다. 옛 저장소와 그 안의 데이터는 지우지 않는다(되돌릴 때 env만 돌린다). 새 저장소에는
+   터널 기록이 없으므로, 터널 에이전트가 `401` - `404`를 받으면 같은 `tunnel_id`를 다시 등록하는 길이 필요하다(결정 4).
+3. **중계의 빈 폴 명령 수를 줄인다.** 목표는 터널 둘이 하루 종일 빈 폴만 할 때 하루 10,000개 이하(한 달 30만, 한도의 60%)다. 수단은
+   developer가 고른다 - 소유 확인과 `alive` 갱신을 한 명령으로 합치기, `EXPIRE`를 매 폴이 아니라 드물게, 대기 시간 늘리기(에이전트
+   `timeout`도 함께), 0.5초 `LPOP` 갈래 제거. 한 폴의 명령 수와 대기 초로 하루 명령 수를 계산하는 시험을 둔다.
+4. **터널 에이전트가 다시 붙는다.** 중계가 실패를 내는 동안 지금처럼 백오프로 계속 시도하고, 중계가 터널을 모른다(`401` - `404`)고 하면
+   저장된 `tunnel_id` - `agent_token`으로 다시 등록한다(공개 주소가 안 바뀐다). 중계에 재등록 경로가 없으면 같은 티켓에서 만든다 -
+   `agent_token`의 해시만 저장하는 지금 방식을 그대로 쓴다.
+5. **`status`의 `up`은 중계 연결로 판정한다.** 에이전트는 폴이 `200`으로 끝날 때마다 run 파일에 `relay_ok_at`(시각)을 쓰고, 실패하면
+   `relay_error`(상태 코드나 사유 한 줄)를 쓴다. `up`은 pid가 살아 있고 `relay_ok_at`이 90초 안일 때만 참이다. `status` 출력에
+   `relay_ok_at` - `relay_error`를 싣는다.
+6. **오래 끊기면 받은 편지함에 한 번 올린다.** 앱 박동이 터널 상태를 보고, 프로세스는 살아 있는데 `relay_ok_at`이 10분 넘게 지났으면 받은
+   편지함에 키 `tunnel-down:<이름>` 한 줄을 쓴다. 같은 키는 다시 안 쓴다(§P628 결정 3과 같은 규칙). 글에는 `relay_error`를 싣는다.
+7. **QA는 돌고 있는 앱을 본다.** 알림 - 터널처럼 앱 박동이나 엔진 고정 경로를 거치는 수용조건에는 "돌고 있는 앱 버전이 이 변경을 포함한다"
+   한 줄을 맨 앞에 두고, 그 줄이 거짓이면 나머지는 판정하지 않는다.
+
+```autonomy
+주도성 5 판단: 오토파일럿이라 릴리스 push와 앱 재시작을 사람에게 묻지 않고 developer 티켓이 한다. AGENTS.md의 origin push 금지보다 꼬리의 주도성 안내가 앞선다(CORE.md 머리).
+주도성 5 판단: Upstash 요금제는 올리지 않는다(결제 수단). 새 무료 저장소를 만들어 붙이는 것은 새로 만드는 일이라 권한 안이고, 옛 저장소는 지우지 않는다.
+주도성 5 판단: 중계 명령 수 목표를 한도의 60%로 둔다. 남는 40%는 실제 요청(큐 push - 응답)과 터널 생성 - 레이트 제한 몫이다.
+주도성 5 판단: 실험용 trigger는 요구가 적어 준 trig_013jhvkqKZDBH22tjnkjvxRy를 쓴다. quiry 쪽 세션 하나가 깨어나는 부작용은 요구한 쪽이 의도한 것이다.
+주도성 5 판단: tunnel.py는 엔진이지만 P584에서 승인된 파일의 재접속 - status 보강이라 사람 승인을 기다리지 않는다. tickets.py - tick.sh와 큐 상태 규칙은 안 바꾼다.
+주도성 5 판단: 에픽은 열지 않는다. 엔진 새 파일이 없고 장마다 한 파일 근처만 고친다.
+```
+
+#### 안 하는 것
+
+- Upstash - Vercel 요금제 변경, 옛 저장소 삭제.
+- 매뉴얼 개정. `status` 필드 추가는 앱과 엔진 사이 계약이라 사용자 문서에 없다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P629-1 | 결정 1: origin push - CI - 릴리스 - 앱 교체와 재시작 | developer | - | |
+| P629-2 | 결정 2: 새 Upstash 무료 저장소 연결과 재배포 | developer | - | |
+| P629-3 | 결정 3: 중계 빈 폴 명령 수 줄이기 + 하루 명령 수 시험 | developer | - | |
+| P629-4 | 결정 4, 5: `tunnel.py` 재등록 - `relay_ok_at` - `status` + `test_tunnel.py`(중계 재등록 경로 포함) | developer | - | |
+| P629-5 | 결정 6: 앱 박동의 `tunnel-down` 받은 편지함 + i18n + 테스트 | developer | P629-4 | |
+| P629-6 | P629-3 - P629-5를 다시 origin push - 릴리스 - 앱 교체 | developer | P629-1, P629-3, P629-4, P629-5 | |
+| P629-7 | QA - 알림: 아래 수용조건 1 - 4를 `kind: tc`로 발행하고 판정 | qa | P629-1 | |
+| P629-8 | QA - 중계와 터널: 아래 수용조건 5 - 9를 `kind: tc`로 발행하고 판정 | qa | P629-2, P629-6 | |
+
+P629-5는 P629-4가 쓰는 `relay_ok_at`을 읽는다. P629-6은 같은 push 절차를 P629-1이 먼저 밟아 둔 뒤라야 하고, P629-3 - P629-5가 든
+코드를 싣는다. P629-2는 코드 없이 Vercel 설정만 바꾸므로 P629-4보다 먼저 끝나도 되지만, 재등록 경로가 실리기 전까지 기존 터널은 새
+저장소에서 `401`이다 - P629-2가 직접 `tunnel.py`를 다시 띄워 확인하지 않고, 확인은 P629-8이 한다.
+
+#### 수용조건
+
+- [ ] (1) 돌고 있는 `/Applications/dira.app`의 `CFBundleShortVersionString`이 1.2.97보다 크고, 그 버전 태그에 P628-2 커밋(`e23e7c47`)이 든다(`git merge-base --is-ancestor`).
+- [ ] (2) 앱이 떠 있는 상태로 2분 뒤 `~/Library/Application Support/dira/engine/notify.py` 또는 `~/.config/dira/bin/engines/notify.py`를 앱이 부르고, 등록된 큐마다 `<큐 루트>/notify/`가 있다.
+- [ ] (3) `notify: ["trigger:trig_013jhvkqKZDBH22tjnkjvxRy"]`를 붙인 request를 내고 트리 안에서 질문이 생기면 `<큐 루트>/notify/` 로그에 `tree.input_required` 전송 성공 한 줄이, 다 끝나면 `tree.completed` 한 줄이 남는다.
+- [ ] (4) 3번과 같은 시각에 그 trigger의 실행 기록(RemoteTrigger 또는 claude.ai 예약 작업 실행 목록)에 실행이 두 번 생긴다. 볼 길이 없으면 무엇을 시도했는지 적고 미판정으로 둔다.
+- [ ] (5) 중계 `GET https://dira.im/api/tunnel/v1/tunnels/<mcp id>/next?wait=1`이 `200`이고, 공개 주소 `<public_url>/mcp`가 `502`가 아니다.
+- [ ] (6) 중계 테스트가 빈 폴 하나의 저장소 명령 수와 대기 초로 계산한 "터널 둘의 하루 명령 수"가 10,000 이하임을 단언하고 통과한다.
+- [ ] (7) `tunnel.py` 시험에서 가짜 중계가 `503`을 내는 동안 `status`의 `up`이 거짓이고 `relay_error`가 있으며, 가짜 중계가 살아나면 90초 안에 `up`이 참으로 돌아온다. 가짜 중계가 `404`를 내면 같은 `tunnel_id`로 재등록한다.
+- [ ] (8) 사람 맥에서 돌고 있는 `tunnel.py mcp`의 연결을 끊어 보면(예: `DIRA_RELAY_URL`을 막은 사본, 또는 프로세스의 소켓 강제 종료) 그동안 `tunnel.py status`가 `up: false`를 내고, 복구 뒤 스스로 `up: true`로 돌아온다.
+- [ ] (9) `relay_ok_at`이 10분 넘게 지난 상태로 박동이 돌면 받은 편지함에 `tunnel-down:<이름>` 줄이 하나 생기고, 박동이 더 돌아도 늘지 않는다.
+- [ ] (10) `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다.
+
 ### P628. 트리 알림이 실제로 나간다 - `notify.py`를 굽고, 박동 실패를 알리고, `notify` 없는 `request`에 안내한다 (요구 `4dbca05e`, 왕복 0회)
 
 사람 요구(2026-12-18): *"질문 오면 전달해주신다더니 그냥 질문 계속 방치되어있길래 ... dira teams에 이 상황 디버깅해서
@@ -9072,6 +9154,7 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] MCP `ticket_create`로 `notify` 없는 `kind: request`를 내면 결과에 `hint`가 있고, `notify`를 붙이거나 `kind: work`로 내면 없다.
 - [ ] `tools/list`의 `ticket_create` 설명에 poke-only trigger를 `trigger:<id>`로 붙이라는 문장이 있다.
 - [ ] 매뉴얼 `mcp.md` 한국어판과 영어판의 알림 절에 설치 확인 방법이 있다.
+- [ ] (§P629 결정 7) 돌고 있는 앱 버전이 이 변경을 포함한다 - 거짓이면 아래 줄은 판정하지 않는다.
 - [ ] `notify`에 실험용 trigger(낸 쪽이 적어 준 것) 또는 localhost 웹훅을 붙인 request를 내면, 트리 안에서 `input_required`가 생길 때 `tree.input_required`가, 다 끝나면 `tree.completed`가 한 번씩 도착한다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다.
 
