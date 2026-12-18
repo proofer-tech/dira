@@ -23,7 +23,7 @@ done
 
 cd "$(dirname "$0")/.." || exit 1
 . "$HOME/.cargo/env" 2>/dev/null || true
-root=$(git rev-parse --show-toplevel) || exit 1
+root=$(git rev-parse --show-toplevel) || { echo "git 저장소 루트를 못 찾는다." >&2; exit 1; }
 here=$(pwd)
 
 # 전환 다리(P619 결정 6)를 낸 커밋. 이 커밋을 담은 태그가 있어야 Tauri 첫 릴리스가 나간다 - 마지막 Electron 릴리스가
@@ -78,12 +78,12 @@ done
 
 if [ -z "$draft" ]; then
   # 패키지 태그(P520 결정 2)도 같은 커밋 - 같은 push에 실린다.
-  pkg_tags=$(cd "$root" && sh "$here/scripts/pkg-tags.sh") || exit 1
+  pkg_tags=$(cd "$root" && sh "$here/scripts/pkg-tags.sh") || { echo "pkg-tags.sh가 실패했다 (rc=$?)." >&2; exit 1; }
   set_version "$ver"
-  git commit -q -m "release v$ver" package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock "$root/packages" || exit 1
-  for tg in $pkg_tags; do git tag -a "$tg" -m "release $tg" || exit 1; done
+  git commit -m "release v$ver" package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock "$root/packages" >&2 || { echo "bump 커밋이 실패했다(바꾼 파일이 없으면 -q가 이걸 숨겼다)." >&2; git status --short >&2; exit 1; }
+  for tg in $pkg_tags; do git tag -a "$tg" -m "release $tg" || { echo "태그 $tg를 못 단다." >&2; exit 1; }; done
   # -a가 없으면 lightweight라 --follow-tags가 안 민다.
-  git tag -a "v$ver" -m "release v$ver" || exit 1
+  git tag -a "v$ver" -m "release v$ver" || { echo "태그 v$ver를 못 단다." >&2; exit 1; }
 else
   ver="${DRAFT_VERSION:-$ver}"   # 시험용: 진짜 릴리스 번호와 안 겹치는 값을 줄 수 있다
   set_version "$ver"
