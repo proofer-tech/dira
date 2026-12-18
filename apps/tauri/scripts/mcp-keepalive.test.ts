@@ -39,7 +39,7 @@ function setup(tab: string | null) {
   chmodSync(join(bin, "crontab"), 0o755);
   const engine = join(home, "engine");
   mkdirSync(engine);
-  for (const f of ["mcp_server.py", "mcp_tools.py", "tickets.py", "tick.sh"]) cpSync(join(repo, f), join(engine, f));
+  for (const f of ["mcp_server.py", "mcp_tools.py", "a2a.py", "tickets.py", "tick.sh"]) cpSync(join(repo, f), join(engine, f));
   // 가짜 mdfind: mdfind.out을 그대로 낸다
   writeFileSync(join(bin, "mdfind"), `#!/bin/sh\n[ -f "${home}/mdfind.out" ] && cat "${home}/mdfind.out"; exit 0\n`);
   chmodSync(join(bin, "mdfind"), 0o755);
