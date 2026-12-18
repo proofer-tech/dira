@@ -3,7 +3,7 @@
  *  시각 문자열 포맷)은 별도 티켓(`1087db4d`)이 한다 — 여기가 내는 `from`·`to`는 epoch ms다. */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { access, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { promisify } from "node:util";
@@ -183,23 +183,42 @@ export const NOTIFY_EVERY = 4;
 const notifyRunning = new Set<string>();
 let notifyBeats = 0;
 
+export const NOTIFY_FAIL_LIMIT = 3;
+const notifyFails = new Map<string, number>();
+const NOTIFY_PY = path.join(os.homedir(), ".config", "dira", "bin", "engines", "notify.py");
+
 export type NotifyDeps = {
   roots: () => Promise<string[]>;
   run: (root: string) => Promise<unknown>;
+  exists?: () => Promise<boolean>;
+  /** 받은 편지함에 키 하나를 한 번만 쓴다(이미 있으면 보관 여부와 무관하게 안 씀) */
+  report?: (root: string, key: string, reason: string) => Promise<void>;
 };
 
-const defaultNotifyDeps: NotifyDeps = {
+// 사유마다 한 번 - hash 칸은 티켓이 아니라 "notify"다(화면은 로그 키와 reason만 그린다). reason은 i18n 키다.
+async function reportToInbox(root: string, key: string, reason: string): Promise<void> {
+  const alerts = await readAlerts();
+  const events = alerts.queues[root] ?? {};
+  if (events[key]) return;
+  const at = new Date().toISOString().slice(0, 19).replace("T", " ");
+  await writeAlerts({
+    ...alerts,
+    queues: { ...alerts.queues, [root]: { ...events, [key]: { at, hash: "notify", reason, archived: null } } },
+  });
+}
+
+export const defaultNotifyDeps: NotifyDeps = {
   roots: async () => (await readProjects()).map((p) => p.root),
   // bin은 TICKET_LOCAL을 안 탄다(home-session.ts의 dira_env.py와 같은 자리)
-  run: (root) =>
-    execFileP("python3", [path.join(os.homedir(), ".config", "dira", "bin", "engines", "notify.py"), "tick", root], {
-      timeout: 600_000,
-    }),
+  run: (root) => execFileP("python3", [NOTIFY_PY, "tick", root], { timeout: 600_000 }),
+  exists: () => access(NOTIFY_PY).then(() => true, () => false),
+  report: reportToInbox,
 };
 
 export function resetNotifyForTest(): void {
   notifyRunning.clear();
   notifyBeats = 0;
+  notifyFails.clear();
 }
 
 /** 소유자인 박마다 한 번 부른다. 띄운 실행이 끝나기를 기다리지 않는다(테스트는 반환값으로 기다린다). */
@@ -208,13 +227,25 @@ export async function notifyBeat(deps: NotifyDeps = defaultNotifyDeps): Promise<
   if ((notifyBeats - 1) % NOTIFY_EVERY !== 0) return [];
   const roots = await deps.roots().catch(() => [] as string[]);
   const started: Promise<unknown>[] = [];
+  const report = (root: string, key: string, reason: string) =>
+    (deps.report ?? (async () => {}))(root, key, reason).catch(() => {});
+  if (deps.exists && !(await deps.exists())) {
+    await Promise.all(roots.map((r) => report(r, "notify-missing", "notify.beat.missing")));
+    return started;
+  }
   for (const root of roots) {
     if (notifyRunning.has(root)) continue;
     notifyRunning.add(root);
     started.push(
       Promise.resolve()
         .then(() => deps.run(root))
-        .catch((e: Error) => console.error(`[dira] notify tick 실패: ${root} ${e.message}`))
+        .then(() => void notifyFails.set(root, 0))
+        .catch(async (e: Error) => {
+          console.error(`[dira] notify tick 실패: ${root} ${e.message}`);
+          const n = (notifyFails.get(root) ?? 0) + 1;
+          notifyFails.set(root, n);
+          if (n >= NOTIFY_FAIL_LIMIT) await report(root, "notify-failing", "notify.beat.failing");
+        })
         .finally(() => notifyRunning.delete(root)),
     );
   }

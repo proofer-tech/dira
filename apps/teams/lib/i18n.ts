@@ -556,6 +556,8 @@ export const ko: Record<string, string> = {
   "bell.failures.titleSuffix": "개",
   "bell.failures.body": "티켓은 그때마다 대기로 정확히 돌아옵니다. 잃는 것은 없습니다.",
   "bell.failures.footer": "사유에 적힌 시각이 지나면 저절로 다시 가져갑니다 — 고칠 일은 없습니다.",
+  "notify.beat.missing": "알림 엔진 notify.py가 고정 경로(~/.config/dira/bin/engines/notify.py)에 없습니다. 그 파일과 <큐 루트>/notify/ 로그를 확인하세요.",
+  "notify.beat.failing": "notify.py tick이 연달아 3번 실패했습니다. <큐 루트>/notify/ 로그와 고정 경로(~/.config/dira/bin/engines/notify.py)를 확인하세요.",
   "bell.assigned.titlePrefix": "아무도 가져가지 않는 티켓",
   "bell.assigned.titleSuffix": "건",
   "bell.assigned.body": "워커가 할당한 채 반환하지 않아서, 이 티켓들은 순서가 와도 넘어갑니다.",
@@ -3801,6 +3803,10 @@ export const en: Record<string, string> = {
   "bell.failures.body": "Each ticket goes back to Open exactly as it was. Nothing is lost.",
   "bell.failures.footer":
     "Once the time in the reason passes they claim again on their own — nothing to fix.",
+  "notify.beat.missing":
+    "The notify engine notify.py is missing at its fixed path (~/.config/dira/bin/engines/notify.py). Check that file and the logs in <queue root>/notify/.",
+  "notify.beat.failing":
+    "notify.py tick failed 3 times in a row. Check the logs in <queue root>/notify/ and the fixed path (~/.config/dira/bin/engines/notify.py).",
   "bell.assigned.titlePrefix": "Tickets no one will claim:",
   "bell.assigned.titleSuffix": "",
   "bell.assigned.body":

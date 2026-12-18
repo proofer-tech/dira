@@ -199,3 +199,70 @@ test("notifyBeat - 4박마다 한 번, 앞 실행이 살아 있으면 건너뛰�
   const owner = src.indexOf("if (nowOwner) {");
   assert.ok(owner > 0 && src.indexOf("await notifyBeat();") > owner);
 });
+
+test("notifyBeat - notify.py 없음/연속 3번 실패는 받은 편지함에 키마다 한 번 (P628-2)", async () => {
+  const { notifyBeat, resetNotifyForTest, NOTIFY_EVERY } = await import("./machine-state.ts");
+  resetNotifyForTest();
+  const reports: string[] = [];
+  const seen = new Set<string>(); // 실제 reportToInbox의 "이미 있으면 안 씀"을 흉내낸다
+  const report = async (root: string, key: string) => {
+    if (!seen.has(root + key)) {
+      seen.add(root + key);
+      reports.push(`${root}:${key}`);
+    }
+  };
+  const beat = async (deps: Parameters<typeof notifyBeat>[0]) => {
+    const started = await notifyBeat(deps);
+    await Promise.all(started);
+    for (let i = 1; i < NOTIFY_EVERY; i++) await notifyBeat(deps);
+  };
+  const missing = { roots: async () => ["/a/.dira"], run: async () => {}, exists: async () => false, report };
+  await beat(missing);
+  await beat(missing);
+  assert.deepStrictEqual(reports, ["/a/.dira:notify-missing"]);
+
+  resetNotifyForTest();
+  reports.length = 0;
+  seen.clear();
+  let fail = true;
+  const failing = {
+    roots: async () => ["/a/.dira"],
+    run: () => (fail ? Promise.reject(new Error("exit 1")) : Promise.resolve()),
+    exists: async () => true,
+    report,
+  };
+  await beat(failing);
+  await beat(failing);
+  assert.deepStrictEqual(reports, []); // 2번까지는 조용하다
+  fail = false;
+  await beat(failing); // 성공 한 번이 연속 수를 0으로
+  fail = true;
+  await beat(failing);
+  await beat(failing);
+  assert.deepStrictEqual(reports, []);
+  await beat(failing); // 연속 3번째
+  await beat(failing);
+  assert.deepStrictEqual(reports, ["/a/.dira:notify-failing"]);
+});
+
+test("받은 편지함 notify 줄 - 실제 쓰기는 한 번이고 보관돼도 안 다시 쓴다, 화면 사유가 i18n이다 (P628-2)", async () => {
+  const { notifyBeat, resetNotifyForTest, NOTIFY_EVERY } = await import("./machine-state.ts");
+  const { readAlerts, writeAlerts } = await import("./workers.ts");
+  const { t } = await import("./i18n.ts");
+  resetNotifyForTest();
+  const deps = { roots: async () => ["/q/.dira"], run: async () => {}, exists: async () => false };
+  // 기본 report를 쓰려면 defaultNotifyDeps를 그대로 타야 한다 - exists만 덮는다
+  const { defaultNotifyDeps } = await import("./machine-state.ts");
+  const d = { ...defaultNotifyDeps, ...deps };
+  await Promise.all(await notifyBeat(d));
+  let a = await readAlerts();
+  assert.strictEqual(Object.keys(a.queues["/q/.dira"]).join(), "notify-missing");
+  const row = a.queues["/q/.dira"]["notify-missing"];
+  assert.ok(t("ko", row.reason).includes("notify.py") && t("en", row.reason).includes("notify.py"));
+  row.archived = "2026-12-18T00:00:00Z";
+  await writeAlerts(a);
+  for (let i = 0; i < NOTIFY_EVERY; i++) await notifyBeat(d);
+  a = await readAlerts();
+  assert.strictEqual(Object.keys(a.queues["/q/.dira"]).length, 1);
+  assert.ok(a.queues["/q/.dira"]["notify-missing"].archived);
+});

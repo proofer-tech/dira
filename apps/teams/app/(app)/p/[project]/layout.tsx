@@ -202,7 +202,7 @@ export default async function ProjectLayout({
   // 화면에 그리는 이름은 로그 파일명에서 뽑는다 — `parseLogName`이 이미 §0-8이 쓰는 그 파서다.
   const failures = queueFailures.map((f) => ({
     name: parseLogName(f.log)?.worker ?? f.log,
-    reason: f.reason,
+    reason: f.reason.startsWith("notify.beat.") ? t(locale, f.reason) : f.reason,
     log: f.log,
     at: f.at,
   }));
@@ -909,7 +909,9 @@ function ArchiveList({ rows, locale }: { rows: ArchivedRow[]; locale: Locale }) 
               {dateTimeLabel(r.at)}
             </span>
             <span className="shrink-0 font-mono text-xs">{parseLogName(r.log)?.worker ?? r.log}</span>
-            <span className="min-w-0 break-words font-mono text-xs">{r.reason}</span>
+            <span className="min-w-0 break-words font-mono text-xs">
+              {r.reason.startsWith("notify.beat.") ? t(locale, r.reason) : r.reason}
+            </span>
           </li>
         ) : (
           <li key={`r-${r.to}`} className="flex items-baseline gap-2">
