@@ -680,6 +680,12 @@ txt = open(os.path.join(root, "tickets", "613b0001.md"), encoding="utf-8").read(
 assert "kind: request" in txt and "persona: pm" in txt, txt
 r, err = call("ticket_create", hash="613b0002", fm={"title": "x", "kind": "work", "persona": "developer"})
 assert not err and "defaulted" not in r, (r, err)
+r, err = call("ticket_create", hash="613b0007", fm={"title": "x", "kind": "request"})
+assert not err and "hint" in r and "trigger:<id>" in r["hint"] and "webhook:<URL>" in r["hint"], r
+r, err = call("ticket_create", hash="613b0005", fm={"title": "x", "kind": "request"}, notify=["webhook:https://example.com/h"])
+assert not err and "hint" not in r, (r, err)
+assert "hint" not in call("ticket_create", hash="613b0006", fm={"title": "x", "kind": "work", "persona": "developer"})[0]
+assert "poke-only trigger" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_server.py"), encoding="utf-8").read()
 r, err = call("ticket_create", hash="613b0003", fm={"title": "x", "kind": "work"})
 assert err and "persona" in r["error"], (r, err)
 r, err = call("ticket_create", hash="613b0004", fm={"kind": "request"})

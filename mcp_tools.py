@@ -217,6 +217,9 @@ def t_ticket_create(a):
         res["defaulted"] = defaulted
     if "notify" in fm and a.get("notify") is not None:
         res["notify"] = a["notify"]
+    if kind == "request" and a.get("notify") is None:
+        res["hint"] = ("No notify was set, so nobody will be told when this request finishes or asks a question; "
+                       "add notify with trigger:<id> or webhook:<URL> to be notified.")
     if str(fm.get("kind", "")).strip() == "request":
         try:  # 즉시 디스패치는 최적화다(P489 결정 3). 실패해도 티켓 생성은 성공이다
             res["dispatch"] = dispatch_run(root, "request", hash=h)
@@ -1240,7 +1243,9 @@ TOOLS = {
                       "새 티켓 파일 만들기. 이미 있으면 실패. request에 persona가 없으면 pm을 "
                       "채우고 응답 defaulted에 알린다. request가 아닌데 persona가 없거나 title이 비면 거절한다. "
                       "원격에서 막 병합된 PR - 커밋을 기준으로 삼으면 그 병합 커밋 SHA를 "
-                      "requires에 넣는다: 로컬 통합 브랜치에 없으면 티켓을 만들지 않고 알린다(엔진은 origin을 받지 않는다)",
+                      "requires에 넣는다: 로컬 통합 브랜치에 없으면 티켓을 만들지 않고 알린다(엔진은 origin을 받지 않는다). "
+                      "When a Claude remote session delegates work, create a poke-only trigger and attach it as trigger:<id> in notify; "
+                      "a request without notify gets a hint in the result",
                       _s("", {"hash": STR, "body": STR, "fm": _o({
                           "title": {"type": "string", "description": "티켓 제목(필수)"},
                           "kind": {"type": "string", "enum": ["request", "work", "feedback"],
