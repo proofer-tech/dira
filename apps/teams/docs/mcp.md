@@ -343,6 +343,15 @@ JSON을 돌려주고, 끝에 그 티켓의 `dira://ticket/...` 링크(`resource_
 떠나는 세션이라면 `ticket_create`에 `notify`를 붙이세요. 맡긴 일이 다 끝나거나 중간에 답을 기다리게 되면 dira가
 먼저 알려 줍니다. `ticket_create`의 인자에 `notify`가 없으면 앱을 올리세요.
 
+`kind: request`를 `notify` 없이 내도 티켓은 만들어집니다. 다만 결과 JSON에 `hint` 필드가 붙어, 끝나거나 질문이
+생겼을 때 알림을 받으려면 `notify`에 `trigger:<id>`나 `webhook:<URL>`을 붙이라고 영어 한 문장으로 알려 줍니다.
+`notify`를 붙였거나 `kind`가 `request`가 아니면 `hint`는 없습니다. 대화를 떠날 세션이 이 필드를 받았다면 질문이
+와도 전해 들을 길이 없다는 뜻입니다. 같은 요구를 `notify`를 붙여 다시 내세요.
+
+claude.ai 같은 Claude 원격 세션이 맡길 때는 poke-only trigger를 만들어 붙입니다. 정해 둔 시각에 스스로 할 일은
+없고, dira가 깨울 때만 알림 글을 읽고 움직이는 예약 작업입니다. 만드는 순서는 아래
+[Remote 예약 작업으로 받기](#remote-예약-작업으로-받기)에 있고, 그 id를 `trigger:<id>`로 `notify`에 넣습니다.
+
 ```json
 {"fm": {"title": "가입 화면에 소셜 로그인 버튼을 단다", "kind": "request"},
  "body": "...",
@@ -469,6 +478,19 @@ def verify(secret: str, headers, body: bytes) -> bool:
 전달된 것으로 칩니다. 같은 `X-Dira-Delivery`가 다시 오면 처리하지 말고 2xx만 돌려주세요.
 
 #### 알림이 안 올 때
+
+먼저 알림을 보내는 엔진이 설치되어 있는지 봅니다. 앱은 고정 경로의 `notify.py`를 부르므로, 이 파일이 없으면
+알림이 한 번도 나가지 않습니다.
+
+```bash
+ls ~/.config/dira/bin/engines/notify.py
+ls <큐 루트>/notify/
+```
+
+첫 줄이 `No such file or directory`로 끝나면 엔진이 아직 구워지지 않은 것입니다. dira 앱을 최신 판으로 올리고 몇 분 기다린 뒤 다시
+봅니다. 파일은 있는데 둘째 줄이 실패하면 그 큐에서 알림이 아직 한 번도 돌지 않은 것입니다. `notify.py`는 처음 돌 때
+`<큐 루트>/notify/`를 만들기 때문입니다. 앱을 켜 두고 2분쯤 뒤에 다시 보고, 그래도 없으면 앱이 켜져 있는지와 그
+프로젝트가 앱에 등록되어 있는지 확인합니다.
 
 `ticket_status`나 `ticket_wait`에 `tree: true`를 주면 결과에 `tree: {status, nodes, notify}`가 붙습니다.
 `ticket_wait`는 이때 트리 상태가 `since`와 달라질 때 돌아옵니다.
