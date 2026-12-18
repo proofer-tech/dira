@@ -1,5 +1,5 @@
 ---
-title: "A2A agents: personas and outside agents trading work"
+title: "A2A agents: personas and outsiders trading work"
 description: "Every dira persona is an A2A agent. An outside agent can send work to a persona, and a persona can hand work to the outside with a2a.py send."
 ---
 # A2A agents
