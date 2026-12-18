@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 APP=${1:-src-tauri/target/release/bundle/macos/dira.app}
 OUT=out
 KC="$HOME/Library/Keychains/login.keychain-db"
+[ -n "${GITHUB_ACTIONS:-}" ] && [ -f "${RUNNER_TEMP:-}/build.keychain-db" ] && KC="$RUNNER_TEMP/build.keychain-db"  # CI는 release.yml이 만든 임시 키체인에 인증서가 있다
 # GUI 세션이 아닌 셸은 검색목록에 로그인 키체인이 없다(sign-preflight.sh 참고). 키체인을 직접 지정한다.
 ID=$(security find-identity -v -p codesigning "$KC" | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' | head -1)
 [ -n "$ID" ] || { echo "Developer ID Application 인증서를 못 찾았다" >&2; exit 1; }
