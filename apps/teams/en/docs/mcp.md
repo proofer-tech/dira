@@ -369,6 +369,18 @@ work over and leaves the conversation, as a claude.ai project thread does, add `
 When the work you handed over is all finished, or stops midway to wait for an answer, dira tells you first.
 If `ticket_create` has no `notify` argument, update the app.
 
+You can also create a `kind: request` without `notify`, and the ticket is still made. The result JSON then
+carries a `hint` field, one English sentence telling you to add `trigger:<id>` or `webhook:<URL>` to `notify`
+if you want to be told when the work finishes or a question comes up. If you attached `notify`, or `kind` is
+not `request`, there is no `hint`. A session that is about to leave the conversation and received this field
+has no way to hear about a question when it comes. Submit the same request again with `notify` attached.
+
+When a Claude remote session such as claude.ai hands work over, create a poke-only trigger and attach it. It is
+a scheduled task that has nothing to do at any set time and only reads the notification text and acts when dira
+wakes it. The steps to create one are in
+[Receiving it through a Remote scheduled task](#receiving-it-through-a-remote-scheduled-task), and you put its
+id into `notify` as `trigger:<id>`.
+
 ```json
 {"fm": {"title": "가입 화면에 소셜 로그인 버튼을 단다", "kind": "request"},
  "body": "...",
@@ -506,6 +518,20 @@ will not match. A reply with 2xx within 10 seconds counts as delivered. If the s
 arrives again, do not process it and just return 2xx.
 
 #### When no notification arrives
+
+First check that the engine that sends notifications is installed. The app calls `notify.py` at a fixed path,
+so if this file is missing, no notification has ever gone out.
+
+```bash
+ls ~/.config/dira/bin/engines/notify.py
+ls <queue root>/notify/
+```
+
+If the first line ends with `No such file or directory`, the engine has not been baked in yet. Update the dira
+app to the latest version, wait a few minutes, and look again. If the file exists but the second line fails, no
+notification has run in that queue yet, because `notify.py` creates `<queue root>/notify/` the first time it
+runs. Keep the app open and look again in about two minutes. If it is still missing, check that the app is
+running and that the project is registered in the app.
 
 If you give `tree: true` to `ticket_status` or `ticket_wait`, the result gets `tree: {status, nodes, notify}`
 attached. In that case `ticket_wait` returns when the tree status differs from `since`.
