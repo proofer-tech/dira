@@ -51,7 +51,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { hasRegisteredToken, readAuth, readEngineProfileRows, readOtherEngineAuth, readTokenRows, readTokens } from "@/lib/auth";
-import { DEFAULT_LOCALE, t, type Locale } from "@/lib/i18n";
+import { alertReason, DEFAULT_LOCALE, t, type Locale } from "@/lib/i18n";
 import { buildVault } from "@/lib/markdown-wikilinks";
 import { listTree } from "@/lib/protocols";
 import {
@@ -202,7 +202,7 @@ export default async function ProjectLayout({
   // 화면에 그리는 이름은 로그 파일명에서 뽑는다 — `parseLogName`이 이미 §0-8이 쓰는 그 파서다.
   const failures = queueFailures.map((f) => ({
     name: parseLogName(f.log)?.worker ?? f.log,
-    reason: f.reason.startsWith("notify.beat.") ? t(locale, f.reason) : f.reason,
+    reason: alertReason(locale, f.reason),
     log: f.log,
     at: f.at,
   }));
@@ -910,7 +910,7 @@ function ArchiveList({ rows, locale }: { rows: ArchivedRow[]; locale: Locale }) 
             </span>
             <span className="shrink-0 font-mono text-xs">{parseLogName(r.log)?.worker ?? r.log}</span>
             <span className="min-w-0 break-words font-mono text-xs">
-              {r.reason.startsWith("notify.beat.") ? t(locale, r.reason) : r.reason}
+              {alertReason(locale, r.reason)}
             </span>
           </li>
         ) : (

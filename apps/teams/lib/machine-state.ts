@@ -252,6 +252,45 @@ export async function notifyBeat(deps: NotifyDeps = defaultNotifyDeps): Promise<
   return started;
 }
 
+// P629 결정 6 - 프로세스는 살아 있는데 relay_ok_at이 10분 넘게 지난 터널을 받은 편지함에 키 `tunnel-down:<이름>`으로 한 번 올린다.
+// ponytail: 터널은 머신 단위인데 받은 편지함은 큐 단위라 등록된 큐마다 쓴다. 한 번 올린 키는 보관돼도 안 다시 쓴다.
+export const TUNNEL_DOWN_MS = 10 * 60_000;
+const TUNNEL_PY = path.join(os.homedir(), ".config", "dira", "bin", "engines", "tunnel.py");
+type TunnelStatus = { name: string; relay_ok_at?: string | null; relay_error?: string | null; processes?: unknown[] };
+
+export type TunnelDeps = {
+  roots: () => Promise<string[]>;
+  status: () => Promise<TunnelStatus[]>;
+  report: (root: string, key: string, reason: string) => Promise<void>;
+  now?: () => number;
+};
+
+export const defaultTunnelDeps: TunnelDeps = {
+  roots: async () => (await readProjects()).map((p) => p.root),
+  status: async () => {
+    const { stdout } = await execFileP("python3", [TUNNEL_PY, "status"], { timeout: 10_000 });
+    return (JSON.parse(stdout) as { tunnels: TunnelStatus[] }).tunnels;
+  },
+  report: reportToInbox,
+};
+
+export async function tunnelBeat(deps: TunnelDeps = defaultTunnelDeps): Promise<void> {
+  const tunnels = await deps.status().catch(() => [] as TunnelStatus[]);
+  const now = (deps.now ?? Date.now)();
+  const down = tunnels.filter((x) => {
+    if (!x.processes?.length || !x.relay_ok_at) return false; // 죽은 프로세스는 다른 알림 몫, 붙은 적 없으면 아직 시작 중
+    const at = Date.parse(x.relay_ok_at);
+    return Number.isFinite(at) && now - at > TUNNEL_DOWN_MS;
+  });
+  if (!down.length) return;
+  const roots = await deps.roots().catch(() => [] as string[]);
+  for (const x of down) {
+    const err = (x.relay_error ?? "").replace(/\|/g, "/").slice(0, 120);
+    const reason = err ? `notify.beat.tunnel|${err}` : "notify.beat.tunnel";
+    await Promise.all(roots.map((r) => deps.report(r, `tunnel-down:${x.name}`, reason).catch(() => {})));
+  }
+}
+
 type LiveState = {
   offline: OfflineTally;
   resume: ResumeEvent | null;
@@ -295,6 +334,7 @@ async function tickOnce(): Promise<void> {
     // 그 자리에서 돌아온다(큐를 안 훑는다).
     await webhookTick(now, justRegainedOwnership);
     await notifyBeat();
+    await tunnelBeat().catch(() => {});
   }
 }
 

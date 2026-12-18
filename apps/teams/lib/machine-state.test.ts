@@ -266,3 +266,29 @@ test("받은 편지함 notify 줄 - 실제 쓰기는 한 번이고 보관돼도 
   assert.strictEqual(Object.keys(a.queues["/q/.dira"]).length, 1);
   assert.ok(a.queues["/q/.dira"]["notify-missing"].archived);
 });
+
+test("tunnelBeat - relay_ok_at이 10분 넘게 지나면 받은 편지함 한 줄, 더 돌려도 안 늘고, 90초 안이면 없다 (P629-5)", async () => {
+  const { tunnelBeat, defaultTunnelDeps } = await import("./machine-state.ts");
+  const { readAlerts } = await import("./workers.ts");
+  const { alertReason } = await import("./i18n.ts");
+  const now = Date.parse("2026-12-18T10:00:00Z");
+  const ago = (s: number) => new Date(now - s * 1000).toISOString();
+  let rows: { name: string; relay_ok_at: string; relay_error: string; processes: unknown[] }[] = [
+    { name: "mcp", relay_ok_at: ago(60), relay_error: "", processes: [{}] },
+  ];
+  const deps = { ...defaultTunnelDeps, roots: async () => ["/tn/.dira"], status: async () => rows, now: () => now };
+  await tunnelBeat(deps);
+  assert.strictEqual((await readAlerts()).queues["/tn/.dira"], undefined); // 90초 안: 줄 없음
+  rows = [{ name: "mcp", relay_ok_at: ago(700), relay_error: "503", processes: [{}] }];
+  await tunnelBeat(deps);
+  await tunnelBeat(deps);
+  await tunnelBeat(deps);
+  const q = (await readAlerts()).queues["/tn/.dira"];
+  assert.deepStrictEqual(Object.keys(q), ["tunnel-down:mcp"]);
+  assert.ok(alertReason("ko", q["tunnel-down:mcp"].reason).includes("503"));
+  assert.ok(alertReason("en", q["tunnel-down:mcp"].reason).includes("relay"));
+  // 프로세스가 없으면(죽음) 이 알림이 아니다
+  rows = [{ name: "app", relay_ok_at: ago(9999), relay_error: "x", processes: [] }];
+  await tunnelBeat(deps);
+  assert.deepStrictEqual(Object.keys((await readAlerts()).queues["/tn/.dira"]), ["tunnel-down:mcp"]);
+});

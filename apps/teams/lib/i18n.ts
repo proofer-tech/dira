@@ -558,6 +558,7 @@ export const ko: Record<string, string> = {
   "bell.failures.footer": "사유에 적힌 시각이 지나면 저절로 다시 가져갑니다 — 고칠 일은 없습니다.",
   "notify.beat.missing": "알림 엔진 notify.py가 고정 경로(~/.config/dira/bin/engines/notify.py)에 없습니다. 그 파일과 <큐 루트>/notify/ 로그를 확인하세요.",
   "notify.beat.failing": "notify.py tick이 연달아 3번 실패했습니다. <큐 루트>/notify/ 로그와 고정 경로(~/.config/dira/bin/engines/notify.py)를 확인하세요.",
+  "notify.beat.tunnel": "터널이 중계에 10분 넘게 붙지 못했습니다. 프로세스는 살아 있습니다. 앱을 다시 켜거나 중계 상태를 확인하세요.",
   "bell.assigned.titlePrefix": "아무도 가져가지 않는 티켓",
   "bell.assigned.titleSuffix": "건",
   "bell.assigned.body": "워커가 할당한 채 반환하지 않아서, 이 티켓들은 순서가 와도 넘어갑니다.",
@@ -3807,6 +3808,8 @@ export const en: Record<string, string> = {
     "The notify engine notify.py is missing at its fixed path (~/.config/dira/bin/engines/notify.py). Check that file and the logs in <queue root>/notify/.",
   "notify.beat.failing":
     "notify.py tick failed 3 times in a row. Check the logs in <queue root>/notify/ and the fixed path (~/.config/dira/bin/engines/notify.py).",
+  "notify.beat.tunnel":
+    "A tunnel could not reach the relay for over 10 minutes. The process is still running. Restart the app or check the relay.",
   "bell.assigned.titlePrefix": "Tickets no one will claim:",
   "bell.assigned.titleSuffix": "",
   "bell.assigned.body":
@@ -6481,6 +6484,13 @@ export function t(locale: Locale, key: string): string {
   const value = DICTS[locale][key] ?? ko[key];
   if (value === undefined) throw new Error(`i18n: 사전에 없는 키 "${key}" (ko에도 없음)`);
   return value;
+}
+
+/** 받은 편지함 줄의 사유. `notify.beat.*` 키면 번역하고, `키|덧말`이면 덧말(relay_error 등)을 괄호로 붙인다. */
+export function alertReason(locale: Locale, reason: string): string {
+  if (!reason.startsWith("notify.beat.")) return reason;
+  const [key, ...extra] = reason.split("|");
+  return t(locale, key) + (extra.length ? ` (${extra.join("|")})` : "");
 }
 
 /** 클라이언트 `useT()`가 읽는 사전 한 벌(PRF-2107). `t`와 같은 폴백으로 `ko`에 없는 키는 안 만들고,
