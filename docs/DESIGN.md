@@ -9001,6 +9001,80 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P628. 트리 알림이 실제로 나간다 - `notify.py`를 굽고, 박동 실패를 알리고, `notify` 없는 `request`에 안내한다 (요구 `4dbca05e`, 왕복 0회)
+
+사람 요구(2026-12-18): *"질문 오면 전달해주신다더니 그냥 질문 계속 방치되어있길래 ... dira teams에 이 상황 디버깅해서
+고쳐놓으세요"*, 이어서 *"notify로 할 수 있는일 아니에요?"*. claude.ai 프로젝트 스레드가 quiry 큐에 request `ab575a02`를 내고
+"질문이 오면 바로 전달"하겠다고 했지만, 트리 안에서 생긴 질문은 스레드로 오지 않았다. §P626이 막으려던 상황이다.
+
+#### 실측 - 2026-12-18
+
+- `~/.config/dira/bin/engines/`에 `notify.py`가 없다. `tick.sh`의 엔진 굽기 목록(`for f in mcp_server.py ... a2a.py`, 327행
+  근처)에 빠져 있다. `stage.sh` 번들 목록에는 있으므로, 설치본과 저장소 모두 파일은 있지만 고정 경로로 구워지지 않는다.
+  `engines/code-dir`은 `/Users/hsol/Projects/dira`라서, master의 `tick.sh`가 고쳐지면 다음 tick에서 바로 구워진다.
+- 어느 큐에도 `<큐 루트>/notify/`가 없다. `notify.py tick`은 첫 실행 때 이 디렉터리를 만드므로, 알림은 한 번도 돈 적이 없다.
+- 앱 박동(`machine-state.ts`의 `notifyBeat`)은 실행 실패를 `console.error`로만 남긴다. QA `9158c22c`는 저장소 체크아웃에서
+  `notify.py`를 직접 돌려 이 누락을 못 잡았다.
+- `test_fixed_engine.py`의 `case_bundle`(P541-1)은 `tick.sh` 참조와 `stage.sh` 번들을 대조하지만, 앱과 `tick.sh`가
+  고정 경로(`~/.config/dira/bin/engines/<이름>`)로 부르는 파일과 굽기 목록은 대조하지 않는다. `case_source_time`에는 굽기 목록의 사본이
+  하드코딩되어 있다. 앱이 고정 경로로 부르는 엔진은 `notify.py` - `dispatch.py` - `remote.py` - `tunnel.py` - `dira_env.py`다.
+- `ab575a02`에는 `notify:`가 없다. `ticket_create`는 `notify` 없는 `request`를 아무 안내 없이 받는다.
+
+#### 결정
+
+1. **`tick.sh` 굽기 목록에 `notify.py`를 넣는다.** 다른 동작은 안 바꾼다.
+2. **어긋남을 잡는 시험을 `test_fixed_engine.py`에 더한다.** 앱(`apps/teams/lib` - `apps/teams/app`의 테스트 아닌 `.ts` - `.tsx`)과
+   `tick.sh`가 고정 경로 엔진 자리로 부르는 `.py` 파일 이름을 모으고, 굽기 목록(`for f in ...` 한 줄)과 `dira_env.py`의 개별 굽기를
+   합친 집합에 전부 들어 있지 않으면 빠진 이름을 찍고 실패한다. `case_source_time`의 하드코딩 목록도 `tick.sh`에서 읽어 오도록 바꾼다.
+   실패를 확인하는 자체검증(굽기 목록에서 `notify.py`를 뺀 사본으로 돌리면 실패한다)을 함께 둔다.
+3. **박동 실패를 받은 편지함에 한 번 올린다.** `notifyBeat`가 고정 경로에 `notify.py`가 없음을 보거나, 같은 큐에서 `notify.py tick`이
+   연달아 3번 비0으로 끝나면 그 큐의 받은 편지함(`readAlerts`의 `queues[<큐 루트>]`, §0-10)에 한 줄을 쓴다. 키는 사유마다 고정
+   (`notify-missing`, `notify-failing`)이라 같은 사유는 다시 안 쓴다. 그 키가 이미 있으면(보관 여부와 무관하게) 안 쓰고, 성공 한 번이면
+   연속 실패 수만 0으로 돌린다. 사유 글은 i18n 키로 두고, 무엇을 확인할지(고정 경로, `<큐 루트>/notify/` 로그)를 한 줄로 적는다.
+   받은 편지함 줄의 `hash` 칸은 티켓이 아니므로 빈 문자열이나 `notify`처럼 화면이 깨지지 않는 값을 쓰고, 화면 표시를 테스트로 확인한다.
+4. **`ticket_create` 안내.** `kind: request`인데 `notify`가 없으면 결과에 `hint` 문자열 한 필드를 싣는다. 거절은 하지 않는다.
+   내용은 "끝나거나 질문이 생기면 알림을 받으려면 notify에 trigger:<id> 또는 webhook:<URL>을 붙인다"는 뜻의 영어 한 문장이다.
+   `notify`가 있거나 `kind`가 `request`가 아니면 `hint`가 없다. `mcp_server.py`의 `ticket_create` 설명에
+   "Claude 원격 세션이 맡길 때는 poke-only trigger를 만들어 `trigger:<id>`로 붙인다"를 더한다.
+5. **매뉴얼.** `apps/teams/docs/mcp.md`의 "끝나면 알림 받기" 절에 설치 확인 방법(고정 경로에 `notify.py`가 있는지,
+   큐에 `notify/` 로그가 생기는지)과 `hint`를 적고, 영어판을 맞춘다.
+
+```autonomy
+주도성 5 판단: tick.sh 굽기 목록에 notify.py 한 단어를 더하는 것은 엔진 수정이지만, P626 결정 8이 이미 승인된 설치 경로를 실제로 만드는 누락 수정이라 사람 승인을 기다리지 않는다. 큐 상태 규칙과 claim 락은 안 바꾼다.
+주도성 5 판단: 경고 경로는 새로 만들지 않고 받은 편지함(alerts.json의 queues)을 쓴다. 큐마다 사람이 보는 실패 목록이 이미 그 자리에 있고 보관 기능도 있다.
+주도성 5 판단: 연속 실패 기준은 3번(약 3분)으로 둔다. 한 번의 실패는 trigger 재시도 중 일시 오류일 수 있다.
+주도성 5 판단: 실험용 trigger로 실제 세션이 깨어나는지 보는 판정은 요구를 낸 쪽이 trigger를 티켓에 적어 주어야 하고, 사람 로그인이 살아 있어야 한다(P626-8 조건 2). QA 티켓은 그 둘이 있으면 판정하고, 없으면 localhost 웹훅으로 대신 판정하고 남은 것을 적는다.
+```
+
+#### 안 하는 것
+
+- 이미 나간 `ab575a02`에 `notify`를 소급해 붙이기(낸 쪽의 몫이다).
+- 앱이 꺼져 있을 때 알림 보내기(§P626 안 하는 것과 같다).
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P628-1 | 결정 1, 2: `tick.sh` 굽기 목록 + `test_fixed_engine.py` 대조 시험 | developer | - | 미발행 |
+| P628-2 | 결정 3: `notifyBeat` 실패를 받은 편지함에 한 번 + i18n + 테스트 | developer | - | 미발행 |
+| P628-3 | 결정 4: `ticket_create`의 `hint`와 도구 설명 + 테스트 | developer | - | 미발행 |
+| P628-4 | 결정 5: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 미발행 |
+| P628-5 | P628-4의 영어판 `apps/teams/en/docs/mcp.md` | translator | P628-4 | 미발행 |
+| P628-6 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P628-1, P628-2, P628-3 | 미발행 |
+
+에픽은 안 연다. 엔진 새 파일이 없고, 각 장은 P626 코드의 한 자리씩만 고친다. P628-4는 결정 4의 `hint`가 영어 한 문장이라는 것과
+고정 경로가 이미 정해져 있어 코드를 기다리지 않는다. 매뉴얼 독자는 MCP로 티켓을 맡기는 에이전트 세션이고, 그 절을 읽고 나면 알림이 안
+올 때 설치 자리와 큐 로그를 직접 확인할 수 있어야 한다.
+
+#### 수용조건
+
+- [ ] master에서 tick 한 번 뒤 `ls ~/.config/dira/bin/engines/notify.py`가 성공하고, 앱이 떠 있는 상태로 2분 뒤 등록된 큐마다 `<큐 루트>/notify/`가 있다.
+- [ ] `python3 test_fixed_engine.py`가 통과하고, 굽기 목록에서 `notify.py`를 뺀 `tick.sh` 사본으로 대조 시험을 돌리면 `notify.py`를 찍고 실패한다.
+- [ ] 고정 경로의 `notify.py`가 없는 상태로 박동이 돌면 받은 편지함에 그 큐의 줄이 하나 생기고, 박동이 더 돌아도 줄이 늘지 않는다. 연속 3번 비0 종료도 같다.
+- [ ] MCP `ticket_create`로 `notify` 없는 `kind: request`를 내면 결과에 `hint`가 있고, `notify`를 붙이거나 `kind: work`로 내면 없다.
+- [ ] `tools/list`의 `ticket_create` 설명에 poke-only trigger를 `trigger:<id>`로 붙이라는 문장이 있다.
+- [ ] 매뉴얼 `mcp.md` 한국어판과 영어판의 알림 절에 설치 확인 방법이 있다.
+- [ ] `notify`에 실험용 trigger(낸 쪽이 적어 준 것) 또는 localhost 웹훅을 붙인 request를 내면, 트리 안에서 `input_required`가 생길 때 `tree.input_required`가, 다 끝나면 `tree.completed`가 한 번씩 도착한다.
+- [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과한다.
+
 ### P627. 페르소나마다 A2A 에이전트가 된다 - 에이전트 카드로 소개하고, 메시지를 받으면 그 페르소나의 티켓이 된다 (요구 `d716869a`, 왕복 0회)
 
 사람 요구(2026-12-17): *"우리 페르소나 각각이 A2A가 가능하면 좋겠어요."*
