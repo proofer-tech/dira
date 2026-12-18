@@ -18,7 +18,11 @@ const MAX_PER_MIN = 600;
 const MAX_CREATE_PER_HOUR = 5;
 const POLL_BATCH = 8;
 const TUNNEL_TTL = 30 * 24 * 3600;
-const ALIVE_TTL = 60;
+const ALIVE_TTL = 90;
+/** P629 결정 3: 폴 한 번이 기다리는 최대 초. 에이전트(tunnel.py)의 wait와 timeout이 이 값에 맞춰져 있다. */
+export const POLL_WAIT = 55;
+/** 터널 TTL 갱신 확률 - 30일 TTL에 하루 수천 폴이라 드물게 해도 만료되지 않는다. */
+const RENEW_P = 1 / 64;
 const REQ_TTL = 120;
 
 export interface Store {
@@ -41,13 +45,11 @@ const fail = (status: number, error: string) => json(status, { error });
 
 /** Upstash REST로 말하는 저장소. 환경변수가 없으면 null(-> `503 relay_unconfigured`).
  *  `@upstash/redis`를 안 쓴다 - 명령 6개를 REST 한 줄로 부르는 일이라 의존성이 대체하는 코드가 20줄이다.
- *  `BLPOP`을 REST로 먼저 시도하고 오류면 500ms `LPOP` 폴링으로 같은 시간 상한을 지킨다(§값 저장소 대체).
- *  // ponytail: 폴링 폴백은 명령을 많이 쓴다. BLPOP이 REST로 안 되는 게 확인되면 한도를 보고 간격을 늘린다. */
+ *  P629 결정 3: 0.5초 `LPOP` 폴링 폴백은 명령을 많이 써서 뺐다. `BLPOP`이 실패하면 503이다. */
 export function upstashStore(env: Record<string, string | undefined> = process.env): Store | null {
   const url = env.KV_REST_API_URL;
   const token = env.KV_REST_API_TOKEN;
   if (!url || !token) return null;
-  let blpopBroken = false;
   const cmd = async (...args: (string | number)[]): Promise<unknown> => {
     const r = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(args) });
     const j = (await r.json()) as { result?: unknown; error?: string };
@@ -68,21 +70,8 @@ export function upstashStore(env: Record<string, string | undefined> = process.e
     expire: async (k, ttl) => void (await cmd("EXPIRE", k, ttl)),
     pop: async (k, timeoutSec) => {
       if (timeoutSec <= 0) return ((await cmd("LPOP", k)) as string | null) ?? null;
-      if (!blpopBroken) {
-        try {
-          const r = (await cmd("BLPOP", k, timeoutSec)) as [string, string] | null;
-          return r ? r[1] : null;
-        } catch {
-          blpopBroken = true;
-        }
-      }
-      const end = Date.now() + timeoutSec * 1000;
-      for (;;) {
-        const v = (await cmd("LPOP", k)) as string | null;
-        if (v !== null) return v;
-        if (Date.now() >= end) return null;
-        await new Promise((r) => setTimeout(r, 500));
-      }
+      const r = (await cmd("BLPOP", k, timeoutSec)) as [string, string] | null;
+      return r ? r[1] : null;
     },
   };
 }
@@ -182,12 +171,13 @@ export const deleteTunnel = (req: Request, id: string, store: Store | null) =>
 export const pollTunnel = (req: Request, id: string, wait: number, store: Store | null) =>
   guarded(store, async (s) => {
     if (!(await owns(s, id, req))) return fail(401, "unauthorized");
-    const w = Math.min(25, Math.max(0, Number.isFinite(wait) ? Math.floor(wait) : 25));
-    await s.set(`alive:${id}`, "1", ALIVE_TTL);
-    await s.expire(`tunnel:${id}`, TUNNEL_TTL); // 방침: 마지막 폴 뒤 30일
+    const w = Math.min(POLL_WAIT, Math.max(0, Number.isFinite(wait) ? Math.floor(wait) : POLL_WAIT));
+    await s.set(`alive:${id}`, "1", ALIVE_TTL); // 기다리는 동안(<= 55초)과 다음 폴까지 여유를 덮는다
+    if (Math.random() < RENEW_P) await s.expire(`tunnel:${id}`, TUNNEL_TTL); // 방침: 마지막 폴 뒤 30일. // ponytail: 확률 갱신
     const requests: unknown[] = [];
     const first = await s.pop(`q:${id}`, w);
     if (first !== null) {
+      await s.expire(`tunnel:${id}`, TUNNEL_TTL);
       requests.push(JSON.parse(first));
       while (requests.length < POLL_BATCH) {
         const v = await s.pop(`q:${id}`, 0);
@@ -195,7 +185,6 @@ export const pollTunnel = (req: Request, id: string, wait: number, store: Store 
         requests.push(JSON.parse(v));
       }
     }
-    await s.set(`alive:${id}`, "1", ALIVE_TTL); // 기다린 뒤에도 60초를 다시 준다
     return json(200, { requests });
   });
 

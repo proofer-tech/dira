@@ -2,7 +2,7 @@ import { pollTunnel, upstashStore } from "../../../../../../../lib/tunnel-relay.
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 40;
+export const maxDuration = 70;
 
 export const GET = async (req: Request, ctx: { params: Promise<{ id: string }> }) =>
-  pollTunnel(req, (await ctx.params).id, Number(new URL(req.url).searchParams.get("wait") ?? 25), upstashStore());
+  pollTunnel(req, (await ctx.params).id, Number(new URL(req.url).searchParams.get("wait") ?? 55), upstashStore());

@@ -1205,8 +1205,8 @@ def reregister(t):
 
 
 def poll_once(t, name, pool):
-    st, body = call("GET", "%s/api/tunnel/v1/tunnels/%s/next?wait=25" % (relay(), t["tunnel_id"]),
-                    token=t["agent_token"], timeout=40)
+    st, body = call("GET", "%s/api/tunnel/v1/tunnels/%s/next?wait=55" % (relay(), t["tunnel_id"]),
+                    token=t["agent_token"], timeout=65)
     if st != 200:
         if st in (401, 404):
             note_relay(name, "%s reregistered" % st if reregister(t) else "%s unknown tunnel, reregister failed" % st)

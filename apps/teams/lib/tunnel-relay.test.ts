@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { createTunnel, deleteTunnel, pollTunnel, publicRequest, respondTunnel, upstashStore, type Store } from "./tunnel-relay.ts";
+import { createTunnel, deleteTunnel, pollTunnel, POLL_WAIT, publicRequest, respondTunnel, upstashStore, type Store } from "./tunnel-relay.ts";
 
 /** 가짜 저장소 - TTL은 무시하고 pop은 짧게 폴링한다. */
 function fakeStore(ttls: Map<string, number> = new Map()): Store {
@@ -150,7 +150,13 @@ test("TTL - 폴이 tunnel TTL을 30일로 갱신하고 두 번째 요청은 q TT
   const s = fakeStore(ttls);
   const { tunnel_id: id, agent_token: tok } = await mk(s);
   ttls.set(`tunnel:${id}`, 1); // 줄어든 상태를 만든다
-  await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, s);
+  const rnd = Math.random;
+  Math.random = () => 0; // P629: 갱신은 확률 1/64 - 이 시험은 갱신이 걸린 폴을 고정한다
+  try {
+    await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, s);
+  } finally {
+    Math.random = rnd;
+  }
   assert.strictEqual(ttls.get(`tunnel:${id}`), 30 * 24 * 3600);
 
   const pub = () => publicRequest(new Request("https://x.test/t/a/mcp", { method: "POST", body: "x" }), id, "/mcp", s);
@@ -183,4 +189,22 @@ test("P629 재등록: 같은 id - 토큰으로 되살리고 다른 토큰은 거
   // 형식이 틀리면 400
   assert.strictEqual((await reg(fresh, { tunnel_id: "../x", agent_token: tok }, "5.5.5.4")).status, 400);
   assert.strictEqual((await reg(fresh, { tunnel_id: id }, "5.5.5.5")).status, 400);
+});
+
+test("P629: 터널 둘이 빈 폴만 할 때 하루 명령 수가 10000 이하", async () => {
+  const base = fakeStore();
+  let count = 0;
+  const s = Object.fromEntries(Object.entries(base).map(([k, f]) => [k, (...a: unknown[]) => (count++, (f as (...x: unknown[]) => unknown)(...a))])) as unknown as Store;
+  const { tunnel_id: id, agent_token: tok } = await mk(s);
+  const rnd = Math.random;
+  Math.random = () => 0.99; // 갱신 없는 일반 폴
+  try {
+    count = 0;
+    await pollTunnel(new Request("https://x.test/p", { headers: bearer(tok) }), id, 0, s);
+  } finally {
+    Math.random = rnd;
+  }
+  const perPoll = count + 1 / 64; // 갱신 EXPIRE의 기댓값
+  const perDay = 2 * (86400 / POLL_WAIT) * perPoll;
+  assert.ok(perDay <= 10000, `하루 ${perDay} 명령`);
 });
