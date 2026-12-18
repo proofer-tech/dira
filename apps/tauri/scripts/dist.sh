@@ -2,7 +2,7 @@
 # .app과 .dmg를 만들고 번들 점검을 건다(P619 결정 8). 하나라도 없으면 실패한다.
 set -eu
 cd "$(dirname "$0")/.."
-. "$HOME/.cargo/env" 2>/dev/null || true
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"  # 없는 파일을 .으로 읽으면 sh가 끝난다(러너 실측)
 python3 ../../test_fixed_engine.py --bundle
 ./scripts/stage.sh
 # 서명 키가 없으면 updater 산출물(.tar.gz.sig)만 건너뛴다. 키는 DIRA_ENV run --keys TAURI_SIGNING_PRIVATE_KEY,TAURI_SIGNING_PRIVATE_KEY_PASSWORD -- ./scripts/dist.sh
