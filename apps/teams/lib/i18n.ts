@@ -558,6 +558,7 @@ export const ko: Record<string, string> = {
   "bell.failures.footer": "사유에 적힌 시각이 지나면 저절로 다시 가져갑니다 — 고칠 일은 없습니다.",
   "notify.beat.missing": "알림 엔진 notify.py가 고정 경로(~/.config/dira/bin/engines/notify.py)에 없습니다. 그 파일과 <큐 루트>/notify/ 로그를 확인하세요.",
   "notify.beat.failing": "notify.py tick이 연달아 3번 실패했습니다. <큐 루트>/notify/ 로그와 고정 경로(~/.config/dira/bin/engines/notify.py)를 확인하세요.",
+  "notify.beat.no_claude": "notify.py가 claude 실행 파일을 찾지 못했습니다(종료 코드 3). 고정 엔진 경로 ~/.config/dira/bin/engines/claude 가 있고 실행 가능한지 확인하세요.",
   "notify.beat.tunnel": "터널이 중계에 10분 넘게 붙지 못했습니다. 프로세스는 살아 있습니다. 앱을 다시 켜거나 중계 상태를 확인하세요.",
   "bell.assigned.titlePrefix": "아무도 가져가지 않는 티켓",
   "bell.assigned.titleSuffix": "건",
@@ -3808,6 +3809,8 @@ export const en: Record<string, string> = {
     "The notify engine notify.py is missing at its fixed path (~/.config/dira/bin/engines/notify.py). Check that file and the logs in <queue root>/notify/.",
   "notify.beat.failing":
     "notify.py tick failed 3 times in a row. Check the logs in <queue root>/notify/ and the fixed path (~/.config/dira/bin/engines/notify.py).",
+  "notify.beat.no_claude":
+    "notify.py could not find the claude executable (exit code 3). Check that the fixed engine path ~/.config/dira/bin/engines/claude exists and is executable.",
   "notify.beat.tunnel":
     "A tunnel could not reach the relay for over 10 minutes. The process is still running. Restart the app or check the relay.",
   "bell.assigned.titlePrefix": "Tickets no one will claim:",

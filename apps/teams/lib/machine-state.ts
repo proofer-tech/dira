@@ -184,6 +184,7 @@ const notifyRunning = new Set<string>();
 let notifyBeats = 0;
 
 export const NOTIFY_FAIL_LIMIT = 3;
+const NOTIFY_EXIT_NO_CLAUDE = 3;
 const notifyFails = new Map<string, number>();
 const NOTIFY_PY = path.join(os.homedir(), ".config", "dira", "bin", "engines", "notify.py");
 
@@ -240,7 +241,12 @@ export async function notifyBeat(deps: NotifyDeps = defaultNotifyDeps): Promise<
       Promise.resolve()
         .then(() => deps.run(root))
         .then(() => void notifyFails.set(root, 0))
-        .catch(async (e: Error) => {
+        .catch(async (e: Error & { code?: number | string }) => {
+          // P630 결정 4 - 종료 코드 3은 claude 실행 파일 없음이다. 연속 실패 수에 안 센다.
+          if (e.code === NOTIFY_EXIT_NO_CLAUDE) {
+            await report(root, "notify-no-claude", "notify.beat.no_claude");
+            return;
+          }
           console.error(`[dira] notify tick 실패: ${root} ${e.message}`);
           const n = (notifyFails.get(root) ?? 0) + 1;
           notifyFails.set(root, n);

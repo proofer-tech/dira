@@ -245,6 +245,31 @@ test("notifyBeat - notify.py 없음/연속 3번 실패는 받은 편지함에 �
   assert.deepStrictEqual(reports, ["/a/.dira:notify-failing"]);
 });
 
+test("notifyBeat - 종료 코드 3은 notify-no-claude를 한 번 올리고 notify-failing은 안 만든다 (P630-2)", async () => {
+  const { notifyBeat, resetNotifyForTest, NOTIFY_EVERY } = await import("./machine-state.ts");
+  resetNotifyForTest();
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  const report = async (root: string, key: string) => {
+    if (!seen.has(root + key)) {
+      seen.add(root + key);
+      keys.push(key);
+    }
+  };
+  const deps = {
+    roots: async () => ["/a/.dira"],
+    run: () => Promise.reject(Object.assign(new Error("exit 3"), { code: 3 })),
+    exists: async () => true,
+    report,
+  };
+  for (let b = 0; b < 6; b++) {
+    await Promise.all(await notifyBeat(deps));
+    for (let i = 1; i < NOTIFY_EVERY; i++) await notifyBeat(deps);
+    if (b === 0) assert.deepStrictEqual(keys, ["notify-no-claude"]);
+  }
+  assert.deepStrictEqual(keys, ["notify-no-claude"]);
+});
+
 test("받은 편지함 notify 줄 - 실제 쓰기는 한 번이고 보관돼도 안 다시 쓴다, 화면 사유가 i18n이다 (P628-2)", async () => {
   const { notifyBeat, resetNotifyForTest, NOTIFY_EVERY } = await import("./machine-state.ts");
   const { readAlerts, writeAlerts } = await import("./workers.ts");
