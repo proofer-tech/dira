@@ -295,6 +295,31 @@ test("notifyBeat - 종료 코드 4는 notify-auth-expired를 한 번 올리고 n
   assert.deepStrictEqual(keys, ["notify-auth-expired"]);
 });
 
+test("notifyBeat - 종료 코드 5는 mismatch 줄마다 notify-mismatch-<id>를 한 번 올리고 notify-failing은 안 만든다 (P635-2)", async () => {
+  const { notifyBeat, resetNotifyForTest, NOTIFY_EVERY } = await import("./machine-state.ts");
+  resetNotifyForTest();
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  const report = async (root: string, key: string) => {
+    if (!seen.has(root + key)) {
+      seen.add(root + key);
+      keys.push(key);
+    }
+  };
+  const deps = {
+    roots: async () => ["/a/.dira"],
+    run: () => Promise.reject(Object.assign(new Error("exit 5"), { code: 5, stdout: "tick\nmismatch abcd1234-done\nmismatch ../x y\n" })),
+    exists: async () => true,
+    report,
+  };
+  for (let b = 0; b < 6; b++) {
+    await Promise.all(await notifyBeat(deps));
+    for (let i = 1; i < NOTIFY_EVERY; i++) await notifyBeat(deps);
+    if (b === 0) assert.deepStrictEqual(keys, ["notify-mismatch-abcd1234-done"]);
+  }
+  assert.deepStrictEqual(keys, ["notify-mismatch-abcd1234-done"]);
+});
+
 test("받은 편지함 notify 줄 - 실제 쓰기는 한 번이고 보관돼도 안 다시 쓴다, 화면 사유가 i18n이다 (P628-2)", async () => {
   const { notifyBeat, resetNotifyForTest, NOTIFY_EVERY } = await import("./machine-state.ts");
   const { readAlerts, writeAlerts } = await import("./workers.ts");

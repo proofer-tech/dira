@@ -559,6 +559,7 @@ export const ko: Record<string, string> = {
   "notify.beat.missing": "알림 엔진 notify.py가 고정 경로(~/.config/dira/bin/engines/notify.py)에 없습니다. 그 파일과 <큐 루트>/notify/ 로그를 확인하세요.",
   "notify.beat.failing": "notify.py tick이 연달아 3번 실패했습니다. <큐 루트>/notify/ 로그와 고정 경로(~/.config/dira/bin/engines/notify.py)를 확인하세요.",
   "notify.beat.auth_expired": "이 Mac의 claude 로그인이 만료되어 trigger 알림을 보내지 못했습니다. 터미널에서 claude에 다시 로그인하세요.",
+  "notify.beat.mismatch": "trigger 알림은 한 번 실행됐지만 받은 글이 보낸 글과 달랐습니다. 그 예약 작업의 실행 기록을 확인하세요.",
   "notify.beat.no_claude": "notify.py가 claude 실행 파일을 찾지 못했습니다(종료 코드 3). 고정 엔진 경로 ~/.config/dira/bin/engines/claude 가 있고 실행 가능한지 확인하세요.",
   "notify.beat.tunnel": "터널이 중계에 10분 넘게 붙지 못했습니다. 프로세스는 살아 있습니다. 앱을 다시 켜거나 중계 상태를 확인하세요.",
   "bell.assigned.titlePrefix": "아무도 가져가지 않는 티켓",
@@ -3838,6 +3839,8 @@ export const en: Record<string, string> = {
     "The notify engine notify.py is missing at its fixed path (~/.config/dira/bin/engines/notify.py). Check that file and the logs in <queue root>/notify/.",
   "notify.beat.failing":
     "notify.py tick failed 3 times in a row. Check the logs in <queue root>/notify/ and the fixed path (~/.config/dira/bin/engines/notify.py).",
+  "notify.beat.mismatch":
+    "The trigger notification ran once, but the text it received differed from the text sent. Check that scheduled task's run history.",
   "notify.beat.no_claude":
     "notify.py could not find the claude executable (exit code 3). Check that the fixed engine path ~/.config/dira/bin/engines/claude exists and is executable.",
   "notify.beat.auth_expired":

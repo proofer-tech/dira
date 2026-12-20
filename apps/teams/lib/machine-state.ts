@@ -186,6 +186,7 @@ let notifyBeats = 0;
 export const NOTIFY_FAIL_LIMIT = 3;
 const NOTIFY_EXIT_NO_CLAUDE = 3;
 const NOTIFY_EXIT_AUTH_EXPIRED = 4; // P634 결정 4 - claude 로그인 만료
+const NOTIFY_EXIT_MISMATCH = 5; // P635 결정 3 - trigger run은 2xx인데 받은 글이 보낸 글과 달랐다
 const notifyFails = new Map<string, number>();
 const NOTIFY_PY = path.join(os.homedir(), ".config", "dira", "bin", "engines", "notify.py");
 
@@ -250,6 +251,13 @@ export async function notifyBeat(deps: NotifyDeps = defaultNotifyDeps): Promise<
           }
           if (e.code === NOTIFY_EXIT_AUTH_EXPIRED) {
             await report(root, "notify-auth-expired", "notify.beat.auth_expired");
+            return;
+          }
+          if (e.code === NOTIFY_EXIT_MISMATCH) {
+            // 표준 출력의 `mismatch <배달 id>` 줄마다 한 번. 실패 수에 안 센다. id는 키가 되므로 안전한 글자만 받는다.
+            const out = String((e as { stdout?: unknown }).stdout ?? "");
+            for (const m of out.matchAll(/^mismatch ([\w.-]{1,100})\s*$/gm))
+              await report(root, `notify-mismatch-${m[1]}`, "notify.beat.mismatch");
             return;
           }
           console.error(`[dira] notify tick 실패: ${root} ${e.message}`);
