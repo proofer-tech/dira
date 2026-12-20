@@ -9001,6 +9001,72 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P630. 트리 알림의 trigger 전송이 앱 프로세스에서도 claude를 찾는다 - 고정 엔진 경로를 먼저 보고, 실행 파일이 없으면 `no_claude`로 알린다 (요구 `90ecc384`, 왕복 0회)
+
+사람 요구(2026-12-20): §P629 릴리스 뒤 처음으로 알림 박동이 실제로 돌았지만 trigger 전송이 모두 실패했다. quiry `08121c75`의 로그
+`~/Projects/quiry/.dira/notify/08121c75.log`에 15:26 - 15:27 - 15:32 KST `fail 1/5 .. 3/5 FileNotFoundError`가 남았다.
+
+#### 실측 - 2026-12-20 15:50 KST
+
+- `notify.py`의 `send_trigger`는 `exe = DIRA_NOTIFY_CLAUDE or "claude"`를 넘겨 준 env의 PATH로 찾는다.
+- 사람 맥의 claude는 `~/.local/bin/claude`다. `/Applications/dira.app`이 띄운 프로세스는 GUI 기본 PATH를 받아 `~/.local/bin`이 없으므로
+  `subprocess.run`이 `FileNotFoundError`를 낸다. 터미널과 저장소 시험에서는 PATH에 있어서 통과했다(QA가 못 잡은 이유).
+- dira는 이미 고정 엔진 `~/.config/dira/bin/engines/claude`(Mach-O 실행 파일, 출처는 `claude.src`)를 굽는다.
+- `notify.py`는 tick이 `engines/code-dir`(master 체크아웃)에서 굽는다(§P628 결정 1). 그래서 `notify.py` 수정은 master에 들어가면 다음
+  tick에 사람 맥으로 간다. 앱 쪽(`machine-state.ts`) 수정만 릴리스가 필요하다.
+- `08121c75`는 실패 3회 뒤라 다음 재시도는 30분 뒤(16:02 무렵), 그다음은 2시간 뒤이고 다섯 번째 실패에서 `giveup`이다.
+- §P628 결정 3의 받은 편지함 경고는 `notify.py tick` 프로세스가 실패할 때만 센다. 배달 하나가 실패해도 tick은 0으로 끝나므로 지금은
+  경고가 안 뜬다.
+
+#### 결정
+
+1. **claude 실행 파일을 PATH에 기대지 않는다.** 순서는 `DIRA_NOTIFY_CLAUDE`, 고정 엔진 `~/.config/dira/bin/engines/claude`(있고
+   실행 가능할 때), 그다음 env PATH의 `claude`다. 자식에게 넘기는 env(HOME - PATH - USER - LANG)는 바꾸지 않는다.
+2. **고정 엔진으로 실제 전송을 한 번 확인한다.** 사람 로그인 자격으로(§P626 결정 6, `env -i HOME=... USER=... PATH=/usr/bin:/bin:/usr/sbin:/sbin`)
+   고정 엔진을 거친 `send_trigger`가 RemoteTrigger run `HTTP 200`을 받는지 본다. trigger는 요구가 적은 `trig_013jhvkqKZDBH22tjnkjvxRy`다.
+3. **실행 파일이 없으면 사유를 `no_claude`로 남긴다.** 세 후보가 모두 없거나 `subprocess.run`이 `FileNotFoundError` - `PermissionError`를
+   내면 로그 사유 칸이 `no_claude`다. 재시도 규칙(`DELAYS` - `MAX_TRIES`)은 그대로 둔다 - 고친 뒤 다음 재시도가 성공해야 하기 때문이다.
+4. **받은 편지함에 한 번 올린다.** tick 중 `no_claude`가 한 번이라도 나면 `notify.py tick`은 모든 배달을 처리한 뒤 종료 코드 3으로 끝난다.
+   앱 박동은 종료 코드 3을 받으면 연속 실패 수와 무관하게 그 큐 받은 편지함에 키 `notify-no-claude` 한 줄을 쓴다. 같은 키는 다시 안 쓰고
+   (§P628 결정 3과 같은 규칙), 글은 i18n 키 `notify.beat.no_claude`(한국어 - 영어)다. 종료 코드 3은 `notify-failing` 연속 실패 수에
+   세지 않는다.
+5. **시험은 앱 프로세스와 같은 최소 PATH로 돈다.** `test_notify.py`에 PATH=`/usr/bin:/bin:/usr/sbin:/sbin`이고 `DIRA_NOTIFY_CLAUDE`가
+   없는 상태에서 (a) 고정 엔진 자리(시험용 HOME 아래)에 가짜 claude가 있으면 `ok`, (b) 아무 데도 없으면 `fail 1/5 no_claude`와 종료 코드 3을
+   단언하는 경우를 더한다.
+
+```autonomy
+주도성 5 판단: notify.py는 엔진이지만 P626에서 승인된 파일의 실행 파일 탐색 보강이라 사람 승인을 기다리지 않는다. tickets.py - tick.sh와 큐 상태 규칙은 안 바꾼다.
+주도성 5 판단: 고정 엔진을 PATH보다 앞에 둔다. 사람 터미널의 claude와 버전이 다를 수 있지만, dira가 세션에 쓰는 실행 파일과 같아서 자격과 버전이 한 가지로 맞는다.
+주도성 5 판단: no_claude도 재시도한다. 요구는 "재시도해도 같다"고 했지만 바로 giveup으로 닫으면 고친 뒤 08121c75가 살아날 길이 없다. 알아보게 하는 일은 사유와 받은 편지함이 맡는다.
+주도성 5 판단: 확인용 실제 전송은 quiry 쪽 세션 하나를 깨운다. P629와 같이 요구한 쪽이 의도한 부작용으로 본다.
+주도성 5 판단: 에픽은 열지 않는다. 엔진 새 파일이 없고 장마다 한 파일 근처만 고친다.
+```
+
+#### 안 하는 것
+
+- 자식 env에 사람 셸 PATH를 통째로 싣기. 실행 파일 하나만 찾으면 되고, 넘길 env는 §P626 결정 6 그대로 둔다.
+- 매뉴얼 개정. 실행 파일 탐색 순서는 사용자가 고를 일이 아니다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P630-1 | 결정 1, 2, 3, 5: `notify.py` 실행 파일 탐색 - `no_claude` - 종료 코드 3 + `test_notify.py` + 고정 엔진 실전송 확인 | developer | - | 발행 |
+| P630-2 | 결정 4: 앱 박동의 `notify-no-claude` 받은 편지함 + i18n + 테스트 | developer | - | 발행 |
+| P630-3 | P630-2를 origin push - 릴리스 - 앱 교체 | developer | P630-1, P630-2 | 발행 |
+| P630-4 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P630-1, P630-3 | 발행 |
+
+P630-2는 종료 코드 3이라는 계약만 읽으므로 P630-1을 기다리지 않고 가짜 `run`으로 시험한다. P630-3은 두 장이 다 master에 들어간 뒤 한 번만
+릴리스한다.
+
+#### 수용조건
+
+- [ ] (1) 돌고 있는 `/Applications/dira.app`의 버전 태그에 P630-2 커밋이 든다(§P629 결정 7). 거짓이면 (5) - (6)은 판정하지 않는다.
+- [ ] (2) `python3 test_notify.py`가 통과하고, 그 안에 PATH=`/usr/bin:/bin:/usr/sbin:/sbin` - `DIRA_NOTIFY_CLAUDE` 없음으로 도는 경우 (a) 고정 엔진 자리의 가짜 claude로 `ok`, (b) 실행 파일 없음으로 `fail 1/5 no_claude`와 종료 코드 3이 있다.
+- [ ] (3) `env -i HOME=$HOME USER=$USER PATH=/usr/bin:/bin:/usr/sbin:/sbin python3 -c '...send_trigger("trig_013jhvkqKZDBH22tjnkjvxRy", ...)'`가 `(True, "HTTP 200")`을 낸다.
+- [ ] (4) `~/Projects/quiry/.dira/notify/08121c75.log`의 `08121c75-done` 줄에서, `notify.py` 수정이 고정 경로에 구워진 뒤의 첫 재시도가 `ok`다. 그 전에 `giveup`이 났으면 무엇이 언제 났는지 적고, 새 request 하나로 (5)를 판정한다.
+- [ ] (5) 새 앱으로 재시작한 뒤 `notify: ["trigger:trig_013jhvkqKZDBH22tjnkjvxRy"]`를 붙인 request 하나가 다 끝나면 `<큐 루트>/notify/` 로그에 `tree.completed` 배달이 `ok`로 남는다.
+- [ ] (6) `machine-state` 테스트에 가짜 `run`이 종료 코드 3으로 실패하면 첫 박동에 받은 편지함 `notify-no-claude` 줄이 하나 생기고, 박동이 더 돌아도 늘지 않으며 `notify-failing`은 안 생기는 경우가 있고 통과한다. 사람 맥의 고정 엔진 claude는 옮기지 않는다(돌고 있는 세션이 모두 쓴다) - 실물 확인은 `env -i HOME=<임시 HOME> PATH=/usr/bin:/bin:/usr/sbin:/sbin python3 notify.py tick <notify가 붙은 미완 request가 있는 임시 큐>`의 종료 코드가 3인지로 대신한다.
+- [ ] (7) `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `Ticket:` 줄이 P630 티켓인 커밋들의 `git show --stat`에 `tick.sh` - `tickets.py`가 없다.
+
 ### P629. 알림과 터널이 사람 맥에서 실제로 돈다 - 릴리스를 내고, 중계 한도를 줄이고, 터널 `up`을 중계 연결로 판정한다 (요구 `40068c8e`, 왕복 0회)
 
 사람 요구(2026-12-18): §P628 뒤에도 알림이 한 번도 나가지 않았다. quiry `86fcb43e`에 `notify: ["trigger:trig_013jhvkqKZDBH22tjnkjvxRy"]`를
