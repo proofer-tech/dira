@@ -9001,6 +9001,69 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P637. Tauri 앱이 띄운 node 서버가 Dock에 타일을 얻지 않는다 - 서버를 `LSUIElement` helper 번들 안에서 실행한다 (요구 `0762c61d`, 왕복 0회)
+
+사람 요구(2026-12-20): *"왜 dira 켜니깐 node가 같이 켜지죠"*. 첨부한 Dock 캡처(`.dira/attachments/435de18e-image.png`)에서
+dira 타일 옆에 아이콘 없는 `node` 타일이 떠 있다. §데스크톱 앱 고정하는 것 7(`docs/design/요구-절.md`)을 Tauri 셸이 어기고 있다.
+
+#### 실측 - 2026-12-20
+
+- `start_server`(`apps/tauri/src-tauri/src/main.rs`)는 `current_exe()` 옆의 `node`를 `spawn`한다. 그 `node`는
+  `externalBin`(`tauri.conf.json`)으로 번들되어 `dira.app/Contents/MacOS/node`에 본체와 나란히 놓인다.
+  `Contents/Frameworks`는 없다.
+- `lsappinfo list`에서 그 자식이 같은 번들의 앱으로 등록되어 있다:
+  `"dira-server"` - `bundleID="dev.dira.desktop"` - `executable path=".../dira.app/Contents/MacOS/node"` -
+  `!cgsConnection` - `type="Foreground"`. 창을 만들지 않는 Foreground 앱이라 Dock에 빈 타일이 남는다.
+- 판정 명령(`osascript ... background only is false`)의 출력에 `dira` 옆으로 `node`가 나온다.
+- Electron 셸은 같은 증상(요구 `b2ed17e5`)을 `Contents/Frameworks/dira Helper.app`의 실행파일로 `spawn`해서
+  풀었다(`1a847847`, 작업 `e59ceae4`). 그 번들의 `Info.plist`에만 `LSUIElement`가 서 있어서 LaunchServices가
+  자식을 UI 없는 앱으로 등록한다. Tauri 전환(P619)의 분해 표에는 이 조항을 다루는 행이 없었다.
+
+#### 결정
+
+1. node를 `LSUIElement = true`인 helper 번들 안에 두고 그 안의 실행파일로 서버를 띄운다. 자리는
+   `dira.app/Contents/Frameworks/dira Server.app/Contents/MacOS/node`로 하고, helper의 `Info.plist`에는
+   `CFBundleIdentifier`(본체와 다른 값, 예: `dev.dira.desktop.server`) - `CFBundleExecutable` - `LSUIElement`를 둔다.
+   Electron 때 검증된 방식을 그대로 옮긴다.
+2. 번들에 넣는 방법(`bundle.macOS.files` - 빌드 후 스크립트 등)은 developer가 고른다. 조건은 둘이다: `pnpm dist`가
+   만든 `.app`이 서명 검증(`codesign --verify --deep --strict`)을 통과하고, 업데이터 산출물(`createUpdaterArtifacts`)에도
+   helper가 들어간다. helper 안의 node는 지금 `externalBin`의 node와 같은 서명 - 엔타이틀먼트(`entitlements.mac.plist`)를 받는다.
+3. `start_server`는 helper 안의 node를 먼저 찾고, 없으면 지금 자리(`Contents/MacOS/node`)로 떨어진다. `DIRA_NODE`
+   덮어쓰기(번들 밖 `cargo run`)는 그대로다. 경로를 고르는 함수를 따로 두고 `cargo test` 하나로 우선순위를 지킨다.
+4. 서버를 죽이는 경로(프로세스 그룹 - `CHILD_PGID`)와 서버 환경변수는 바꾸지 않는다. 바뀌는 것은 무엇으로 띄우는가뿐이다.
+5. `apps/teams` 코드는 0줄이다. Tauri 셸(`apps/tauri/`)만 고친다.
+6. 고친 앱을 사람 맥에 넣는다. origin master push로 CI와 `release.yml`을 돌리고, 릴리스 자산 이름에 새 버전이 들었는지 본 뒤
+   앱 업데이터(안 되면 자산 설치)로 `/Applications/dira.app`을 바꾸고 다시 띄운다(§P629 결정 1과 같은 절차).
+
+주도성 5 판단: 사람이 "진행해주세요"라고 했고 판정 기준(타일 개수)이 스펙에 이미 있어 되묻지 않는다.
+주도성 5 판단: `TransformProcessType`이나 node 쪽 패치로 프로세스 종류를 바꾸는 방식은 고르지 않는다. node 바이너리나 서버 코드를 고쳐야 하고, Electron에서 실측으로 검증된 helper 번들 방식이 있다.
+
+#### 안 하는 것
+
+- 이름이나 아이콘을 바꿔 타일을 감추기. 고정하는 것 7의 판정은 타일이 없는 것이다.
+- Windows - Linux 셸 조정.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P637-1 | Tauri 셸 - helper 번들(`LSUIElement`)에 node를 담고 `start_server`가 그것을 띄우게, 경로 우선순위 `cargo test` | developer | - | 발행 `073fd0a0` |
+| P637-2 | 결정 6: origin push - CI - 릴리스 - 앱 교체와 재시작 | developer | P637-1 | 발행 `ab0e4754` |
+| P637-3 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P637-2 | 발행 `09d5f3de` |
+
+P637-2는 내보낼 코드가 P637-1에서 생겨서, P637-3은 판정할 설치본이 P637-2에서 생겨서 앞 티켓에 걸린다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] `cd apps/tauri && pnpm dist`로 만든 `.app` 안에 `Contents/Frameworks/dira Server.app/Contents/MacOS/node`가 있고,
+  `/usr/libexec/PlistBuddy -c 'Print :LSUIElement' '<app>/Contents/Frameworks/dira Server.app/Contents/Info.plist'`가 `true`를 출력한다.
+- [ ] 그 `.app`을 `open -g -na <app>`로 띄우고 홈 화면이 뜬 뒤, `lsappinfo list`에서 그 `.app` 경로의 `bundleID`가
+  `dev.dira.desktop`인 항목이 본체 `dira` 하나뿐이다. 서버 프로세스 항목이 있으면 `type="Foreground"`가 아니다.
+- [ ] 같은 상태에서 `osascript -e 'tell application "System Events" to get name of every process whose background only is false'`를
+  띄우기 전과 비교하면 늘어난 이름이 `dira` 하나뿐이다(`node`나 `dira-server`가 늘지 않는다).
+- [ ] 홈 화면에서 프로젝트 목록이 뜨고(서버 응답), 앱을 ⌘Q로 끄면 `pgrep -f 'dira Server.app'`가 아무것도 출력하지 않는다.
+- [ ] `codesign --verify --deep --strict '<app>'`가 0으로 끝난다.
+- [ ] 릴리스 뒤 `/Applications/dira.app`의 `CFBundleShortVersionString`이 새 릴리스 버전이고, 그 앱을 띄운 상태에서 위 `osascript` 출력에 `node`가 없다.
+- [ ] `cd apps/tauri/src-tauri && cargo test`가 통과하고, `git diff master -- apps/teams tick.sh tickets.py`가 0줄이다.
+
 ### P636. 설정 인증 화면이 공식 설치 경로(`~/.local/bin`)의 claude를 찾고, 고정 엔진은 빈 실행 파일을 굽지 않는다 (요구 `d9ef9618`, 왕복 0회)
 
 사람 요구(2026-12-20 17:06 KST, quiry 홈 대화에서 넘어옴): 설정 `인증` > `claude` 항목에 `claude CLI를 찾지 못했습니다 - 워커가
