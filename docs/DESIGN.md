@@ -9068,12 +9068,12 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P634-1 | 결정 1, 2, 3, 4의 `notify.py` 쪽: 본문 형식 - stream-json 판정 - 실행 기록 대조 - `auth_expired`와 종료 코드 4 + `test_notify.py` | developer | - | 발행 예정 |
-| P634-2 | 결정 4의 앱 쪽: 종료 코드 4의 `notify-auth-expired` 받은 편지함 + i18n + 테스트 | developer | - | 발행 예정 |
-| P634-3 | P634-2를 origin push - 릴리스 - 앱 교체 | developer | P634-2 | 발행 예정 |
-| P634-4 | 결정 5: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 발행 예정 |
-| P634-5 | P634-4의 영어판 `apps/teams/en/docs/mcp.md` | translator | P634-4 | 발행 예정 |
-| P634-6 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P634-1, P634-3 | 발행 예정 |
+| P634-1 | 결정 1, 2, 3, 4의 `notify.py` 쪽: 본문 형식 - stream-json 판정 - 실행 기록 대조 - `auth_expired`와 종료 코드 4 + `test_notify.py` | developer | - | 발행 `3b0c2d40` |
+| P634-2 | 결정 4의 앱 쪽: 종료 코드 4의 `notify-auth-expired` 받은 편지함 + i18n + 테스트 | developer | - | 발행 `ea218d6f` |
+| P634-3 | P634-2를 origin push - 릴리스 - 앱 교체 | developer | P634-2 | 발행 `712d6618` |
+| P634-4 | 결정 5: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 발행 `c0b39976` |
+| P634-5 | P634-4의 영어판 `apps/teams/en/docs/mcp.md` | translator | P634-4 | 발행 `756b301a` |
+| P634-6 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P634-1, P634-3, P634-5 | 발행 `6bd10cfb` |
 
 P634-2는 종료 코드 4라는 계약만 읽으므로 P634-1을 기다리지 않고 가짜 `run`으로 시험한다. `notify.py`는 master에 들어가면 다음 tick에 구워지므로
 릴리스는 P634-2만 기다린다. P634-4는 결정 1의 형식과 결정 2 - 3 - 4의 사유 이름만 읽으므로 코드를 기다리지 않는다.
