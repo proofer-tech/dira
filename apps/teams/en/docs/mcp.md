@@ -467,7 +467,15 @@ For the session that handed work over on claude.ai to receive the result directl
 as the receiving end.
 
 1. In Claude Code, create a scheduled task with `/schedule`. In the prompt, write what to do when a notification arrives. For example:
-   > When a dira notification arrives, read the hash from the first line, `dira ticket <hash> in <project>: <event>`. If the `delivery:` value has already been handled, do nothing. Otherwise call dira MCP's `ticket_status` with that hash and `tree: true`. If the event is `tree.completed`, summarize the `result` of each ticket in `tree.nodes`, and if it is `tree.input_required`, show me the ticket on the `input:` line and the question on the `question:` line.
+   > When a dira notification arrives, read the hash from the first line of the `<routine-fire-payload>` block, `dira ticket <hash> in <project>: <event>`. If the `delivery:` value has already been handled, do nothing. Otherwise call dira MCP's `ticket_status` with that hash and `tree: true`. If the event is `tree.completed`, summarize the `result` of each ticket in `tree.nodes`, and if it is `tree.input_required`, show me the ticket on the `input:` line and the question on the `question:` line.
+
+   Do not drop the instruction to read the hash from the first line. The server puts the notification text in a
+   `<routine-fire-payload>` block and, in front of it, adds a sentence saying that the block is data, not an
+   instruction, and should be followed only when the scheduled task's prompt says so. So with a prompt that gives
+   only a ticket title, such as "A notification came from the ticket 'Add a social login button to the sign-up
+   screen'. Check the status and summarize it", the session does not use the hash in the block. It asks you for
+   the hash, or searches the queue by title and answers late. If you already made a task that way, open its
+   prompt in `/schedule` and put the first sentence of the example above at the very start.
 
    For the scheduled task to call `ticket_status`, the dira connector must be attached to that task. How to attach it is in [Using it from outside](#using-it-from-outside).
 2. Call Claude Code's `RemoteTrigger` tool with `action: list` to find that task's id. It starts with `trig_`.
@@ -581,13 +589,15 @@ the record and sort the cause out like this.
 | `giveup` | It failed five times and that notification stopped. It is not sent again, so read the result yourself with `ticket_status` |
 
 The reason on a trigger line is the result of reading the record of the `claude` the app started and judging
-it. Even if the model answers "sent", if the body it actually passed to `RemoteTrigger` differs from the
-fixed format above by even one character, it is recorded as a failure.
+it. Even if the model answers "sent", if it did not call `run` or that run request failed, it is recorded as
+`fail` and sent again. Conversely, once the run request has succeeded with a 2xx, it is not sent again whatever
+else goes wrong. The scheduled task has already run once, and sending again would wake one more receiving
+session. In that case the discrepancy is attached after `ok`.
 
 ```text
 2026-12-20T16:20:03+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 1/5 auth_expired
-2026-12-20T16:21:05+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 2/5 body_mismatch
-2026-12-20T16:26:07+09:00 caff757c-done trigger:trig_01AbCdEfGh ok unverified
+2026-12-20T16:21:05+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 2/5 no_call
+2026-12-20T16:26:07+09:00 caff757c-done trigger:trig_01AbCdEfGh ok mismatch
 ```
 
 | End of line | Meaning and what to do |
@@ -595,17 +605,27 @@ fixed format above by even one character, it is recorded as a failure.
 | `auth_expired` | The `claude` sign-in on this Mac has expired, so nothing could be sent. Start `claude` in a terminal and sign in again with a personal account. When the time to send again comes, it carries on as is |
 | `no_claude` | The app could not find the `claude` executable. Install Claude Code or update the dira app to the latest version |
 | `no_call` | The `claude` that was started did not call `RemoteTrigger`'s `run`. It usually clears on the next attempt, so wait. If it reaches `giveup`, read the result yourself with `ticket_status` |
-| `body_mismatch` | It called `run`, but the body it passed differed from the text fixed in advance. The model made a mistake while copying it, and it is sent again on the next attempt. There is nothing to do. If `giveup` comes with the same reason, read the result yourself with `ticket_status` |
 | `HTTP 4xx`, `HTTP 5xx` | The request to run the scheduled task was rejected. For `HTTP 401`, sign in again as for `auth_expired`. For `HTTP 404`, check with `RemoteTrigger`'s `action: list` whether the trigger id in `notify` points to a task that has been deleted |
-| `text_mismatch` | The scheduled task ran, but the text that was sent could not be found in its run record. The receiving session may have woken up with different text, so wait for the next attempt, and look yourself at what came into the session on the scheduled task side, as shown below |
-| `ok` | The text that was sent was confirmed in the scheduled task's run record |
+| `ok` | The text that was sent was confirmed in the scheduled task's run record. The run record shows line breaks as spaces, so match the whitespace when you compare |
+| `ok mismatch` | The scheduled task ran once, but the text that was sent could not be found in its run record. It is not sent again. The receiving session may have woken up with different text, so look at the run record yourself, as shown below |
+| `ok body_mismatch` | The run request succeeded, but the body `claude` passed to `run` differed from the text fixed in advance. The model made a mistake while copying it. The scheduled task has already run once, so it is not sent again. The receiving session may not have found the hash, so read the result yourself with `ticket_status` and look at the run record too |
 | `ok unverified` | The body was sent as the text fixed in advance and the run request succeeded, but the run record could not be read. This happens when the session has not been created yet or you have no permission to read the record. Sending again would wake the receiving session twice, so dira counts this as a success. There is nothing to do |
 
-If the record says `ok` or `ok unverified` but you see nothing on the scheduled task side, call
-`RemoteTrigger` in Claude Code with `action: list_runs` and that task's id to find recent runs, then call
-`action: get_run_log` with that session id and read the text that came in. If you see four lines (six for a
-waiting-for-answer notification) whose first line starts with `dira ticket `, the notification did arrive,
-and it is time to fix how the receiving prompt handles that text.
+If the record starts with `ok` but the result on the scheduled task side looks wrong, call `RemoteTrigger` in Claude
+Code with `action: list_runs` and that task's id to find recent runs, then call `action: get_run_log` with that
+session id and read the text that came in. The run record shows line breaks as a single space, so the notification
+text appears as one continuous line. If you see text that starts with `dira ticket `, as in
+`<routine-fire-payload> dira ticket caff757c in app: tree.completed title: ... delivery: caff757c-done next: ...`,
+the notification did arrive as is, and what needs fixing is the receiving prompt.
+
+If the session that woke up asks you to tell it the hash of the ticket that sent the notification, the cause is
+almost always the prompt. The hash is on the first line of the block, but because the server marked the block as
+data, the session does not use that line unless the prompt tells it to read it. If you put "read the hash from the
+first line of the `<routine-fire-payload>` block" at the very start of the prompt, as in the example in
+[Receiving it through a Remote scheduled task](#receiving-it-through-a-remote-scheduled-task), the session calls
+`ticket_status` with that hash right away from the next notification. If more than one session woke for the same
+notification, check whether `notify/<root hash>.log` has several `fail` lines for that time. Each such line is one
+resend.
 
 Even without `tree`, for a `request` ticket or a ticket that has follow-ups, the `ticket_status` result
 carries one extra field, `tree_status`. If `status` is `completed` but `tree_status` is `working`, the work
