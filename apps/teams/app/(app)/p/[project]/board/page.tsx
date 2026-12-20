@@ -27,11 +27,10 @@
  *  실측이다(3회 중 2회 실패. 되는 회차는 첫 로드가 느려 fallback이 실제로 떴던 회차다).
  *  스켈레톤은 첫 로드 한 번의 편의고 큐를 안 따라가는 보드는 이 제품이 아니다. 첫 도착은
  *  fs 한 번 읽기라 짧다(실측 +0.03~0.39s) — 상세 화면(§2)이 스켈레톤 없이 도는 것과 같은 이유다. */
-import { cn } from "@/lib/utils";
 import { stat } from "node:fs/promises";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
-import { Archive, ArrowDown, ArrowUp, ChevronsUpDown, Reply, TriangleAlert, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, ChevronsUpDown, TriangleAlert, X } from "lucide-react";
 import {
   BoardDoneLane,
   BoardFilter,
@@ -46,6 +45,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { EmptyState } from "@/components/empty-state";
 import { EpicSidebar } from "@/components/epic-sidebar";
+import { BoardCard } from "@/components/board-card";
 import { PersonaBadge, SquadBadge } from "@/components/persona-badge";
 import { PriorityMeter } from "@/components/priority-meter";
 import { TitleRefs } from "@/components/queue-ref";
@@ -54,7 +54,6 @@ import { AnswerDialog, NewTicketDialog, RequestDialog } from "@/components/ticke
 import { WipWorker, WorkerChips } from "@/components/worker-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -710,56 +709,29 @@ export default async function Board({
   const renderCard = (t: Ticket) => {
     const reply = replyTo(tickets, t, config);
     return (
-    // 카드 전체가 상세로 가는 링크다(테이블 행과 같은 규칙 — 행 액션 버튼이
-    // 없어서 안전하다). deps 배지는 늘어난 링크 위에 뜬다.
-    <Card
+    // 카드 틀은 `components/board-card.tsx`(P631-2)다. 값 계산은 여기 남고 노드로 넘어간다.
+    // 카드 전체가 상세로 가는 링크다(테이블 행과 같은 규칙 - 행 액션 버튼이 없어서 안전하다).
+    // 칸반 카드는 레인이 상태를 말하므로 배지를 달지 않는다 - 예외가 `답변 대기`다(§1 보드 요구사항 항).
+    // `deps 대기`는 배지를 얹지 않는다 - deps 줄의 주황색 <DepBadge>가 그 표시다(사람 요청 `bd2062cb`).
+    // 에픽으로 끄는 소스는 `open` 카드뿐이고 `wip` 카드는 레인 드래그의 소스다(스윔레인에서는 못 든다).
+    // 명시적 `false`가 필요하다 - 카드 안 해시가 `<a>`라 안 두면 브라우저 기본 링크 드래그가 남는다.
+    <BoardCard
       key={t.path}
-      // 관계선이 상대를 찾는 이름이다(§1: 못 찾으면 안 그린다). 링크·엔진과
-      // 같은 `stem`이라 `relationEdges`가 준 간선과 그냥 맞는다
-      data-stem={t.stem}
-      // 에픽으로 끄는 소스는 `open` 카드뿐이다(§에픽 결정 8). `wip` 카드는 레인 드래그의
-      // 소스다(§1-5 §소스의 상태가 과녁 집합을 정한다) — 단 스윔레인(`?lane=epic`)에서는
-      // 레인 과녁이 0이라 그 모드의 `.wip` 카드는 여전히 못 든다(§비주얼 §70 ②). 명시적
-      // `false`가 필요하다 — 카드 안 해시가 `<a>`라 안 두면 브라우저 기본 드래그(링크
-      // 고스트)가 그대로 남는다(§비주얼 §52 ⑤ (4)). `cursor-grab`은 안 붙인다 — 카드 전체가
-      // 링크라 커서가 이미 그 사실을 알려 준다(같은 절).
+      stem={t.stem}
+      hash={t.hash}
+      href={href(t)}
+      title={t.title}
+      titleNode={
+        // `layered`가 표식 앵커에만 `relative z-10`을 준다(§9 - 카드 전체 링크 위로 표식만 올린다)
+        t.title ? <TitleRefs title={t.title} refs={titleRefs} locale={locale} layered /> : emptyTitle
+      }
+      priority={t.priority}
+      locale={locale}
       draggable={t.state === "open" || (t.state === "wip" && !laneMode)}
-      className={cn("card-tint relative gap-2 px-4", isAutopilotFailed(t) && "border-destructive")}
-    >
-      {/* 칸반 카드는 레인이 상태를 말하므로 배지를 달지 않는다 — 예외가
-          `답변 대기`다. 자기 레인 없이 `대기`에 앉고, 답변 stem은 큐에
-          없는 해시라 deps 태그가 `?`로만 떠서 "사람이 답할 차례"라는
-          말을 못 한다. 그래서 이 배지 하나만 남는다(§1 보드 요구사항 항).
-          `deps 대기`는 배지를 얹지 않는다 — 아래 deps 줄의 주황색
-          <DepBadge>가 그 표시다(사람 요청 `bd2062cb`) */}
-      {reply && (
-        // 요구의 답(§P525 결정 2) — 요구 상세로 가는 링크라 카드 전체 링크 위(`z-10`)에 뜬다
-        <Link
-          href={href(reply)}
-          title={reply.title}
-          className="relative z-10 flex items-center gap-1 text-xs text-muted-foreground hover:underline"
-        >
-          <Reply className="size-3.5 shrink-0" aria-hidden />
-          <span className="font-mono">{reply.hash}</span>
-          <span className="truncate">{reply.title}</span>
-        </Link>
-      )}
-      <div className="flex items-start justify-between gap-2">
-        {/* 우선순위 미터(§비주얼 §49) — 해시 줄, `<Link>` 앞. 흐름 안이라
-            `<Card>`의 `overflow-hidden` 기본값에 안 닿는다(테이블 해시 셀과
-            같은 자리·같은 그릇, §49 §자리). */}
-        <span className="inline-flex items-center gap-1">
-          <PriorityMeter priority={t.priority} locale={locale} />
-          {/* §비주얼 §31 ① 갈래 A — 밑줄 없음. 링크임은 카드의
-              `card-tint` 호버 + 커서 + 이 앵커에 걸리는 포커스 링이 알려 준다 */}
-          <Link
-            href={href(t)}
-            className="rounded-sm font-mono text-xs text-muted-foreground after:absolute after:inset-0"
-          >
-            {t.hash}
-          </Link>
-        </span>
-        {isAwaiting(t) ? (
+      autopilotFailed={isAutopilotFailed(t)}
+      reply={reply ? { hash: reply.hash, title: reply.title, href: href(reply) } : null}
+      statusBadge={
+        isAwaiting(t) ? (
           <StatusBadge
             status={isAutopilotFailed(t) ? "autopilotFailed" : "awaiting"}
             days={daysSince(t.mtime)}
@@ -771,91 +743,49 @@ export default async function Board({
           backoffByHash.has(t.hash) && (
             <RetryingBadge mark={backoffByHash.get(t.hash)!} now={now} locale={locale} />
           )
-        )}
-      </div>
-      {/* 대기 사유(§폴링 대기 개정 2) — 배지 아래 한 줄, 없으면 이 줄 자체가 없다(종전 화면).
-          조건(스크립트 본문)이 아니라 세션이 `## 결과` 첫 줄에 적은 사유다 — 결정 9가 이미
-          "조건을 카드에 요약해 적지 않는다"고 그은 선은 그대로 둔다. */}
-      {isPolling(t) &&
-        (() => {
-          const reason = pollingReasonOf(t.body);
-          return (
-            reason && <span className="truncate text-xs text-muted-foreground">{reason}</span>
-          );
-        })()}
-      {/* 카드 title은 2줄까지(§6). 전문은 `title` 속성으로 본다. `layered`가 표식 앵커에만
-          `relative z-10`을 준다(§9 뒤쪽 절반 · §비주얼 §31 §층) — 카드 전체가 위 해시 앵커의
-          `after:absolute after:inset-0`로 늘어난 링크라, 표식만 올리지 않으면 눌리는 것이
-          표식이 아니라 카드다. 나머지 글자는 그대로 밑에 있어 카드 클릭이 안 죽는다 */}
-      <span className="line-clamp-2 text-sm" title={t.title}>
-        {t.title ? (
-          <TitleRefs title={t.title} refs={titleRefs} locale={locale} layered />
+        )
+      }
+      // 조건(스크립트 본문)이 아니라 세션이 `## 결과` 첫 줄에 적은 사유다(§폴링 대기 개정 2)
+      pollingReason={isPolling(t) ? pollingReasonOf(t.body) : null}
+      kindText={reply ? tr(locale, "kind.label.reply") : t.kind ? kindLabel(t.kind, locale) : "—"}
+      assignee={(() => {
+        const assignee = assigneeOf(t);
+        if (!assignee.name) return "—";
+        // §5-5 §할당 입구 둘 §보드 표시 - persona:가 빈 스쿼드 티켓은 squad: 값으로 떨어진다
+        return assignee.squad ? (
+          <SquadBadge name={assignee.name} />
         ) : (
-          emptyTitle
-        )}
-      </span>
-      {/* 배지가 줄 안에 섞이므로 flex다 — 텍스트 baseline 정렬에 맡기면
-          20px 배지가 줄을 밀어 카드마다 높이가 갈린다.
-          `flex-wrap`은 워커 마크 몫이다(§비주얼 §19 잘림): 워커 이름은
-          식별자라 안 자르고, 길면 카드가 한 줄 자라며 배지를 안 민다 */}
-      <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-        {reply ? tr(locale, "kind.label.reply") : t.kind ? kindLabel(t.kind, locale) : "—"} ·
-        {(() => {
-          const assignee = assigneeOf(t);
-          if (!assignee.name) return "—";
-          // §5-5 §할당 입구 둘 §보드 표시 — persona:가 빈 스쿼드 티켓은 squad: 값으로 떨어진다.
-          // 색 점은 안 그린다(스쿼드에 색이 없다) — <SquadBadge>가 그 규칙을 든다.
-          return assignee.squad ? (
-            <SquadBadge name={assignee.name} />
-          ) : (
-            <PersonaBadge name={assignee.name} color={colors[assignee.name]} state={t.state} />
-          );
-        })()}
-        <WipWorker t={t} locale={locale} />
-      </span>
-      {t.deps.length > 0 && (
-        // 라벨은 세어주지 않는다 — 어느 해시가 무엇인지는 <DepBadge>가
-        // 색·아이콘으로, 스크린리더에는 배지 안 `sr-only` 문구로 알려 준다.
-        <span className="relative z-10 flex flex-wrap items-center gap-1">
-          <span className="text-xs text-muted-foreground">deps</span>
-          {depBadges(tickets, t, config).map((d) => (
-            <DepBadge key={d.hash} hash={d.hash} kind={d.kind} href={d.hit ? href(d.hit) : undefined} locale={locale} />
-          ))}
-        </span>
-      )}
-      {/* 답변은 여기서 바로 단다(§1 요구사항 항, 사람 요청 `14c88df4`) —
-          상세와 같은 스레드(`threadOf`) · 같은 폼 · 같은 액션이다. 판정은
-          위 배지와 **같은 식**이고, 테이블 행에는 붙이지 않는다(§1 행 액션 없음).
-          자리는 카드 맨 아래다: 위는 티켓이 무엇인가고 여기부터가 할 수 있는
-          일이다(deps 배지도 같은 `z-10` 층에 있다) */}
-      {isAwaiting(t) && (
-        <AnswerDialog
-          project={id}
-          hash={t.stem}
-          title={t.title}
-          answerFile={`${awaitingOf(t)}${config.done}.md`}
-          thread={threadOf(tickets, t, config, { foldQuotes: true })}
-          options={lastQuestionOptions(threadOf(tickets, t, config))}
-          defaultAnswer={defaultAnswerOf(t)}
-          body={bodyWithoutQuestions(t.body)}
-          vault={vault}
-          refs={answerRefs}
-        />
-      )}
-      {/* **카드의 마지막 자식** — 이 세션이 방금 한 일 한 줄(§1-1 ·
-          §비주얼 §36). `.wip`에만 있다: 진행중 레인 카드만 위에서 읽었고
-          나머지는 `wipLines`에 키가 아예 없다(완료 카드에 세우면
-          갱신이 멈춘 자리에서 `방금`이 거짓말이다). 위 `AnswerDialog`와
-          자리를 다투지 않는다 — `isAwaiting`은 `state === "open"`만
-          참이라 한 카드에 둘이 같이 서지 않는다.
-          **완료 카드에는 아카이브 한 줄이 같은 슬롯에 뜬다**(§5-3
-          §표시 규약 ③): 두 Map의 조건이 `.wip`↔`.done`으로 배타라
-          한 카드가 둘을 같이 들 수 없다.
-          간격은 8 / 선 / 8 / 줄 / 8이다: 위 8px은 `<Card>`의 `gap-2`,
-          선 아래 8px은 `pt-2`, 카드 바닥까지 8px은 `py-4`(16)에서
-          `-mb-2`(8)를 뺀 값이다(§36 §자리와 간격 — 새 간격 값 0) */}
-      {wipLines?.get(t.path) ?? archiveLine(archives.get(t.path), href, locale)}
-    </Card>
+          <PersonaBadge name={assignee.name} color={colors[assignee.name]} state={t.state} />
+        );
+      })()}
+      worker={<WipWorker t={t} locale={locale} />}
+      deps={
+        t.deps.length > 0 &&
+        depBadges(tickets, t, config).map((d) => (
+          <DepBadge key={d.hash} hash={d.hash} kind={d.kind} href={d.hit ? href(d.hit) : undefined} locale={locale} />
+        ))
+      }
+      // 답변은 여기서 바로 단다(§1 요구사항 항, 사람 요청 `14c88df4`) - 상세와 같은 스레드 - 폼 - 액션이다
+      answer={
+        isAwaiting(t) && (
+          <AnswerDialog
+            project={id}
+            hash={t.stem}
+            title={t.title}
+            answerFile={`${awaitingOf(t)}${config.done}.md`}
+            thread={threadOf(tickets, t, config, { foldQuotes: true })}
+            options={lastQuestionOptions(threadOf(tickets, t, config))}
+            defaultAnswer={defaultAnswerOf(t)}
+            body={bodyWithoutQuestions(t.body)}
+            vault={vault}
+            refs={answerRefs}
+          />
+        )
+      }
+      // 카드의 마지막 자식 - `.wip`에는 이 세션이 방금 한 일 한 줄(§1-1 - §비주얼 §36), 완료 카드에는
+      // 아카이브 한 줄이 같은 슬롯에 뜬다(§5-3 §표시 규약 ③ - 두 Map의 조건이 배타다)
+      footer={wipLines?.get(t.path) ?? archiveLine(archives.get(t.path), href, locale)}
+    />
     );
   };
 
