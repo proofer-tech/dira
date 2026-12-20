@@ -3903,14 +3903,16 @@ function BrowserLeftPanel({
         </Button>
       </SidebarGroupLabel>
       {browserRows.length === 0 ? (
-        <EmptyState
-          text={t("home.surface.browser.empty")}
-          action={
-            <Button variant="outline" size="sm" onClick={onNewBrowser}>
-              {t("home.surface.browser.new")}
-            </Button>
-          }
-        />
+        <div className="pt-2">
+          <EmptyState
+            text={t("home.surface.browser.empty")}
+            action={
+              <Button variant="outline" size="sm" onClick={onNewBrowser}>
+                {t("home.surface.browser.new")}
+              </Button>
+            }
+          />
+        </div>
       ) : (
         <SidebarMenu aria-label={t("home.surface.browser")}>
           {browserRows.map((row) => {
@@ -4355,7 +4357,9 @@ function SidePanel({
               />
             </SidebarGroupLabel>
             {commands.length === 0 ? (
-              <EmptyState text={t("home.surface.schedules.empty")} />
+              <div className="pt-2">
+                <EmptyState text={t("home.surface.schedules.empty")} />
+              </div>
             ) : (
               <CommandRows commands={commands} selected={selectedCommand} onPick={onPickCommand} />
             )}
