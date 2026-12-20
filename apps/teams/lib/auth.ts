@@ -1042,7 +1042,9 @@ function settle(s: NonNullable<typeof setup>, error?: string): void {
  *  함수 하나고, 엔진마다 두 벌로 적지 않는다.
  *  ponytail: PATH만 본다 — 셸 alias·function은 이 자식(`sh -c`)이 어차피 못 쓴다. */
 export function findExecutable(name: string): string | null {
-  for (const dir of (process.env.PATH ?? "").split(":")) {
+  // PATH 다음에 tick.sh:19와 같은 목록을 훑는다(.app은 launchd 기본 PATH라 ~/.local/bin이 안 보인다).
+  const fallback = [path.join(homedir(), ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  for (const dir of [...(process.env.PATH ?? "").split(":"), ...fallback]) {
     if (!dir) continue;
     const p = path.join(dir, name);
     try {

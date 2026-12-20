@@ -406,6 +406,8 @@ test("startSetup — 토큰 없이 끝나면 조용히 실패하지 않는다", 
 test("startSetup — claude가 PATH에 없으면 사유가 사람 말이다 (127이 아니다)", () => {
   stubClaude("exit 0"); // 스텁은 있지만 PATH에서 그 디렉터리를 뺀다
   const real = process.env.PATH;
+  const realHome = process.env.HOME;
+  process.env.HOME = mkdtempSync(path.join(tmpdir(), "fst-home-")); // 진짜 ~/.local/bin/claude가 안 보이게
   process.env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin"; // launchd 기본값
   try {
     assert.strictEqual(findClaude(), null);
@@ -415,6 +417,7 @@ test("startSetup — claude가 PATH에 없으면 사유가 사람 말이다 (127
     assert.ok(!/종료 코드/.test(s.error!), s.error);
   } finally {
     process.env.PATH = real;
+    process.env.HOME = realHome;
   }
   // 스텁이 다시 보이면 그 절대경로를 집는다 — 셸의 PATH 해석에 기대지 않는다
   assert.strictEqual(findClaude(), path.join(BIN, "claude"));
@@ -428,11 +431,35 @@ test("readAuth — CLI 경로를 같이 돌려주고, 없으면 null이다 (판�
   assert.strictEqual((await readAuth()).cli, findClaude()); // 화면이 보는 값 = 버튼이 쓰는 값
 
   const real = process.env.PATH;
+  const realHome = process.env.HOME;
+  process.env.HOME = mkdtempSync(path.join(tmpdir(), "fst-home-"));
   process.env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin"; // launchd 기본값 = 스텁이 안 보인다
   try {
     assert.strictEqual((await readAuth()).cli, null);
   } finally {
     process.env.PATH = real;
+    process.env.HOME = realHome;
+  }
+});
+
+/** PATH가 launchd 기본값이어도 공식 설치 경로 `~/.local/bin`은 훑는다(tick.sh:19와 같은 목록). */
+test("findClaude — PATH에 없어도 HOME의 .local/bin/claude를 찾는다", () => {
+  const home = mkdtempSync(path.join(tmpdir(), "fst-home-"));
+  const real = process.env.PATH;
+  const realHome = process.env.HOME;
+  process.env.HOME = home;
+  process.env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+  try {
+    assert.strictEqual(findClaude(), null); // (a) 빈 HOME
+    mkdirSync(path.join(home, ".local/bin"), { recursive: true });
+    const exe = path.join(home, ".local/bin/claude");
+    writeFileSync(exe, "#!/bin/sh\nexit 0\n");
+    chmodSync(exe, 0o755);
+    assert.strictEqual(findClaude(), exe); // (b) HOME에만 있다
+  } finally {
+    process.env.PATH = real;
+    process.env.HOME = realHome;
+    rmSync(home, { recursive: true, force: true });
   }
 });
 
