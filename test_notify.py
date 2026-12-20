@@ -41,6 +41,7 @@ def tick(at, rc=0, **extra):
     r = subprocess.run([sys.executable, os.path.join(HERE, "notify.py"), "tick", root], env=env,
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == rc, r
+    return r.stdout
 
 
 def put(name, fm, body=""):
@@ -138,12 +139,12 @@ def res(n, t): print(json.dumps({"type": "user", "message": {"content": [{"type"
 print(json.dumps({"type": "system", "subtype": "init"}))
 if mode != "nocall":
     use(1, action="run", trigger_id=tid if mode != "othertid" else "trig_other", body=sent)
-    res(1, "HTTP 401 denied" if mode == "401" else "HTTP 200\n{}")
-    if mode in ("ok", "escaped", "textmiss", "mismatch"):
+    res(1, "HTTP 401 denied" if mode == "401" else "HTTP 500" if mode == "500" else "HTTP 200\n{}")
+    if mode in ("ok", "spaced", "textmiss", "mismatch"):
         use(2, action="list_runs", trigger_id=tid); res(2, "HTTP 200\n[]")
         use(3, action="get_run_log", trigger_id=tid, session_id="s")
         if mode == "textmiss": res(3, "HTTP 200\n" + json.dumps({"text": "다른 글"}))
-        elif mode == "escaped": res(3, "HTTP 200\n" + json.dumps({"events": [{"text": text}]}))
+        elif mode == "spaced": res(3, "HTTP 200\n" + json.dumps({"events": [{"text": " ".join(text.split())}]}))
         else: res(3, "HTTP 200\n" + text)
     elif mode == "unverified":
         use(2, action="list_runs", trigger_id=tid); res(2, "HTTP 401 oauth_scope_insufficient")
@@ -154,17 +155,22 @@ def fakeclaude(mode):
     open(f, "w").write(FAKE % (mode, tmp))
     os.chmod(f, 0o755)
     return f
-CASES = (("nocall", "fail 1/5 no_call", 0), ("othertid", "fail 1/5 no_call", 0), ("mismatch", "fail 1/5 body_mismatch", 0),
-         ("401", "fail 1/5 HTTP 401 denied", 0), ("textmiss", "fail 1/5 text_mismatch", 0), ("auth", "fail 1/5 auth_expired", 4),
-         ("ok", "ok", 0), ("escaped", "ok", 0), ("unverified", "ok unverified", 0))
+CASES = (("nocall", "fail 1/5 no_call", 0), ("othertid", "fail 1/5 no_call", 0), ("mismatch", "ok body_mismatch", 5),
+         ("401", "fail 1/5 HTTP 401 denied", 0), ("500", "fail 1/5 HTTP 500", 0), ("textmiss", "ok mismatch", 5), ("auth", "fail 1/5 auth_expired", 4),
+         ("ok", "ok", 0), ("spaced", "ok", 0), ("unverified", "ok unverified", 0))
 for i, (mode, want, rc) in enumerate(CASES):
     h = "fffffff%d" % (i + 1)
     put(h + ".done", {"ticket": h, "title": "F\n제목 " + "가" * 300, "kind": "work", "persona": "developer",
                       "notify": "trigger:trig_abc12345"})
-    tick(T0 + 200 + i, rc=rc, DIRA_NOTIFY_CLAUDE=fakeclaude(mode))
+    out = tick(T0 + 200 + i, rc=rc, DIRA_NOTIFY_CLAUDE=fakeclaude(mode))
+    assert ("mismatch %s-done" % h in out) == (rc == 5), (mode, out)
     assert " ".join(log(h)[-1].split()[3:]) == want, (mode, log(h))
     stdin = open(os.path.join(tmp, "stdin"), encoding="utf-8").read()
     assert "trig_abc12345" in stdin and "delivery: %s-done" % h in stdin, stdin
+# P635: ok mismatch는 다음 tick에 다시 보내지 않고 종료 코드도 0이다
+for h in ("fffffff3", "fffffff6"):
+    n = len(log(h))
+    assert tick(T0 + 300, DIRA_NOTIFY_CLAUDE=fakeclaude("ok")) == "" and len(log(h)) == n
 # 본문 형식: 두 이벤트, 600자 이하, payload JSON 없음
 sys.path.insert(0, HERE)
 import notify

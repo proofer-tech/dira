@@ -119,26 +119,26 @@ def _http_ok(txt):
 
 
 def judge(stdout, tid, text):
-    """P634 결정 2, 3: 도구 입력과 도구 결과 원문으로 판정. (성공, 사유)"""
+    """P634 결정 2, 3, P635 결정 1, 2: 도구 입력과 도구 결과 원문으로 판정. (성공, 사유)"""
     uses, res = _blocks(stdout)
     run = next((u for u in uses if (u.get("input") or {}).get("action") == "run"
                 and (u["input"].get("trigger_id") == tid)), None)
     if run is None:
         return False, "no_call"
-    body = run["input"].get("body")
-    if not isinstance(body, dict) or body.get("text") != text:
-        return False, "body_mismatch"
     ok, first = _http_ok(res.get(run.get("id"), ""))
     if not ok:
         return False, first
+    # P635 결정 1: run이 2xx로 끝난 뒤에는 어떤 불일치도 재시도하지 않는다("ok mismatch" 계열)
+    body = run["input"].get("body")
+    if not isinstance(body, dict) or body.get("text") != text:
+        return True, "body_mismatch"
     log = next((res.get(u.get("id"), "") for u in uses
                 if (u.get("input") or {}).get("action") == "get_run_log"), None)
     if log is None or not _http_ok(log)[0]:
         return True, "unverified"
-    # ponytail: 기록 속 이스케이프 방식을 몰라 가능한 형태를 모두 시도한다. 실측 형식이 정해지면 하나로 줄인다
-    forms = {text, json.dumps(text, ensure_ascii=False)[1:-1], json.dumps(text)[1:-1],
-             json.dumps(json.dumps(text, ensure_ascii=False))[2:-2]}
-    return (True, "") if any(f in log for f in forms) else (False, "text_mismatch")
+    # P635 결정 2: 요약본 기록은 줄바꿈을 공백 하나로 보여 주므로 연속 공백을 맞춰 비교한다
+    norm = lambda v: " ".join(v.split())
+    return True, ("" if norm(text) in norm(log) else "mismatch")
 
 
 def send_trigger(tid, p):
@@ -229,7 +229,8 @@ def tick(root):
         return 0
     T = M._tickets()
     t = now()
-    no_claude = expired = False  # P630 결정 4: 한 번이라도 나면 종료 코드 3. P634: auth_expired는 4
+    no_claude = expired = False
+    mismatched = False  # P630 결정 4: 한 번이라도 나면 종료 코드 3. P634: auth_expired는 4
     for p in T.tickets_in(root):
         try:
             fm = T.read_fm(p)[0]
@@ -267,15 +268,18 @@ def tick(root):
                 why = " ".join(why.split()) or "-"
                 no_claude = no_claude or (not ok and why == "no_claude")
                 expired = expired or (not ok and why == "auth_expired")
+                if ok and why in ("mismatch", "body_mismatch"):
+                    mismatched = True
+                    print("mismatch " + did)
                 if ok:
-                    row = "ok" + (" unverified" if why == "unverified" else "")
+                    row = "ok" + (" " + why if why in ("unverified", "mismatch", "body_mismatch") else "")
                 elif fails + 1 >= MAX_TRIES:
                     row = "giveup " + why
                 else:
                     row = "fail %d/%d %s" % (fails + 1, MAX_TRIES, why)
                 with open(log, "a", encoding="utf-8") as f:
                     f.write("%s %s %s %s\n" % (iso(t), did, display(x), row))
-    return 3 if no_claude else 4 if expired else 0
+    return 3 if no_claude else 4 if expired else 5 if mismatched else 0
 
 
 if __name__ == "__main__":
