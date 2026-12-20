@@ -9058,7 +9058,7 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P635-1 | 결정 1, 2, 3의 `notify.py` 쪽 + `test_notify.py` | developer | - | 미발행 |
+| P635-1 | 결정 1, 2, 3의 `notify.py` 쪽 + `test_notify.py` | developer | - | 발행 `` |
 | P635-2 | 결정 3의 앱 쪽: 종료 코드 5의 `notify-mismatch-<배달 id>` 받은 편지함 + i18n + 테스트 | developer | - | 미발행 |
 | P635-3 | P635-2를 origin push - 릴리스 - 앱 교체 | developer | P635-2 | 미발행 |
 | P635-4 | 결정 4: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 미발행 |
