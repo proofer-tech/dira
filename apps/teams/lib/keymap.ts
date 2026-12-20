@@ -66,6 +66,9 @@ export const SURFACE_COMBOS = ["Mod+1", "Mod+2", "Mod+3", "Mod+4", "Mod+5", "Mod
 /** §P551 결정 7 - 홈에서 FAB의 새로 만들기(`⌘N`, 뒤에 숫자면 다이얼 순번)를 부르는 고정 키. */
 export const FAB_COMBO = "Mod+n";
 
+/** §P638 결정 3 - 홈 대화 드로어를 여닫는 고정 키(조합자 없음). */
+export const DRAWER_COMBO = "\\";
+
 export type Bindings = Record<ActionId, string>;
 
 export type Keymap = {
@@ -243,6 +246,7 @@ export function validateBinding(
   if (SURFACE_COMBOS.includes(combo)) {
     return { reason: t(locale, "settings.keymap.reject.surface") };
   }
+  if (combo === DRAWER_COMBO) return { reason: t(locale, "settings.keymap.reject.drawer") };
   if (combo === FAB_COMBO) return { reason: t(locale, "settings.keymap.reject.fab") };
   for (const a of DEFAULT_KEYMAP) {
     if (a.id !== actionId && bindings[a.id] === combo) {

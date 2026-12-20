@@ -14,6 +14,7 @@ const {
   DEFAULT_KEYMAP,
   SURFACE_COMBOS,
   FAB_COMBO,
+  DRAWER_COMBO,
   actionName,
   comboOf,
   formatCombo,
@@ -281,4 +282,13 @@ test("validateBinding - Mod+n은 거절한다(§P551 홈 새로 만들기가 쓰
   assert.strictEqual(e.conflict, undefined);
   assert.strictEqual(validateBinding(BOUND, "board.new", FAB_COMBO, "en")!.reason, "This key is used by Create on home.");
   assert.strictEqual(formatCombo(FAB_COMBO), "⌘N");
+});
+
+// §P638 결정 3 - `\`는 홈 대화 드로어의 고정 키다.
+test("validateBinding - \\는 거절한다(§P638 드로어가 쓰는 키)", () => {
+  assert.strictEqual(DRAWER_COMBO, "\\");
+  const e = validateBinding(BOUND, "board.new", "\\")!;
+  assert.match(e.reason, /드로어/);
+  assert.strictEqual(validateBinding(BOUND, "board.new", "\\", "en")!.reason, "This key toggles the conversation drawer on home.");
+  assert.strictEqual(formatCombo(DRAWER_COMBO), "\\");
 });

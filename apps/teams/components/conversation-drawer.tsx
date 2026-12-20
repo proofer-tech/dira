@@ -6,6 +6,8 @@ import { PanelRight, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { readBoardCardMeta, readConversationLogAction, refreshRefs } from "@/app/(app)/p/[project]/home/actions";
 import { useLocale, useT } from "@/components/language-provider";
+import { isTyping } from "@/components/keymap-provider";
+import { DRAWER_COMBO, formatCombo } from "@/lib/keymap";
 import { BoardCard } from "@/components/board-card";
 import { PersonaBadge, SquadBadge } from "@/components/persona-badge";
 import { TicketCard } from "@/components/queue-ref";
@@ -23,12 +25,17 @@ type Tab = "log" | "board";
 const storeKey = (id: string) => `dira-drawer:${id}`;
 const EMPTY: ConversationLog = { startedAt: null, questions: 0, context: null, items: [], tickets: [], order: [] };
 
-function readStore(id: string): { open: boolean; tab: Tab } {
+/** P638 결정 4: 저장값이 없거나 깨졌으면 열림이다. 겹침 모드(760 px 미만)에서는 닫힘이다. */
+function readStore(id: string, narrow: boolean): { open: boolean; tab: Tab } {
+  const fresh = { open: !narrow, tab: "log" as Tab };
   try {
-    const v = JSON.parse(localStorage.getItem(storeKey(id)) ?? "null");
-    return { open: v?.open === true, tab: v?.tab === "board" ? "board" : "log" };
+    const raw = localStorage.getItem(storeKey(id));
+    if (raw === null) return fresh;
+    const v = JSON.parse(raw);
+    if (!v || typeof v !== "object") return fresh;
+    return { open: v.open === true, tab: v.tab === "board" ? "board" : "log" };
   } catch {
-    return { open: false, tab: "log" };
+    return fresh;
   }
 }
 
@@ -61,11 +68,14 @@ export function ConversationDrawer({
   project,
   sessionId,
   running,
+  hotkey = false,
   children,
 }: {
   project: string;
   sessionId: string | null;
   running: boolean;
+  /** P638 결정 1: 초점 칸의 드로어만 true로 켠다 - `\` 키가 이 드로어를 여닫는다. */
+  hotkey?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
@@ -81,8 +91,8 @@ export function ConversationDrawer({
 
   // 대화가 바뀌면 그 대화의 저장값을 읽는다(결정 1). SSR과 맞추려고 마운트 뒤에 읽는다.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage는 마운트 뒤에만 읽을 수 있다
-    setSt(sessionId ? readStore(sessionId) : { open: false, tab: "log" });
+    const w = frame.current?.clientWidth ?? OVERLAY_BELOW;
+    setSt(sessionId ? readStore(sessionId, w < OVERLAY_BELOW) : { open: false, tab: "log" });
     setLog(EMPTY);
   }, [sessionId]);
   const set = (next: { open: boolean; tab: Tab }) => {
@@ -131,6 +141,20 @@ export function ConversationDrawer({
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- set은 st와 sessionId만 읽는다
   }, [st, narrow, sessionId]);
+
+  // P638 결정 1 - 2: `\`로 여닫는다. 글 쓰는 중, 조합자, 화면 위에 뜬 다이얼로그 - 팔레트가 있으면 듣지 않는다.
+  useEffect(() => {
+    if (!hotkey || !sessionId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== DRAWER_COMBO || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (isTyping(e.target) || document.querySelector('[role="dialog"], [role="alertdialog"], [cmdk-root]')) return;
+      e.preventDefault();
+      set({ ...st, open: !st.open });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- set은 st와 sessionId만 읽는다
+  }, [hotkey, st, sessionId]);
 
   const loc = locale === "en" ? "en-US" : "ko-KR";
   const jump = (key: string) => jumpToTurn(frame.current, log.order, key);
@@ -341,6 +365,7 @@ export function ConversationDrawer({
             variant="ghost"
             size="icon-xs"
             aria-label={t(st.open ? "home.drawer.close" : "home.drawer.open")}
+            title={`${t(st.open ? "home.drawer.close" : "home.drawer.open")} (${formatCombo(DRAWER_COMBO)})`}
             aria-expanded={st.open}
             onClick={() => set({ ...st, open: !st.open })}
           >

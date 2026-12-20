@@ -1504,7 +1504,7 @@ export function HomeUI({
               focusAddressToken={browserFocusToken}
             />
           ) : isFocus ? (
-            <ConversationDrawer project={project} sessionId={home.current} running={busy}>
+            <ConversationDrawer project={project} sessionId={home.current} running={busy} hotkey>
           {/* 대화 컬럼 — 남은 폭·높이 전부다. **자식이 언제나 셋이고 순서가 안 바뀐다**(§24 · §7-4
               결정 4): [0건: 인사 | 그 외: 스레드] · [폼] · [0건: 예시 4개 | 그 외: null]. 페르소나
               선택 칸은 이 컬럼에서 빠져 폼 손잡이 줄로 내려갔다(§비주얼 §75). 조건이 거짓인 자리를
