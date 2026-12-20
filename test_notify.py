@@ -3,6 +3,7 @@ import glob
 import hashlib
 import hmac
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -35,11 +36,11 @@ URL = "webhook:http://127.0.0.1:%d/h" % srv.server_port
 T0 = 1_800_000_000
 
 
-def tick(at, **extra):
+def tick(at, rc=0, **extra):
     env = dict(os.environ, HOME=home, DIRA_NOTIFY_NOW=str(at), **extra)
     r = subprocess.run([sys.executable, os.path.join(HERE, "notify.py"), "tick", root], env=env,
                        capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r
+    assert r.returncode == rc, r
 
 
 def put(name, fm, body=""):
@@ -134,4 +135,19 @@ stdin = open(os.path.join(tmp, "stdin"), encoding="utf-8").read()
 assert "trig_abc12345" in stdin and "delivery: fffffff1-done" in stdin, stdin
 tick(T0 + 300, DIRA_NOTIFY_CLAUDE=fakeclaude("HTTP 200"))
 assert F()[-1].split()[3] == "ok", F()
+
+# P630: 앱 프로세스와 같은 최소 PATH, DIRA_NOTIFY_CLAUDE 없음
+MIN = "/usr/bin:/bin:/usr/sbin:/sbin"
+env0 = {k: v for k, v in os.environ.items() if k != "DIRA_NOTIFY_CLAUDE"}
+os.environ.pop("DIRA_NOTIFY_CLAUDE", None)
+put("ggggggg1.done", {"ticket": "ggggggg1", "title": "G", "kind": "work", "persona": "developer",
+                      "notify": "trigger:trig_abc12345"})
+G = lambda: log("ggggggg1")
+tick(T0 + 400, rc=3, PATH=MIN)
+assert G()[-1].split()[2:6] == ["trigger:trig_abc12345", "fail", "1/5", "no_claude"], G()
+pin = os.path.join(home, ".config", "dira", "bin", "engines")
+os.makedirs(pin)
+shutil.copy(fakeclaude("HTTP 200"), os.path.join(pin, "claude"))
+tick(T0 + 400 + 1801, PATH=MIN)  # 재시도 규칙 그대로, 고정 엔진이 생기면 살아난다
+assert G()[-1].split()[3] == "ok", G()
 print("P626-2 ok")

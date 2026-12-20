@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -87,9 +88,14 @@ def message_text(p):
 
 
 def send_trigger(tid, p):
-    exe = os.environ.get("DIRA_NOTIFY_CLAUDE") or "claude"
     env = {"HOME": os.path.expanduser("~"), "PATH": os.environ.get("PATH", ""), "USER": os.environ.get("USER", ""),
            "LANG": "en_US.UTF-8"}
+    # P630: 앱 프로세스의 GUI 기본 PATH엔 ~/.local/bin이 없다. 환경변수, 고정 엔진, PATH 순서
+    pinned = os.path.join(env["HOME"], ".config", "dira", "bin", "engines", "claude")
+    exe = os.environ.get("DIRA_NOTIFY_CLAUDE") or (
+        pinned if os.path.isfile(pinned) and os.access(pinned, os.X_OK) else shutil.which("claude", path=env["PATH"]))
+    if not exe:
+        return False, "no_claude"
     prompt = ("RemoteTrigger 도구를 정확히 한 번만 부르세요: action=run, trigger_id=%s, body=%s. "
               "다른 도구와 설명은 쓰지 말고, 응답 첫 줄에 `HTTP <상태 코드>`만 출력하세요.\n"
               % (tid, json.dumps({"text": message_text(p)}, ensure_ascii=False)))
@@ -98,6 +104,8 @@ def send_trigger(tid, p):
                            capture_output=True, text=True, env=env, timeout=TRIGGER_TIMEOUT)
     except subprocess.TimeoutExpired:
         return False, "timeout"
+    except (FileNotFoundError, PermissionError):
+        return False, "no_claude"
     except OSError as e:
         return False, type(e).__name__
     first = next((x.strip() for x in r.stdout.splitlines() if x.strip()), "")
@@ -164,6 +172,7 @@ def tick(root):
         return 0
     T = M._tickets()
     t = now()
+    no_claude = False  # P630 결정 4: 한 번이라도 나면 종료 코드 3
     for p in T.tickets_in(root):
         try:
             fm = T.read_fm(p)[0]
@@ -199,6 +208,7 @@ def tick(root):
                     continue
                 fails = (st.get(key) or (0, "", 0))[2]
                 why = " ".join(why.split()) or "-"
+                no_claude = no_claude or (not ok and why == "no_claude")
                 if ok:
                     row = "ok"
                 elif fails + 1 >= MAX_TRIES:
@@ -207,7 +217,7 @@ def tick(root):
                     row = "fail %d/%d %s" % (fails + 1, MAX_TRIES, why)
                 with open(log, "a", encoding="utf-8") as f:
                     f.write("%s %s %s %s\n" % (iso(t), did, display(x), row))
-    return 0
+    return 3 if no_claude else 0
 
 
 if __name__ == "__main__":
