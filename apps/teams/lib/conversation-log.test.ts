@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert";
+import { conversationLog } from "./conversation-log.ts";
+import type { StreamEvent } from "./transcript.ts";
+
+const ROOT = "/q/.dira";
+const ONT = "/drive/ont";
+const opts = { root: ROOT, ontology: ONT, model: "claude-opus-5" };
+let n = 0;
+const ev = (p: Partial<StreamEvent>): StreamEvent => ({
+  key: `k${++n}`, ts: `2026-12-20T06:${String(n).padStart(2, "0")}:00Z`, kind: "text",
+  label: "", summary: "", summaryMono: false, body: "", sidechain: false, ...p,
+});
+const tool = (label: string, input: object, id = `t${n + 1}`) =>
+  ev({ kind: "tool_use", label, body: JSON.stringify(input), toolId: id });
+const prompt = (body: string) => ev({ kind: "prompt", label: "프롬프트", body });
+const T = "11964f97";
+const tf = (s = "") => `${ROOT}/tickets/${T}${s}.md`;
+
+test("티켓 - 온톨로지 판정, 접기, 상태, 삭제", () => {
+  const log = conversationLog([
+    tool("Write", { file_path: tf(), content: "---\ntitle: 첫 티켓\n---\n" }),
+    tool("Edit", { file_path: tf() }),
+    tool("Edit", { file_path: ".dira/tickets/11964f97.md" }),
+    tool("Edit", { file_path: tf() }),
+    tool("Bash", { command: `mv ${tf()} ${tf(".wip")} && mv .dira/tickets/${T}.wip.md .dira/tickets/${T}.done.md` }),
+    tool("Write", { file_path: `${ONT}/a/note.md` }),
+    tool("Bash", { command: `rm -f ${ROOT}/tickets/aaaaaaaa.wip.md` }),
+  ], opts);
+  const [del, ont, status2, status1, edits, create] = log.items;
+  assert.deepEqual([create.badge, create.summary], ["create", "첫 티켓"]);
+  assert.deepEqual([edits.badge, edits.count], ["edit", 3]);
+  assert.deepEqual([status1.badge, status1.state], ["status", "wip"]);
+  assert.deepEqual([status2.badge, status2.state], ["status", "done"]);
+  assert.deepEqual([ont.kind, ont.badge, ont.path], ["ontology", "create", "a/note.md"]);
+  assert.deepEqual([del.kind, del.badge, del.hash], ["ticket", "delete", "aaaaaaaa"]);
+  assert.equal(log.items.length, 6);
+  // 삭제만 있는 해시는 대화 티켓 목록에서 빠진다
+  assert.deepEqual(log.tickets.map((t) => [t.hash, t.state]), [[T, "done"]]);
+});
+
+test("질문 - 서브에이전트 - 커밋 - 오류 - 알림", () => {
+  const log = conversationLog([
+    prompt("안녕\n둘째 줄"),
+    prompt("<tunnel>\n<state>down</state>\n</tunnel>"),
+    tool("Agent", { description: "조사한다" }),
+    tool("Bash", { command: 'git commit -m "고쳤다"' }),
+    tool("Bash", { command: 'bash .dira/push.sh ship abc12345 "제목입니다"' }),
+    tool("Bash", { command: "false" }, "e1"),
+    ev({ kind: "tool_result", toolId: "e1", error: true, body: "boom\nmore" }),
+  ], opts);
+  assert.deepEqual(log.items.map((i) => i.kind).reverse(), ["question", "notice", "agent", "commit", "commit", "error"]);
+  const s = log.items.reverse().map((i) => i.summary);
+  assert.equal(s[0], "안녕");
+  assert.equal(s[2], "조사한다");
+  assert.equal(s[3], "고쳤다");
+  assert.equal(s[4], "제목입니다");
+  assert.equal(s[5], "Bash boom");
+  assert.equal(log.questions, 1);
+});
+
+test("컨텍스트 분자와 분모", () => {
+  const u = (input: number) => ({ usage: { input, cacheCreate: 20, cacheRead: 300 } });
+  const log = conversationLog([ev(u(1)), ev(u(10))], opts);
+  assert.deepEqual(log.context, { used: 330, window: 200_000 });
+  assert.equal(conversationLog([ev(u(10))], { ...opts, model: "claude-opus-5[1m]" }).context?.window, 1_000_000);
+  assert.equal(conversationLog([ev({})], opts).context, null);
+});
+
+test("언급 위치", () => {
+  const q = prompt(`${T} 를 고쳐줘`);
+  const w = tool("Write", { file_path: tf() });
+  const a = ev({ kind: "text", body: `${T} 완료` });
+  const other = ev({ kind: "text", body: "무관" });
+  const log = conversationLog([q, w, a, other], opts);
+  assert.deepEqual(log.tickets[0].mentions, [q.key, w.key, a.key]);
+});

@@ -81,6 +81,7 @@
  *  통째로 없애고 `--dangerously-skip-permissions`로 바꿨다 — 셸에 쓰기 제한이 없다(`TOOLS`
  *  주석). */
 import { kickNewRequest } from "./home-kick.ts";
+import { conversationLog, type ConversationLog } from "./conversation-log.ts";
 import { childEnv } from "./child-env.ts";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -2999,4 +3000,22 @@ export async function readConversation(
   const stream = await findStream(sessionId, workerRow && root ? { hash: workerRow.stem, root } : undefined);
   const turns = stream ? toTurns((await tailEvents(stream.file, 0, stream.fmt, locale)).events) : [];
   return { turns, partial: running ? (entry?.live.partial ?? "") : "", running, known: true, failed };
+}
+
+/** P631 - 홈 대화 드로어의 기록. 대화 몸통과 같은 트랜스크립트를 읽어 `conversationLog`로 뽑는다.
+ *  모를 대화 - 트랜스크립트가 아직 없는 대화는 빈 기록이다. */
+export async function readConversationLog(projectId: string, sessionId: string): Promise<ConversationLog> {
+  const empty = conversationLog([], { root: "", ontology: "" });
+  const project = await getProject(projectId);
+  if (!project) return empty;
+  const { conversations } = await readHome(projectId);
+  const workers = await workerSessionsById(projectId);
+  const row = conversations.find((c) => c.id === sessionId);
+  const workerRow = workers.find((w) => w.id === sessionId);
+  if (!row && !workerRow) return empty;
+  const stream = await findStream(sessionId, workerRow ? { hash: workerRow.stem, root: project.root } : undefined);
+  if (!stream) return empty;
+  const { events } = await tailEvents(stream.file, 0, stream.fmt, await readLanguage());
+  const cfg = await resolveConfig(project);
+  return conversationLog(events, { root: project.root, ontology: cfg.ontology, model: row?.model ?? null });
 }

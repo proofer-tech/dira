@@ -12,6 +12,7 @@
  *  **`revalidatePath`를 부르지 않는다.** 대화의 출처는 트랜스크립트 파일이고 그건 Next 캐시가
  *  모르는 것이라 폴링이 직접 읽는다. 티켓도 레지스트리도 안 바뀌므로 다시 그릴 화면이 없다. */
 import path from "node:path";
+import type { ConversationLog } from "@/lib/conversation-log";
 import { verifyAttachments, withAttachments } from "@/lib/attachments";
 import { listEpics, refreshKnownRefs } from "@/lib/epics";
 import {
@@ -43,6 +44,7 @@ import {
   openTerminalTab,
   pollHome,
   readConversation,
+  readConversationLog,
   readHome,
   readScheduleViews,
   resolveTarget,
@@ -273,6 +275,16 @@ export async function readPaneConversation(projectId: string, sessionId: string)
     return await readConversation(projectId, sessionId);
   } catch {
     return { turns: [], partial: "", running: false, known: false, failed: null };
+  }
+}
+
+/** 대화 드로어의 `대화 기록` 탭(§P631). 읽기 전용이고 실패는 빈 기록으로 물러난다. */
+export async function readConversationLogAction(projectId: string, sessionId: string): Promise<ConversationLog> {
+  try {
+    await required(projectId);
+    return await readConversationLog(projectId, sessionId);
+  } catch {
+    return { startedAt: null, questions: 0, context: null, items: [], tickets: [] };
   }
 }
 

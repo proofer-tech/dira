@@ -55,6 +55,9 @@ export type StreamEvent = {
   // 바이트가 없는 이미지는 여기 안 들어가고 `[image]` 글자로 남는다. 없으면 키 자체가 없다.
   // `session`은 `tailEvents`가 채운다(파일 이름 = 세션 id, claude만).
   images?: ImageRef[];
+  // assistant 레코드의 `message.usage`(P631 결정 3 컨텍스트 분자의 재료). 그 레코드의 첫 사건에만 뜬다.
+  // `usage`가 없는 레코드에는 키 자체가 없다(`diff`·`error`와 같은 이유).
+  usage?: { input: number; cacheCreate: number; cacheRead: number };
 };
 
 /** `sub`는 `tool_result.content` 안의 순번이고, 최상위 `image` 블록이면 없다. */
@@ -1047,6 +1050,15 @@ export function recordToEvents(
       // 모르는 블록은 조용히 건너뛴다
     }
   });
+  const u = role === "assistant" ? (msg as { usage?: Record<string, unknown> }).usage : undefined;
+  if (u && typeof u === "object" && events.length) {
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+    events[0].usage = {
+      input: n(u.input_tokens),
+      cacheCreate: n(u.cache_creation_input_tokens),
+      cacheRead: n(u.cache_read_input_tokens),
+    };
+  }
   return events;
 }
 
