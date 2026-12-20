@@ -120,21 +120,64 @@ tick(T0 + 10_000_000)
 assert len(got) == n and len(L()) == 5, "giveup 뒤로는 안 보낸다"
 assert snap() == before, "티켓 파일이 바뀌었다"
 
-# trigger: 가짜 claude
-def fakeclaude(out):  # env -i라 환경변수가 안 넘어간다. 출력을 스크립트에 박는다
-    f = os.path.join(tmp, "fake-" + out.replace(" ", ""))
-    open(f, "w").write("#!/bin/sh\ncat > \"%s/stdin\"\necho \"%s\"\n" % (tmp, out))
+# trigger: 가짜 claude. P634: stream-json을 낸다. 모드는 스크립트에 박는다(env -i)
+FAKE = r"""#!/usr/bin/env python3
+import json, sys
+mode = "%s"
+prompt = sys.stdin.read()
+open("%s/stdin", "w").write(prompt)
+if mode == "auth":
+    sys.stderr.write("Failed to authenticate: OAuth session expired\n"); sys.exit(1)
+i = prompt.index("\nbody=") + 6
+body = json.JSONDecoder().raw_decode(prompt[i:])[0]
+tid = prompt.split("trigger_id=")[1].split(",")[0].split(".")[0].strip()
+text = body["text"]
+sent = {"text": text + "x"} if mode == "mismatch" else body
+def use(n, **inp): print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t%%d" %% n, "name": "RemoteTrigger", "input": inp}]}}))
+def res(n, t): print(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t%%d" %% n, "content": [{"type": "text", "text": t}]}]}}))
+print(json.dumps({"type": "system", "subtype": "init"}))
+if mode != "nocall":
+    use(1, action="run", trigger_id=tid if mode != "othertid" else "trig_other", body=sent)
+    res(1, "HTTP 401 denied" if mode == "401" else "HTTP 200\n{}")
+    if mode in ("ok", "escaped", "textmiss", "mismatch"):
+        use(2, action="list_runs", trigger_id=tid); res(2, "HTTP 200\n[]")
+        use(3, action="get_run_log", trigger_id=tid, session_id="s")
+        if mode == "textmiss": res(3, "HTTP 200\n" + json.dumps({"text": "다른 글"}))
+        elif mode == "escaped": res(3, "HTTP 200\n" + json.dumps({"events": [{"text": text}]}))
+        else: res(3, "HTTP 200\n" + text)
+    elif mode == "unverified":
+        use(2, action="list_runs", trigger_id=tid); res(2, "HTTP 401 oauth_scope_insufficient")
+print(json.dumps({"type": "result", "result": "HTTP 200"}))
+"""
+def fakeclaude(mode):
+    f = os.path.join(tmp, "fake-" + mode)
+    open(f, "w").write(FAKE % (mode, tmp))
     os.chmod(f, 0o755)
     return f
-put("fffffff1.done", {"ticket": "fffffff1", "title": "F", "kind": "work", "persona": "developer",
+CASES = (("nocall", "fail 1/5 no_call", 0), ("othertid", "fail 1/5 no_call", 0), ("mismatch", "fail 1/5 body_mismatch", 0),
+         ("401", "fail 1/5 HTTP 401 denied", 0), ("textmiss", "fail 1/5 text_mismatch", 0), ("auth", "fail 1/5 auth_expired", 4),
+         ("ok", "ok", 0), ("escaped", "ok", 0), ("unverified", "ok unverified", 0))
+for i, (mode, want, rc) in enumerate(CASES):
+    h = "fffffff%d" % (i + 1)
+    put(h + ".done", {"ticket": h, "title": "F\n제목 " + "가" * 300, "kind": "work", "persona": "developer",
                       "notify": "trigger:trig_abc12345"})
-F = lambda: log("fffffff1")
-tick(T0 + 200, DIRA_NOTIFY_CLAUDE=fakeclaude("HTTP 401"))
-assert F()[-1].split()[2:5] == ["trigger:trig_abc12345", "fail", "1/5"], F()
-stdin = open(os.path.join(tmp, "stdin"), encoding="utf-8").read()
-assert "trig_abc12345" in stdin and "delivery: fffffff1-done" in stdin, stdin
-tick(T0 + 300, DIRA_NOTIFY_CLAUDE=fakeclaude("HTTP 200"))
-assert F()[-1].split()[3] == "ok", F()
+    tick(T0 + 200 + i, rc=rc, DIRA_NOTIFY_CLAUDE=fakeclaude(mode))
+    assert " ".join(log(h)[-1].split()[3:]) == want, (mode, log(h))
+    stdin = open(os.path.join(tmp, "stdin"), encoding="utf-8").read()
+    assert "trig_abc12345" in stdin and "delivery: %s-done" % h in stdin, stdin
+# 본문 형식: 두 이벤트, 600자 이하, payload JSON 없음
+sys.path.insert(0, HERE)
+import notify
+base = {"queue": {"root": "/q", "project": "dira"}, "root": {"hash": "abc12345", "title": "T\n" + "가" * 300, "kind": "request"},
+        "nodes": [{"hash": "abc12345"}], "status": "x"}
+for ev, inp in (("tree.completed", None), ("tree.input_required", {"hash": "dddddddd", "question": "Q\n" + "나" * 300})):
+    m = notify.message_text(dict(base, id="abc12345-x", event=ev, input=inp))
+    assert len(m) <= 600 and '{"id":' not in m and "\n- " not in m, (len(m), m)
+    assert m.split("\n")[0] == "dira ticket abc12345 in dira: " + ev and m.endswith("next: ticket_status tree abc12345"), m
+    assert ("input: dddddddd" in m) == bool(inp) and "\n" not in m.split("title: ")[1].split("\ndelivery")[0].split("\ninput")[0], m
+# 429가 아니라 재시도: fail 뒤 ok면 살아난다
+tick(T0 + 200 + 4000, DIRA_NOTIFY_CLAUDE=fakeclaude("ok"))
+assert " ".join(log("fffffff1")[-1].split()[3:]) == "ok", log("fffffff1")
 
 # P630: 앱 프로세스와 같은 최소 PATH, DIRA_NOTIFY_CLAUDE 없음
 MIN = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -147,7 +190,7 @@ tick(T0 + 400, rc=3, PATH=MIN)
 assert G()[-1].split()[2:6] == ["trigger:trig_abc12345", "fail", "1/5", "no_claude"], G()
 pin = os.path.join(home, ".config", "dira", "bin", "engines")
 os.makedirs(pin)
-shutil.copy(fakeclaude("HTTP 200"), os.path.join(pin, "claude"))
+shutil.copy(fakeclaude("ok"), os.path.join(pin, "claude"))
 tick(T0 + 400 + 1801, PATH=MIN)  # 재시도 규칙 그대로, 고정 엔진이 생기면 살아난다
 assert G()[-1].split()[3] == "ok", G()
 print("P626-2 ok")

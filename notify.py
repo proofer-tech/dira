@@ -81,10 +81,64 @@ def send_webhook(url, event, did, body):
 
 
 def message_text(p):
-    lines = ["[dira] %s %s %s" % (p["event"], p["root"]["hash"], p["root"]["title"])]
-    lines += ["- %s %s %s %s" % (n["hash"], n["persona"], n["status"], n["result"]) for n in p["nodes"]]
-    lines += ["delivery: " + p["id"], json.dumps(p, ensure_ascii=False)]
-    return "\n".join(lines)
+    """P634 결정 1: 고정 형식. 노드 줄과 payload JSON은 안 싣는다."""
+    one = lambda v: " ".join(str(v or "").split())[:200]
+    h = p["root"]["hash"]
+    lines = ["dira ticket %s in %s: %s" % (h, one(p["queue"]["project"]), p["event"]), "title: " + one(p["root"]["title"])]
+    if p.get("input"):
+        lines += ["input: " + p["input"]["hash"], "question: " + one(p["input"]["question"])]
+    return "\n".join(lines + ["delivery: " + p["id"], "next: ticket_status tree " + h])
+
+
+def _blocks(stdout):
+    """stream-json에서 (tool_use 목록, {tool_use_id: tool_result 글})."""
+    uses, results = [], {}
+    for line in stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        c = (ev.get("message") or {}).get("content") if isinstance(ev, dict) else None
+        for b in c if isinstance(c, list) else []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use" and b.get("name") == "RemoteTrigger":
+                uses.append(b)
+            elif b.get("type") == "tool_result":
+                v = b.get("content")
+                if isinstance(v, list):
+                    v = "\n".join(x.get("text", "") for x in v if isinstance(x, dict))
+                results[b.get("tool_use_id")] = v if isinstance(v, str) else ""
+    return uses, results
+
+
+def _http_ok(txt):
+    first = next((x.strip() for x in txt.splitlines() if x.strip()), "")
+    m = re.match(r"HTTP (\d{3})\b", first)
+    return bool(m and m.group(1).startswith("2")), first[:40] or "no_output"
+
+
+def judge(stdout, tid, text):
+    """P634 결정 2, 3: 도구 입력과 도구 결과 원문으로 판정. (성공, 사유)"""
+    uses, res = _blocks(stdout)
+    run = next((u for u in uses if (u.get("input") or {}).get("action") == "run"
+                and (u["input"].get("trigger_id") == tid)), None)
+    if run is None:
+        return False, "no_call"
+    body = run["input"].get("body")
+    if not isinstance(body, dict) or body.get("text") != text:
+        return False, "body_mismatch"
+    ok, first = _http_ok(res.get(run.get("id"), ""))
+    if not ok:
+        return False, first
+    log = next((res.get(u.get("id"), "") for u in uses
+                if (u.get("input") or {}).get("action") == "get_run_log"), None)
+    if log is None or not _http_ok(log)[0]:
+        return True, "unverified"
+    # ponytail: 기록 속 이스케이프 방식을 몰라 가능한 형태를 모두 시도한다. 실측 형식이 정해지면 하나로 줄인다
+    forms = {text, json.dumps(text, ensure_ascii=False)[1:-1], json.dumps(text)[1:-1],
+             json.dumps(json.dumps(text, ensure_ascii=False))[2:-2]}
+    return (True, "") if any(f in log for f in forms) else (False, "text_mismatch")
 
 
 def send_trigger(tid, p):
@@ -96,11 +150,14 @@ def send_trigger(tid, p):
         pinned if os.path.isfile(pinned) and os.access(pinned, os.X_OK) else shutil.which("claude", path=env["PATH"]))
     if not exe:
         return False, "no_claude"
-    prompt = ("RemoteTrigger 도구를 정확히 한 번만 부르세요: action=run, trigger_id=%s, body=%s. "
-              "다른 도구와 설명은 쓰지 말고, 응답 첫 줄에 `HTTP <상태 코드>`만 출력하세요.\n"
-              % (tid, json.dumps({"text": message_text(p)}, ensure_ascii=False)))
+    text = message_text(p)
+    prompt = ("RemoteTrigger 도구를 차례로 부르세요. 1) action=run, trigger_id=%s, body는 아래 줄의 JSON 그대로. "
+              "2) action=list_runs, trigger_id=%s. 3) list_runs의 가장 최근 세션으로 action=get_run_log. "
+              "3이 안 되면 건너뛰세요. 다른 도구와 설명은 쓰지 마세요.\nbody=%s\n"
+              % (tid, tid, json.dumps({"text": text}, ensure_ascii=False)))
     try:
-        r = subprocess.run([exe, "-p", "--model", "haiku", "--allowedTools", "RemoteTrigger"], input=prompt,
+        r = subprocess.run([exe, "-p", "--model", "haiku", "--allowedTools", "RemoteTrigger",
+                            "--output-format", "stream-json", "--verbose"], input=prompt,
                            capture_output=True, text=True, env=env, timeout=TRIGGER_TIMEOUT)
     except subprocess.TimeoutExpired:
         return False, "timeout"
@@ -108,9 +165,9 @@ def send_trigger(tid, p):
         return False, "no_claude"
     except OSError as e:
         return False, type(e).__name__
-    first = next((x.strip() for x in r.stdout.splitlines() if x.strip()), "")
-    m = re.match(r"HTTP (\d{3})\b", first)
-    return bool(m and m.group(1).startswith("2")), first[:40] or "no_output"
+    if "Failed to authenticate" in r.stdout + r.stderr:
+        return False, "auth_expired"
+    return judge(r.stdout, tid, text)
 
 
 def read_log(path):
@@ -172,7 +229,7 @@ def tick(root):
         return 0
     T = M._tickets()
     t = now()
-    no_claude = False  # P630 결정 4: 한 번이라도 나면 종료 코드 3
+    no_claude = expired = False  # P630 결정 4: 한 번이라도 나면 종료 코드 3. P634: auth_expired는 4
     for p in T.tickets_in(root):
         try:
             fm = T.read_fm(p)[0]
@@ -209,15 +266,16 @@ def tick(root):
                 fails = (st.get(key) or (0, "", 0))[2]
                 why = " ".join(why.split()) or "-"
                 no_claude = no_claude or (not ok and why == "no_claude")
+                expired = expired or (not ok and why == "auth_expired")
                 if ok:
-                    row = "ok"
+                    row = "ok" + (" unverified" if why == "unverified" else "")
                 elif fails + 1 >= MAX_TRIES:
                     row = "giveup " + why
                 else:
                     row = "fail %d/%d %s" % (fails + 1, MAX_TRIES, why)
                 with open(log, "a", encoding="utf-8") as f:
                     f.write("%s %s %s %s\n" % (iso(t), did, display(x), row))
-    return 3 if no_claude else 0
+    return 3 if no_claude else 4 if expired else 0
 
 
 if __name__ == "__main__":
