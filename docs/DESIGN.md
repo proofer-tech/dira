@@ -9001,6 +9001,93 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P634. 트리 알림의 trigger 본문을 짧은 고정 형식으로 줄이고, 실제로 보낸 본문이 정해 둔 글과 같은지 확인한다 (요구 `0d2b47d7`, 왕복 0회)
+
+사람 요구(2026-12-20): §P630 뒤 처음으로 알림이 나갔다(quiry `08121c75` 16:02 KST `ok`, `ead4c820` 16:07 KST `ok`). 그런데
+`trig_015UuwsCzsqhRLV5VqGiCCwn`으로 깨어난 세션(07:08 UTC)이 "알림 본문에 티켓 해시가 없어 어느 티켓인지 처리하지 못했다"고 보고했다.
+
+#### 실측 - 2026-12-20 16:10 KST
+
+- `send_trigger`는 `claude -p --model haiku --allowedTools RemoteTrigger`에 "body={text: ...}로 run을 한 번 부르라"는 프롬프트를 주고,
+  모델이 그 text를 옮겨 적는다. text(`message_text`)에는 머리 줄, 노드마다 한 줄, `delivery:` 줄, 전체 payload JSON이 들어간다. 긴 JSON을
+  모델이 그대로 옮긴다는 보장은 없다.
+- 성공 판정은 모델이 쓴 응답의 첫 줄 `HTTP 2xx`뿐이다. 모델이 RemoteTrigger에 실제로 넘긴 body는 아무도 보지 않는다.
+- 설치된 claude(2.1.348)에는 모델 없이 trigger를 실행하는 하위 명령이 없다. 대신 `-p --output-format stream-json --verbose`는 도구 호출의
+  입력(`tool_use.input`)과 도구 결과(`tool_result`)를 원문 그대로 낸다. 모델이 RemoteTrigger에 넘긴 body는 이 `tool_use.input.body`가 정본이다.
+- RemoteTrigger에는 `list_runs`(trigger의 최근 실행 세션)와 `get_run_log`(한 실행의 이벤트 기록, 프롬프트 포함)가 있다. 워커 세션의 토큰으로는
+  `list_runs`가 `HTTP 401 oauth_scope_insufficient`다. 사람 로그인 자격으로는 매뉴얼(`mcp.md` 문제 해결)이 이미 쓰라고 안내한다.
+- 워커 셸에서 `env -i` 최소 PATH로 고정 엔진을 부르면 지금도 `Failed to authenticate: OAuth session expired`다(§P630-1 블록과 같다).
+  그런데 앱 프로세스가 같은 시각대에 보낸 두 건은 `ok`였다. 실전송 판정은 워커 셸이 아니라 앱이 남긴 notify 로그로 한다.
+- 12-18 22:18 - 12-19 17:54 KST의 `Failed to authenticate` 실패(86fcb43e, cc82dd79 `giveup`)는 받은 편지함에 안 올라갔다. 배달 하나가 실패해도
+  `notify.py tick`은 0으로 끝나고, 종료 코드 3은 `no_claude`에만 쓰기 때문이다.
+
+#### 결정
+
+1. **본문을 짧은 고정 형식으로 줄인다.** `message_text`는 아래 줄만 낸다. 노드 줄과 전체 payload JSON은 뺀다(받는 쪽은 MCP `ticket_status`의
+   `tree`로 조회한다). 첫 줄은 받는 세션용 안내로 고정한다. 웹훅 본문(JSON payload)은 바꾸지 않는다.
+   ```text
+   dira ticket <뿌리 해시> in <프로젝트>: <이벤트>
+   title: <뿌리 제목>
+   delivery: <배달 id>
+   next: ticket_status tree <뿌리 해시>
+   ```
+   `tree.input_required`면 `delivery:` 줄 앞에 `input: <답을 기다리는 티켓 해시>`와 `question: <질문 제목>` 두 줄을 더한다. 제목 - 질문은 줄바꿈을
+   공백 하나로 바꾸고 각 200자에서 자른다. 그래서 본문 전체가 600자를 넘지 않는다.
+2. **보낸 body를 도구 입력으로 확인한다.** `send_trigger`는 `--output-format stream-json --verbose`로 claude를 부르고, 출력에서 이름이
+   `RemoteTrigger`이고 `action=run`, `trigger_id`가 대상인 `tool_use`를 찾는다. 판정은 아래 순서이고 처음 걸린 사유를 로그에 쓴다.
+   - 그런 호출이 없으면 `fail no_call`.
+   - `input.body.text`가 결정 1의 글과 한 글자라도 다르면 `fail body_mismatch`.
+   - 그 호출의 `tool_result` 첫 줄이 `HTTP 2xx`가 아니면 지금처럼 그 첫 줄(40자)을 사유로 쓴다.
+   모델이 쓴 응답 글은 판정에 안 쓴다.
+3. **실행 기록의 text와 대조한다.** 같은 claude 호출에서 run 뒤에 `list_runs`(같은 trigger)와 가장 최근 세션의 `get_run_log`를 부르게 하고,
+   그 `tool_result`에서 결정 1의 글을 찾는다. 찾으면 `ok`, 기록은 읽었는데 그 글이 없으면 `fail text_mismatch`다. 세션이 아직 없거나 기록을
+   못 읽었으면(권한 - 프로비저닝 전) `ok unverified`로 쓴다 - 결정 2가 이미 보낸 body를 확인했고, 다시 보내면 받는 세션이 두 번 깨기 때문이다.
+   `read_log`는 넷째 칸만 읽으므로 `ok unverified`도 `ok`로 센다. 기록에서 text가 JSON 안에 이스케이프되어 들어 있으면 풀어서 비교한다 -
+   어느 이벤트의 어느 칸에 들어오는지는 P634-1이 사람 자격의 실제 기록 하나로 먼저 확인하고 `## 결과`에 적는다.
+4. **로그인 만료를 받은 편지함에 올린다.** claude 출력(stdout - stderr)에 `Failed to authenticate`가 있으면 사유는 `auth_expired`다(재시도 규칙은
+   그대로). tick 중 `auth_expired`가 한 번이라도 나고 `no_claude`가 없으면 `notify.py tick`은 종료 코드 4로 끝난다(`no_claude`가 있으면 3이 먼저다).
+   앱 박동은 종료 코드 4를 받으면 그 큐 받은 편지함에 키 `notify-auth-expired` 한 줄을 쓴다. 같은 키는 다시 안 쓰고(§P628 결정 3과 같은 규칙),
+   글은 i18n 키 `notify.beat.auth_expired`(한국어 - 영어)로 "이 Mac의 claude 로그인이 만료돼 trigger 알림을 못 보냈다, 터미널에서 다시
+   로그인하라"는 뜻이다. 종료 코드 4는 `notify-failing` 연속 실패 수에 세지 않는다.
+5. **매뉴얼의 trigger 본문 예시와 받는 쪽 프롬프트 예시를 새 형식으로 고친다.** `apps/teams/docs/mcp.md` §Remote 예약 작업으로 받기와
+   §문제 해결(`auth_expired` - `body_mismatch` - `text_mismatch` - `ok unverified`의 뜻)이다. 영어판도 맞춘다.
+
+```autonomy
+주도성 5 판단: notify.py는 엔진이지만 P626에서 승인된 파일의 전송 형식 - 판정 보강이라 사람 승인을 기다리지 않는다. tickets.py - tick.sh와 큐 상태 규칙은 안 바꾼다.
+주도성 5 판단: 모델을 거치지 않는 공식 실행 경로가 설치본에 없다. 그래서 모델은 남기되, 판정을 모델의 말이 아니라 stream-json의 도구 입력 - 도구 결과 원문으로 옮긴다.
+주도성 5 판단: 실행 기록을 못 읽은 경우는 fail이 아니라 ok unverified다. 요구는 "다르면 fail"이고, 못 읽은 것은 다른 것이 아니다. fail로 두면 같은 알림이 최대 다섯 번 간다.
+주도성 5 판단: 전체 payload JSON은 trigger 본문에서 뺀다. 받는 쪽이 ticket_status로 같은 정보를 얻고, 길수록 옮기다 틀린다. 웹훅은 기계가 그대로 보내므로 그대로 둔다.
+주도성 5 판단: 로그인 만료는 새 종료 코드 4로 따로 알린다. no_claude 문구로는 사람이 할 일(다시 로그인)을 알 수 없다.
+주도성 5 판단: 실전송 판정은 워커 셸이 아니라 앱 프로세스의 notify 로그로 한다. 워커 셸에서는 같은 시각에도 OAuth 갱신이 실패한다(P630-1 블록).
+```
+
+#### 안 하는 것
+
+- 받는 쪽 예약 작업의 프롬프트를 dira가 고치기. 그 작업은 사람 계정의 것이고, 매뉴얼 예시만 고친다.
+- 재시도 횟수 - 간격 변경, 웹훅 본문 변경.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P634-1 | 결정 1, 2, 3, 4의 `notify.py` 쪽: 본문 형식 - stream-json 판정 - 실행 기록 대조 - `auth_expired`와 종료 코드 4 + `test_notify.py` | developer | - | 발행 예정 |
+| P634-2 | 결정 4의 앱 쪽: 종료 코드 4의 `notify-auth-expired` 받은 편지함 + i18n + 테스트 | developer | - | 발행 예정 |
+| P634-3 | P634-2를 origin push - 릴리스 - 앱 교체 | developer | P634-2 | 발행 예정 |
+| P634-4 | 결정 5: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 발행 예정 |
+| P634-5 | P634-4의 영어판 `apps/teams/en/docs/mcp.md` | translator | P634-4 | 발행 예정 |
+| P634-6 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P634-1, P634-3 | 발행 예정 |
+
+P634-2는 종료 코드 4라는 계약만 읽으므로 P634-1을 기다리지 않고 가짜 `run`으로 시험한다. `notify.py`는 master에 들어가면 다음 tick에 구워지므로
+릴리스는 P634-2만 기다린다. P634-4는 결정 1의 형식과 결정 2 - 3 - 4의 사유 이름만 읽으므로 코드를 기다리지 않는다.
+
+#### 수용조건
+
+- [ ] (1) `python3 test_notify.py`가 통과하고, 가짜 claude의 stream-json 출력으로 (a) body가 결정 1의 글과 같고 결과가 `HTTP 200`, 실행 기록에도 그 글이 있으면 `ok`, (b) body text가 한 글자 다르면 `fail 1/5 body_mismatch`, (c) RemoteTrigger 호출이 없으면 `fail 1/5 no_call`, (d) 실행 기록에 다른 글이 있으면 `fail 1/5 text_mismatch`, (e) 실행 기록을 못 읽으면 `ok unverified`, (f) 출력에 `Failed to authenticate`가 있으면 `fail 1/5 auth_expired`와 tick 종료 코드 4인 경우가 들어 있다.
+- [ ] (2) 같은 시험에 `tree.completed`와 `tree.input_required`의 trigger 본문이 결정 1의 줄 그대로(첫 줄 `dira ticket <해시> in <프로젝트>: <이벤트>`, `input:` - `question:` 줄 포함)이고 600자 이하이며 `{"id":`가 없다는 단언이 있다. 웹훅 본문 단언은 바뀌지 않았다.
+- [ ] (3) 돌고 있는 `/Applications/dira.app`의 버전 태그에 P634-2 커밋이 든다(§P629 결정 7). 거짓이면 (4)는 판정하지 않는다.
+- [ ] (4) `machine-state` 테스트에 가짜 `run`이 종료 코드 4로 실패하면 첫 박동에 받은 편지함 `notify-auth-expired` 줄이 하나 생기고, 박동이 더 돌아도 늘지 않으며 `notify-failing`은 안 생기는 경우가 있고 통과한다.
+- [ ] (5) P634-1이 master에 들어간 뒤 `notify: ["trigger:trig_015UuwsCzsqhRLV5VqGiCCwn"]`를 붙인 request 하나가 끝나면, 그 큐 `notify/` 로그의 `tree.completed` 줄이 `ok`(또는 `ok unverified`)이고, `list_runs` - `get_run_log`(사람 자격)로 본 그 실행의 프롬프트에 첫 줄 `dira ticket <그 해시> in <프로젝트>: tree.completed`가 있다. 깨어난 세션이 그 해시로 `ticket_status`를 불렀는지도 그 기록에서 적는다(판정은 첫 줄 존재로 한다).
+- [ ] (6) `apps/teams/docs/mcp.md`와 `apps/teams/en/docs/mcp.md`의 trigger 본문 예시에 `{"id":`가 없고 첫 줄이 `dira ticket `으로 시작하며, 두 파일에 `auth_expired` - `body_mismatch` - `text_mismatch` - `unverified`가 모두 나온다.
+- [ ] (7) `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `Ticket:` 줄이 P634 티켓인 커밋들의 `git show --stat`에 `tick.sh` - `tickets.py`가 없다.
+
 ### P633. 사이드바 머리 행의 `새 ...` 버튼과 아래 빈 상태 상자 사이에 간격을 둔다 (요구 `c8f2b33f`, 왕복 0회)
 
 사람 요구: *"새 커맨드 버튼이 아래 커맨드 없음의 카드 외곽과 겹칩니다"*. 첨부 화면과 코드 실측으로 원인이 정해져서
