@@ -252,6 +252,8 @@ refresh_fixed_engine() {
     # `$bin.src`에 적어 두고 문자열로 대조한다(`readlink -f`는 BSD에 없어 python3로 낸다).
     real="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$src" 2>/dev/null)"
     [ -n "$real" ] || continue
+    # P636-2: 업데이터가 쓰는 중인 0바이트 실체는 굽지 않는다 - 기존 사본, .src, .stamp를 그대로 둔다.
+    [ -s "$real" ] || continue
     # P503-1: agy는 굽지 않는다 - 실체 경로만 적고 남은 사본과 stamp를 지운다.
     if [ "$cmd" = agy ]; then
       [ "$(cat "$bin.src" 2>/dev/null)" = "$real" ] || printf '%s' "$real" > "$bin.src" 2>/dev/null

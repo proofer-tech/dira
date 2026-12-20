@@ -391,9 +391,34 @@ def case_fixed_paths():
     print("OK test_fixed_paths")
 
 
+def case_zero_size():
+    """P636-2: PATH의 claude 실체가 크기 0이면 tick이 engines/claude와 .src를 건드리지 않는다."""
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        eng = os.path.join(tmp, ".config", "dira", "bin", "engines")
+        orig = os.path.join(tmp, ".local", "bin", "claude")
+        exe(orig, "#!/bin/sh\necho good\n")
+        tick_path = os.path.dirname(orig) + ":/usr/bin:/bin"
+        tick(tmp)  # 큐 뼈대 생성
+        w = os.path.join(tmp, "q", "workers", "w.sh")
+        def run():
+            subprocess.run(["bash", w, "dryrun"], env=dict(os.environ, HOME=tmp, PATH=tick_path),
+                           cwd=tmp, capture_output=True, timeout=60)
+        run()
+        snap = {n: open(os.path.join(eng, n), "rb").read() for n in ("claude", "claude.src")}
+        assert open(os.path.join(eng, "claude"), "rb").read().startswith(b"#!"), "처음 굽기 실패"
+        exe(orig, "")  # 0바이트 실행 파일
+        run()
+        for n, v in snap.items():
+            assert open(os.path.join(eng, n), "rb").read() == v, n + " 이 바뀌었다"
+        print("OK test_zero_size")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     if "--check-only" in sys.argv or "--bundle" in sys.argv:  # dist 스크립트가 --bundle로 case_bundle만 돌린다
         case_bundle()
         sys.exit(0)
-    for case in (case_codex, case_agy, case_source_time, case_bundle, case_fixed_paths):
+    for case in (case_codex, case_agy, case_source_time, case_bundle, case_fixed_paths, case_zero_size):
         case()
