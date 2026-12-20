@@ -9058,12 +9058,12 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P635-1 | 결정 1, 2, 3의 `notify.py` 쪽 + `test_notify.py` | developer | - | 발행 `` |
-| P635-2 | 결정 3의 앱 쪽: 종료 코드 5의 `notify-mismatch-<배달 id>` 받은 편지함 + i18n + 테스트 | developer | - | 미발행 |
-| P635-3 | P635-2를 origin push - 릴리스 - 앱 교체 | developer | P635-2 | 미발행 |
-| P635-4 | 결정 4: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 미발행 |
-| P635-5 | P635-4의 영어판 `apps/teams/en/docs/mcp.md` | translator | P635-4 | 미발행 |
-| P635-6 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P635-1, P635-3, P635-5 | 미발행 |
+| P635-1 | 결정 1, 2, 3의 `notify.py` 쪽 + `test_notify.py` | developer | - | 발행 `2a1c4e36` |
+| P635-2 | 결정 3의 앱 쪽: 종료 코드 5의 `notify-mismatch-<배달 id>` 받은 편지함 + i18n + 테스트 | developer | - | 발행 `fcd2e140` |
+| P635-3 | P635-2를 origin push - 릴리스 - 앱 교체 | developer | P635-2 | 발행 `be272471` |
+| P635-4 | 결정 4: 매뉴얼 `apps/teams/docs/mcp.md` 한국어 | writer | - | 발행 `8acf7053` |
+| P635-5 | P635-4의 영어판 `apps/teams/en/docs/mcp.md` | translator | P635-4 | 발행 `2f1a5ea0` |
+| P635-6 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P635-1, P635-3, P635-5 | 발행 `5025a2b2` |
 
 P635-2는 종료 코드 5와 `mismatch <배달 id>` 줄이라는 계약만 읽으므로 P635-1을 기다리지 않는다. P635-4도 결정의 사유 이름만 읽는다.
 
