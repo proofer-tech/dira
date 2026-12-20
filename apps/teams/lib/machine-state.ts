@@ -185,6 +185,7 @@ let notifyBeats = 0;
 
 export const NOTIFY_FAIL_LIMIT = 3;
 const NOTIFY_EXIT_NO_CLAUDE = 3;
+const NOTIFY_EXIT_AUTH_EXPIRED = 4; // P634 결정 4 - claude 로그인 만료
 const notifyFails = new Map<string, number>();
 const NOTIFY_PY = path.join(os.homedir(), ".config", "dira", "bin", "engines", "notify.py");
 
@@ -245,6 +246,10 @@ export async function notifyBeat(deps: NotifyDeps = defaultNotifyDeps): Promise<
           // P630 결정 4 - 종료 코드 3은 claude 실행 파일 없음이다. 연속 실패 수에 안 센다.
           if (e.code === NOTIFY_EXIT_NO_CLAUDE) {
             await report(root, "notify-no-claude", "notify.beat.no_claude");
+            return;
+          }
+          if (e.code === NOTIFY_EXIT_AUTH_EXPIRED) {
+            await report(root, "notify-auth-expired", "notify.beat.auth_expired");
             return;
           }
           console.error(`[dira] notify tick 실패: ${root} ${e.message}`);
