@@ -1,6 +1,6 @@
 {
   "name": "dira-tauri",
-  "version": "1.2.98",
+  "version": "1.2.99",
   "private": true,
   "description": "dira 데스크톱 셸 (Tauri 2, P619). 릴리스는 이 폴더가 낸다.",
   "scripts": {
