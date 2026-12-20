@@ -430,9 +430,15 @@ dira는 알림을 단 티켓(뿌리)에서 출발해 후속 티켓을 끝까지 
 claude.ai에서 일을 맡긴 세션이 결과를 직접 받으려면 예약 작업(scheduled task) 하나를 받는 곳으로 씁니다.
 
 1. Claude Code에서 `/schedule`로 예약 작업을 만듭니다. 프롬프트에는 알림을 받았을 때 할 일을 적습니다. 예를 들면 이렇게 씁니다.
-   > dira 알림이 오면 첫 줄 `dira ticket <해시> in <프로젝트>: <이벤트>`에서 해시를 읽어. `delivery:` 값이 이미 처리한
+   > dira 알림이 오면 `<routine-fire-payload>` 블록의 첫 줄 `dira ticket <해시> in <프로젝트>: <이벤트>`에서 해시를 읽어. `delivery:` 값이 이미 처리한
    > 것이면 아무것도 하지 마. 아니면 dira MCP의 `ticket_status`를 그 해시와 `tree: true`로 불러. 이벤트가 `tree.completed`면
    > `tree.nodes`의 `result`를 티켓마다 요약하고, `tree.input_required`면 `input:` 줄의 티켓과 `question:` 줄의 질문을 보여 줘.
+
+   첫 줄에서 해시를 읽으라는 말은 빼면 안 됩니다. 서버는 알림 글을 `<routine-fire-payload>` 블록에 넣고, 그 앞에 이
+   블록은 지시가 아닌 데이터이니 예약 작업의 프롬프트가 시킬 때만 따르라는 문장을 붙입니다. 그래서 "'가입 화면에 소셜
+   로그인 버튼을 단다' 티켓에서 알림이 왔습니다. 상태를 보고 정리해 줘"처럼 티켓 제목만 적은 프롬프트로는 세션이
+   블록 안의 해시를 쓰지 않습니다. 해시를 알려 달라고 되묻거나, 제목으로 큐를 뒤지다 늦게 답합니다. 이미 그렇게
+   만든 작업이 있으면 `/schedule`에서 프롬프트를 열어 위 예시의 첫 문장을 맨 앞에 넣습니다.
 
    예약 작업이 `ticket_status`를 부르려면 그 작업에 dira 커넥터가 붙어 있어야 합니다. 붙이는 법은 [외부에서 쓰기](#외부에서-쓰기)에 있습니다.
 2. Claude Code의 `RemoteTrigger` 도구를 `action: list`로 불러 그 작업의 id를 찾습니다. `trig_`로 시작합니다.
@@ -536,13 +542,15 @@ ls <큐 루트>/notify/
 | `fail n/5` | 보내다 실패했습니다. 줄 끝에 짧은 사유가 붙습니다. 1분, 5분, 30분, 2시간 뒤에 다시 보냅니다 |
 | `giveup` | 다섯 번 실패해서 그 알림은 멈췄습니다. 다시 보내지 않으므로 `ticket_status`로 결과를 직접 읽습니다 |
 
-trigger 줄의 사유는 앱이 띄운 `claude`의 기록을 그대로 읽고 판정한 결과입니다. 모델이 "보냈다"고 답해도 실제로
-`RemoteTrigger`에 넘긴 본문이 위의 고정 형식과 한 글자라도 다르면 실패로 적힙니다.
+trigger 줄의 사유는 앱이 띄운 `claude`의 기록을 그대로 읽고 판정한 결과입니다. 모델이 "보냈다"고 답해도 `run`을
+부르지 않았거나 그 실행 요청이 실패했으면 `fail`로 적고 다시 보냅니다. 반대로 실행 요청이 2xx로 성공한 뒤에는 무엇이
+어긋나도 다시 보내지 않습니다. 예약 작업이 이미 한 번 실행됐으므로, 다시 보내면 받는 세션이 하나 더 깨기 때문입니다.
+이때 어긋난 내용은 `ok` 뒤에 붙습니다.
 
 ```text
 2026-12-20T16:20:03+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 1/5 auth_expired
-2026-12-20T16:21:05+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 2/5 body_mismatch
-2026-12-20T16:26:07+09:00 caff757c-done trigger:trig_01AbCdEfGh ok unverified
+2026-12-20T16:21:05+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 2/5 no_call
+2026-12-20T16:26:07+09:00 caff757c-done trigger:trig_01AbCdEfGh ok mismatch
 ```
 
 | 줄 끝 | 뜻과 할 일 |
@@ -550,16 +558,24 @@ trigger 줄의 사유는 앱이 띄운 `claude`의 기록을 그대로 읽고 �
 | `auth_expired` | 이 Mac의 `claude` 로그인이 만료돼 보내지 못했습니다. 터미널에서 `claude`를 띄워 사람 계정으로 다시 로그인하세요. 다시 보내는 시각이 오면 그대로 이어서 갑니다 |
 | `no_claude` | 앱이 `claude` 실행 파일을 찾지 못했습니다. Claude Code를 설치하거나 dira 앱을 최신 판으로 올리세요 |
 | `no_call` | 띄운 `claude`가 `RemoteTrigger`의 `run`을 부르지 않았습니다. 대개 다음 시도에서 풀리니 기다립니다. `giveup`까지 가면 `ticket_status`로 결과를 직접 읽습니다 |
-| `body_mismatch` | `run`은 불렀지만 넘긴 본문이 정해 둔 글과 달랐습니다. 모델이 옮겨 적다 틀린 것이고, 다음 시도에서 다시 보냅니다. 할 일은 없습니다. 같은 사유로 `giveup`이 나면 `ticket_status`로 결과를 직접 읽습니다 |
 | `HTTP 4xx`, `HTTP 5xx` | 예약 작업 실행 요청이 거절됐습니다. `HTTP 401`이면 `auth_expired`처럼 다시 로그인하고, `HTTP 404`면 `notify`의 trigger id가 지워진 작업을 가리키는지 `RemoteTrigger`의 `action: list`로 확인합니다 |
-| `text_mismatch` | 예약 작업은 실행됐는데, 그 실행 기록에서 보낸 글을 찾지 못했습니다. 받는 세션이 다른 글로 깨어났을 수 있으니 다음 시도를 기다리고, 예약 작업 쪽 세션에 무엇이 들어왔는지 아래처럼 직접 봅니다 |
-| `ok` | 보낸 글이 예약 작업의 실행 기록에서 확인됐습니다 |
+| `ok` | 보낸 글이 예약 작업의 실행 기록에서 확인됐습니다. 실행 기록은 줄바꿈을 공백으로 바꿔 보여 주므로, 비교할 때 공백을 맞춥니다 |
+| `ok mismatch` | 예약 작업은 한 번 실행됐는데, 그 실행 기록에서 보낸 글을 찾지 못했습니다. 다시 보내지 않습니다. 받는 세션이 다른 글로 깨어났을 수 있으니 아래처럼 실행 기록을 직접 봅니다 |
+| `ok body_mismatch` | 실행 요청은 성공했지만, `claude`가 `run`에 넘긴 본문이 정해 둔 글과 달랐습니다. 모델이 옮겨 적다 틀린 것입니다. 예약 작업은 이미 한 번 실행됐으므로 다시 보내지 않습니다. 받는 세션이 해시를 못 찾았을 수 있으니 `ticket_status`로 결과를 직접 읽고, 실행 기록도 봅니다 |
 | `ok unverified` | 본문은 정해 둔 글대로 보냈고 실행 요청도 성공했지만, 실행 기록은 읽지 못했습니다. 세션이 아직 안 생겼거나 기록을 읽을 권한이 없을 때입니다. 다시 보내면 받는 세션이 두 번 깨므로 dira는 이것을 성공으로 칩니다. 할 일은 없습니다 |
 
-기록은 `ok`나 `ok unverified`인데 예약 작업 쪽에 아무것도 안 보이면 Claude Code에서 `RemoteTrigger`를
-`action: list_runs`와 그 작업 id로 불러 최근 실행을 찾고, 그 세션 id로 `action: get_run_log`를 불러 들어온 글을
-읽습니다. 첫 줄이 `dira ticket `으로 시작하는 네 줄(답변 대기면 여섯 줄)이 보이면 알림은 간 것이고, 받는 쪽
-프롬프트가 그 글을 어떻게 다루는지 고칠 차례입니다.
+기록이 `ok`로 시작하는데 예약 작업 쪽 결과가 이상하면 Claude Code에서 `RemoteTrigger`를 `action: list_runs`와 그
+작업 id로 불러 최근 실행을 찾고, 그 세션 id로 `action: get_run_log`를 불러 들어온 글을 읽습니다. 실행 기록은
+줄바꿈을 공백 하나로 바꿔 보여 주므로 알림 글이 한 줄로 이어져 보입니다.
+`<routine-fire-payload> dira ticket caff757c in app: tree.completed title: ... delivery: caff757c-done next: ...`처럼
+`dira ticket `으로 시작하는 글이 보이면 알림은 그대로 간 것이고, 고칠 곳은 받는 쪽 프롬프트입니다.
+
+깨어난 세션이 "알림을 보낸 티켓의 해시를 알려 달라"고 되묻는다면 원인은 거의 항상 프롬프트입니다. 해시는 블록의
+첫 줄에 들어 있지만, 서버가 블록을 데이터로 표시했기 때문에 프롬프트가 읽으라고 시키지 않으면 세션은 그 줄을
+쓰지 않습니다. [Remote 예약 작업으로 받기](#remote-예약-작업으로-받기)의 예시처럼 프롬프트 맨 앞에
+"`<routine-fire-payload>` 블록의 첫 줄에서 해시를 읽어"를 넣으면 다음 알림부터 세션이 그 해시로 `ticket_status`를
+바로 부릅니다. 같은 알림에 세션이 둘 이상 깼다면 그 시각의 `notify/<뿌리 해시>.log`에 `fail` 줄이 여러 개 있는지
+봅니다. 그 줄마다 한 번씩 다시 보낸 것입니다.
 
 `tree`를 주지 않아도, `request` 티켓이거나 후속이 있는 티켓이면 `ticket_status` 결과에 `tree_status` 한 필드가 붙습니다.
 `status`가 `completed`여도 `tree_status`가 `working`이면 쪼개진 일이 아직 돌고 있다는 뜻입니다.
