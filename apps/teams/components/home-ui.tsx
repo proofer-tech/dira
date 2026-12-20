@@ -5281,7 +5281,12 @@ function CommandPane({
       clearInterval(timer);
     };
   }, [project, id]);
-  if (!entry) return <EmptyState text={t("home.cmd.pick")} />;
+  if (!entry)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center pl-8 pr-6 pb-6 pt-2">
+        <EmptyState text={t("home.cmd.pick")} />
+      </div>
+    );
   const spec = entry.editable ? entry.spec : null;
   // 창의 시작은 서버가 기록한 armed 시각이다(결정 9). 값이 바뀌어 아직 다시 기록되기 전이면 지금이다.
   const trig: Trigger = spec?.trigger ?? { kind: "manual" };
