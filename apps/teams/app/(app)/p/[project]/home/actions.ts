@@ -288,6 +288,25 @@ export async function readConversationLogAction(projectId: string, sessionId: st
   }
 }
 
+/** 드로어 `보드` 탭 카드가 보드 카드와 같아지려고 더 필요한 값(우선순위 - 분류). 실패는 빈 값이다. */
+export async function readBoardCardMeta(
+  projectId: string,
+  hashes: string[],
+): Promise<Record<string, { priority: number; kind: string }>> {
+  try {
+    const project = await required(projectId);
+    const config = await resolveConfig(project);
+    const want = new Set(hashes);
+    const out: Record<string, { priority: number; kind: string }> = {};
+    for (const tk of await listTickets(project.root, config)) {
+      if (want.has(tk.hash)) out[tk.hash] = { priority: tk.priority, kind: tk.kind };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 /** 우측 칸 배치를 저장한다(§P600 결정 8). 값은 신뢰 경계 밖이라 `setHomeLayout`의 `parseLayout`이 다시 재고,
  *  탭 id는 `tabs`에 있는 것만 남는다. 실패는 조용히 물러난다 - 배치가 다음 저장에서 다시 맞춰진다. */
 export async function saveHomeLayout(projectId: string, layout: Layout): Promise<void> {

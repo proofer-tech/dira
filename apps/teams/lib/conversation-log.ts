@@ -27,6 +27,7 @@ export type LogTicket = {
   lastTs: string; // 생성 - 수정 - 상태를 마지막으로 한 시각
   state: TicketState; // 이 대화가 마지막으로 본 파일명의 상태
   mentions: string[]; // 해시가 나온 질문 - 답 - 도구 입력의 사건 키(오래된 순)
+  mentionTs: string[]; // mentions와 같은 순서의 시각
 };
 
 export type ConversationLog = {
@@ -200,11 +201,17 @@ export function conversationLog(events: StreamEvent[], opts: LogOpts): Conversat
   // 언급 위치: 티켓 해시가 질문 - 답 산문 - 도구 입력에 나온 사건
   const live = new Map<string, LogTicket>();
   const hashes = new Set(lastState.keys()); // 삭제만 있는 해시는 lastState에 없다
-  for (const h of hashes) live.set(h, { hash: h, lastTs: lastTs.get(h)!, state: lastState.get(h)!, mentions: [] });
+  for (const h of hashes) live.set(h, { hash: h, lastTs: lastTs.get(h)!, state: lastState.get(h)!, mentions: [], mentionTs: [] });
   for (const e of events) {
     const prose = !e.sidechain && (e.kind === "prompt" || e.kind === "text" || (e.kind === "interject" && !e.label));
     if (!prose && e.kind !== "tool_use") continue;
-    for (const h of new Set(e.body.match(HASH) ?? [])) live.get(h)?.mentions.push(e.key);
+    for (const h of new Set(e.body.match(HASH) ?? [])) {
+      const lt = live.get(h);
+      if (lt) {
+        lt.mentions.push(e.key);
+        lt.mentionTs.push(e.ts);
+      }
+    }
   }
 
   return {

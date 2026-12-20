@@ -1,16 +1,19 @@
 /** P631 결정 1 - 6: 홈 대화 칸 오른쪽의 드로어. 대화 몸통 두 벌(`HomeUI` 스레드와 `PaneChat`)이 이 그릇으로 몸통을 감싼다.
- *  `보드` 탭은 자리만 두고 P631-4가 채운다. */
+ *  `보드` 탭은 P631-4다: 이 대화가 다룬 티켓을 지금 상태의 세 무리로 놓는다. */
 "use client";
 import Link from "@/components/link";
 import { PanelRight, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { readConversationLogAction, refreshRefs } from "@/app/(app)/p/[project]/home/actions";
+import { readBoardCardMeta, readConversationLogAction, refreshRefs } from "@/app/(app)/p/[project]/home/actions";
 import { useLocale, useT } from "@/components/language-provider";
+import { BoardCard } from "@/components/board-card";
+import { PersonaBadge, SquadBadge } from "@/components/persona-badge";
 import { TicketCard } from "@/components/queue-ref";
+import { kindLabel } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ConversationLog, LogItem } from "@/lib/conversation-log";
+import type { ConversationLog, LogItem, LogTicket } from "@/lib/conversation-log";
 import type { RefIndex } from "@/lib/markdown-refs";
 import { cn } from "@/lib/utils";
 
@@ -72,6 +75,8 @@ export function ConversationDrawer({
   const [narrow, setNarrow] = useState(false);
   const [log, setLog] = useState<ConversationLog>(EMPTY);
   const [refs, setRefs] = useState<RefIndex>({ tickets: {}, epics: {} });
+  const [meta, setMeta] = useState<Record<string, { priority: number; kind: string }>>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
 
   // 대화가 바뀌면 그 대화의 저장값을 읽는다(결정 1). SSR과 맞추려고 마운트 뒤에 읽는다.
@@ -97,8 +102,9 @@ export function ConversationDrawer({
     if (!sessionId) return;
     const l = await readConversationLogAction(project, sessionId);
     setLog(l);
-    const hashes = [...new Set(l.items.flatMap((i) => (i.hash ? [i.hash] : [])))];
+    const hashes = [...new Set([...l.items.flatMap((i) => (i.hash ? [i.hash] : [])), ...l.tickets.map((x) => x.hash)])];
     setRefs(hashes.length ? await refreshRefs(project, { tickets: hashes, epics: [] }) : { tickets: {}, epics: {} });
+    setMeta(l.tickets.length ? await readBoardCardMeta(project, l.tickets.map((x) => x.hash)) : {});
   }, [project, sessionId]);
   // 도는 중 2초, 멈추면 한 번(결정 2). 닫힌 동안은 읽지 않는다.
   useEffect(() => {
@@ -191,6 +197,70 @@ export function ConversationDrawer({
     );
   };
 
+  /** `보드` 탭 한 장. 무리는 지금 파일 상태(`refs`)가 정하고, 파일이 없으면 카드를 못 그려 뺀다(결정 7). */
+  const boardCard = (tk: LogTicket) => {
+    const ref = refs.tickets[tk.hash];
+    if (!ref) return null;
+    const m = meta[tk.hash];
+    const open = expanded.has(tk.hash);
+    const shown = open ? tk.mentions.length : 5;
+    const from = Math.max(0, tk.mentions.length - shown);
+    return (
+      <li key={tk.hash}>
+        <BoardCard
+          stem={ref.stem}
+          hash={tk.hash}
+          href={ref.href}
+          title={ref.title}
+          titleNode={ref.title}
+          priority={m?.priority ?? 3}
+          locale={locale}
+          draggable={false}
+          autopilotFailed={false}
+          kindText={m?.kind ? kindLabel(m.kind, locale) : "-"}
+          assignee={
+            ref.assignee.name ? (
+              ref.assignee.squad ? <SquadBadge name={ref.assignee.name} /> : <PersonaBadge name={ref.assignee.name} state={ref.state} />
+            ) : (
+              "-"
+            )
+          }
+          footer={
+            tk.mentions.length ? (
+              <div className="relative z-10 -mx-4 -mb-2 flex flex-wrap items-center gap-1 border-t px-4 pt-2">
+                <span className="text-xs text-muted-foreground">{t("home.drawer.board.mentions")}</span>
+                {from > 0 ? (
+                  <button
+                    type="button"
+                    className="rounded-sm bg-muted px-1 text-xs hover:underline"
+                    onClick={() => setExpanded(new Set(expanded).add(tk.hash))}
+                  >
+                    +{from}
+                  </button>
+                ) : null}
+                {tk.mentions.slice(from).map((key, i) => (
+                  <button
+                    key={key}
+                    type="button"
+                    title={t("home.drawer.jump")}
+                    className="rounded-sm bg-muted px-1 font-mono text-xs hover:underline"
+                    onClick={() => jump(key)}
+                  >
+                    {hm(tk.mentionTs[from + i], new Date(tk.mentionTs[from + i]).toDateString() !== firstDay, loc)}
+                  </button>
+                ))}
+              </div>
+            ) : null
+          }
+        />
+      </li>
+    );
+  };
+  const groups = (["todo", "wip", "done"] as const).map((g) => ({
+    g,
+    cards: log.tickets.filter((x) => refs.tickets[x.hash] && (refs.tickets[x.hash].state === "open" ? "todo" : refs.tickets[x.hash].state) === g),
+  }));
+
   const drawer = (
     <aside
       data-conversation-drawer
@@ -248,8 +318,16 @@ export function ConversationDrawer({
             <ul className="pt-3">{log.items.map(row)}</ul>
           )}
         </TabsContent>
-        <TabsContent value="board" className="px-3 py-4 text-sm text-muted-foreground">
-          {t("home.drawer.board.soon")}
+        <TabsContent value="board" className="min-h-0 space-y-4 overflow-y-auto px-3 py-3">
+          {groups.map(({ g, cards }) => (
+            <section key={g} data-board-group={g}>
+              <h3 className="mb-2 flex items-center justify-between text-sm font-medium">
+                {t(`home.drawer.board.${g}`)}
+                <span className="text-xs font-normal text-muted-foreground">{cards.length}</span>
+              </h3>
+              <ul className="space-y-2">{cards.map(boardCard)}</ul>
+            </section>
+          ))}
         </TabsContent>
       </Tabs>
     </aside>

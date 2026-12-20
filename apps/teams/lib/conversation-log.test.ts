@@ -74,6 +74,7 @@ test("언급 위치", () => {
   const other = ev({ kind: "text", body: "무관" });
   const log = conversationLog([q, w, a, other], opts);
   assert.deepEqual(log.tickets[0].mentions, [q.key, w.key, a.key]);
+  assert.deepEqual(log.tickets[0].mentionTs, [q.ts, w.ts, a.ts]);
 });
 
 test("order는 모든 사건 키를 오래된 순으로 낸다", () => {
