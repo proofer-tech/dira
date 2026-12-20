@@ -396,7 +396,8 @@ dira는 알림을 단 티켓(뿌리)에서 출발해 후속 티켓을 끝까지 
 
 #### 알림 내용
 
-두 종류 모두 같은 JSON입니다.
+웹훅에는 두 종류 모두 아래 JSON을 보냅니다. Remote 예약 작업에는 이보다 짧은 고정 형식의 글이 가고, 그 형식은
+[Remote 예약 작업으로 받기](#remote-예약-작업으로-받기)에 있습니다.
 
 ```json
 {"id": "caff757c-done",
@@ -429,26 +430,45 @@ dira는 알림을 단 티켓(뿌리)에서 출발해 후속 티켓을 끝까지 
 claude.ai에서 일을 맡긴 세션이 결과를 직접 받으려면 예약 작업(scheduled task) 하나를 받는 곳으로 씁니다.
 
 1. Claude Code에서 `/schedule`로 예약 작업을 만듭니다. 프롬프트에는 알림을 받았을 때 할 일을 적습니다. 예를 들면 이렇게 씁니다.
-   > dira 알림이 오면 `delivery:` 줄을 보고 이미 처리한 값이면 무시해. `tree.completed`면 노드마다 결과를 요약하고,
-   > `tree.input_required`면 질문을 보여 줘.
+   > dira 알림이 오면 첫 줄 `dira ticket <해시> in <프로젝트>: <이벤트>`에서 해시를 읽어. `delivery:` 값이 이미 처리한
+   > 것이면 아무것도 하지 마. 아니면 dira MCP의 `ticket_status`를 그 해시와 `tree: true`로 불러. 이벤트가 `tree.completed`면
+   > `tree.nodes`의 `result`를 티켓마다 요약하고, `tree.input_required`면 `input:` 줄의 티켓과 `question:` 줄의 질문을 보여 줘.
+
+   예약 작업이 `ticket_status`를 부르려면 그 작업에 dira 커넥터가 붙어 있어야 합니다. 붙이는 법은 [외부에서 쓰기](#외부에서-쓰기)에 있습니다.
 2. Claude Code의 `RemoteTrigger` 도구를 `action: list`로 불러 그 작업의 id를 찾습니다. `trig_`로 시작합니다.
 3. `ticket_create`의 `notify`에 `trigger:<그 id>`를 넣습니다.
 
 알림 때마다 앱이 이 Mac에서 `claude -p --model haiku`를 띄우고, 그 세션이 `RemoteTrigger`의 `run`으로 예약 작업을
 실행합니다. 그래서 이 Mac의 Claude Code에 사람 계정으로 로그인되어 있어야 하고, 알림 한 번마다 그 계정으로 haiku
-호출이 한 번 쓰입니다. 예약 작업의 세션에는 알림 글이 `<routine-fire-payload>` 블록 안에 들어옵니다.
+호출이 한 번 쓰입니다. 예약 작업의 세션에는 알림 글이 `<routine-fire-payload>` 블록 안에 들어옵니다. 완료 알림은
+네 줄입니다.
 
 ```text
-[dira] tree.completed caff757c 가입 화면에 소셜 로그인 버튼을 단다
-- caff757c pm completed 작업 티켓 둘로 나눴다
-- 1b2c3d4e developer completed 로그인 버튼과 콜백 라우트를 넣었다
+dira ticket caff757c in app: tree.completed
+title: 가입 화면에 소셜 로그인 버튼을 단다
 delivery: caff757c-done
-{"id": "caff757c-done", "event": "tree.completed", ...}
+next: ticket_status tree caff757c
 ```
 
-첫 줄이 이벤트와 뿌리, 그다음이 티켓마다 한 줄, `delivery:` 줄 뒤에 위의 JSON이 붙습니다. 예약 작업 실행에는
-중복을 막는 장치가 없어서, 응답을 받지 못한 채 다시 보내면 같은 알림이 두 번 갈 수 있습니다. 받는 쪽 프롬프트에서
-`delivery:` 값으로 거르게 하세요.
+답변 대기 알림은 `delivery:` 줄 앞에 두 줄이 더 붙습니다. `input:`은 답을 기다리는 티켓이고, `question:`은 그 티켓의
+마지막 `## 질문 n` 제목입니다.
+
+```text
+dira ticket caff757c in app: tree.input_required
+title: 가입 화면에 소셜 로그인 버튼을 단다
+input: 1b2c3d4e
+question: 소셜 로그인은 구글만 넣을까요, 애플도 넣을까요?
+delivery: caff757c-input-1b2c3d4e-5e6f7a8b
+next: ticket_status tree caff757c
+```
+
+트리의 티켓 목록과 결과는 알림 글에 없습니다. 첫 줄의 해시로 `ticket_status`를 불러 `tree`에서 읽습니다. 마지막
+`next:` 줄은 받는 세션에게 그 호출을 알려 주는 안내입니다. 제목과 질문은 줄바꿈을 공백 하나로 바꾸고 200자에서
+자르므로, 길면 끝이 잘려 있습니다. 질문 전문이 필요하면 `ticket_status`로 그 티켓을 읽습니다. 웹훅 본문은 이와 달리
+위의 [알림 내용](#알림-내용) JSON 그대로입니다.
+
+예약 작업 실행에는 중복을 막는 장치가 없어서, 응답을 받지 못한 채 다시 보내면 같은 알림이 두 번 갈 수 있습니다.
+받는 쪽 프롬프트에서 `delivery:` 값으로 거르게 하세요.
 
 #### 웹훅으로 받기
 
@@ -516,9 +536,30 @@ ls <큐 루트>/notify/
 | `fail n/5` | 보내다 실패했습니다. 줄 끝에 짧은 사유가 붙습니다. 1분, 5분, 30분, 2시간 뒤에 다시 보냅니다 |
 | `giveup` | 다섯 번 실패해서 그 알림은 멈췄습니다. 다시 보내지 않으므로 `ticket_status`로 결과를 직접 읽습니다 |
 
-trigger 쪽이 `HTTP 401`로 실패하면 이 Mac의 `claude`가 사람 계정으로 로그인되어 있지 않은 경우가 많습니다. 셸에서
-`claude`를 한 번 띄워 로그인 상태를 확인하세요. 기록은 `ok`인데 예약 작업 쪽에 아무것도 안 보이면 Claude Code에서
-`RemoteTrigger`를 `action: list_runs`와 그 작업 id로 불러 최근 실행을 봅니다.
+trigger 줄의 사유는 앱이 띄운 `claude`의 기록을 그대로 읽고 판정한 결과입니다. 모델이 "보냈다"고 답해도 실제로
+`RemoteTrigger`에 넘긴 본문이 위의 고정 형식과 한 글자라도 다르면 실패로 적힙니다.
+
+```text
+2026-12-20T16:20:03+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 1/5 auth_expired
+2026-12-20T16:21:05+09:00 caff757c-done trigger:trig_01AbCdEfGh fail 2/5 body_mismatch
+2026-12-20T16:26:07+09:00 caff757c-done trigger:trig_01AbCdEfGh ok unverified
+```
+
+| 줄 끝 | 뜻과 할 일 |
+|---|---|
+| `auth_expired` | 이 Mac의 `claude` 로그인이 만료돼 보내지 못했습니다. 터미널에서 `claude`를 띄워 사람 계정으로 다시 로그인하세요. 다시 보내는 시각이 오면 그대로 이어서 갑니다 |
+| `no_claude` | 앱이 `claude` 실행 파일을 찾지 못했습니다. Claude Code를 설치하거나 dira 앱을 최신 판으로 올리세요 |
+| `no_call` | 띄운 `claude`가 `RemoteTrigger`의 `run`을 부르지 않았습니다. 대개 다음 시도에서 풀리니 기다립니다. `giveup`까지 가면 `ticket_status`로 결과를 직접 읽습니다 |
+| `body_mismatch` | `run`은 불렀지만 넘긴 본문이 정해 둔 글과 달랐습니다. 모델이 옮겨 적다 틀린 것이고, 다음 시도에서 다시 보냅니다. 할 일은 없습니다. 같은 사유로 `giveup`이 나면 `ticket_status`로 결과를 직접 읽습니다 |
+| `HTTP 4xx`, `HTTP 5xx` | 예약 작업 실행 요청이 거절됐습니다. `HTTP 401`이면 `auth_expired`처럼 다시 로그인하고, `HTTP 404`면 `notify`의 trigger id가 지워진 작업을 가리키는지 `RemoteTrigger`의 `action: list`로 확인합니다 |
+| `text_mismatch` | 예약 작업은 실행됐는데, 그 실행 기록에서 보낸 글을 찾지 못했습니다. 받는 세션이 다른 글로 깨어났을 수 있으니 다음 시도를 기다리고, 예약 작업 쪽 세션에 무엇이 들어왔는지 아래처럼 직접 봅니다 |
+| `ok` | 보낸 글이 예약 작업의 실행 기록에서 확인됐습니다 |
+| `ok unverified` | 본문은 정해 둔 글대로 보냈고 실행 요청도 성공했지만, 실행 기록은 읽지 못했습니다. 세션이 아직 안 생겼거나 기록을 읽을 권한이 없을 때입니다. 다시 보내면 받는 세션이 두 번 깨므로 dira는 이것을 성공으로 칩니다. 할 일은 없습니다 |
+
+기록은 `ok`나 `ok unverified`인데 예약 작업 쪽에 아무것도 안 보이면 Claude Code에서 `RemoteTrigger`를
+`action: list_runs`와 그 작업 id로 불러 최근 실행을 찾고, 그 세션 id로 `action: get_run_log`를 불러 들어온 글을
+읽습니다. 첫 줄이 `dira ticket `으로 시작하는 네 줄(답변 대기면 여섯 줄)이 보이면 알림은 간 것이고, 받는 쪽
+프롬프트가 그 글을 어떻게 다루는지 고칠 차례입니다.
 
 `tree`를 주지 않아도, `request` 티켓이거나 후속이 있는 티켓이면 `ticket_status` 결과에 `tree_status` 한 필드가 붙습니다.
 `status`가 `completed`여도 `tree_status`가 `working`이면 쪼개진 일이 아직 돌고 있다는 뜻입니다.
