@@ -9001,6 +9001,65 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P636. 설정 인증 화면이 공식 설치 경로(`~/.local/bin`)의 claude를 찾고, 고정 엔진은 빈 실행 파일을 굽지 않는다 (요구 `d9ef9618`, 왕복 0회)
+
+사람 요구(2026-12-20 17:06 KST, quiry 홈 대화에서 넘어옴): 설정 `인증` > `claude` 항목에 `claude CLI를 찾지 못했습니다 - 워커가
+세션을 띄우지 못합니다`가 뜬다. claude는 공식 설치 경로 `~/.local/bin/claude`에 있고 정상적으로 실행된다.
+
+#### 실측 - 2026-12-20 17:10 KST
+
+- 화면 판정은 `readAuth().cli` = `findClaude()` = `findExecutable("claude")`이고, 엔진 목록(`apps/teams/lib/auth.ts:85`)도 같은
+  함수로 판정한다. 이 함수는 `process.env.PATH`만 훑는다(`apps/teams/lib/auth.ts:1044`).
+- 앱이 서버에 넘기는 PATH는 `~/.config/dira/bin:/opt/homebrew/bin:/usr/local/bin:<launchd 기본값>`이다
+  (`apps/tauri/src-tauri/src/main.rs:394`, `src/setup.rs` `install_shell_path`). `~/.local/bin`이 없으므로 공식 설치본을 못 찾는다.
+- 엔진 쪽 `tick.sh:19`는 PATH 맨 앞에 `$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin`을 둔다. 그래서 고정 엔진
+  `~/.config/dira/bin/engines/claude`는 공식 설치본을 굽고, 워커는 그 사본으로 정상적으로 돈다(16:37 quiry 티켓 완료). **경고는
+  실제 상태와 다르다.** 앱과 엔진이 claude를 찾는 경로 목록이 서로 다른 것이 원인이다.
+- `auth.test.ts:404`의 테스트(`bcf66f01`)는 이 PATH 차이를 알고 있었지만, 못 찾았을 때 사유를 사람 말로 내는 것만 고정했다.
+  탐색 경로를 맞추는 결정은 없었다.
+- `~/.local/share/claude/versions/2.1.353`이 17:00에 0바이트로 생겼다가 17:01에 337,297,328바이트로 채워졌다. 그동안
+  `~/.local/bin/claude` 심링크는 2.1.348을 가리켰고, 17:06 tick이 2.1.353을 구웠다(`claude.src`). 업데이터는 파일을 다 쓴 뒤
+  심링크를 옮기므로 실제로 빈 파일을 구울 일은 드물다. 다만 `refresh_fixed_engine`은 `[ -x "$src" ]`만 보므로 실체가 0바이트여도
+  굽는다. 크기가 바뀌면 `.stamp`가 달라져 다음 tick에 다시 구우므로, 피해는 tick 한 번 동안 세션이 못 뜨는 것이다.
+
+#### 결정
+
+1. **`findExecutable`은 PATH 다음에 엔진과 같은 목록을 훑는다.** PATH에서 못 찾으면 `$HOME/.local/bin` -
+   `/opt/homebrew/bin` - `/usr/local/bin` 순서로 더 본다(`tick.sh:19`와 같은 목록, 이미 PATH에 있는 디렉터리는 다시 보지 않는다).
+   `$HOME`은 `os.homedir()`로 읽는다. 이 함수 하나만 고치면 인증 화면 - 엔진 목록 - `startSetup` - `execClaude`의 폴백이 함께 맞는다.
+   앱 PATH(`main.rs`)는 이번에 바꾸지 않는다 - 릴리스 없이 탐지만 맞추는 것이 목적이다(앱 코드라 릴리스는 어차피 필요하다).
+2. **테스트는 PATH와 HOME을 함께 격리한다.** `auth.test.ts`의 "PATH에 없으면 사유가 사람 말이다" 테스트는 HOME도 빈 임시
+   디렉터리로 바꿔야 이 머신의 `~/.local/bin/claude`를 줍지 않는다. 그리고 "PATH는 launchd 기본값이고 `$HOME/.local/bin`에만
+   실행 파일이 있으면 그 절대경로를 집는다"는 테스트를 더한다.
+3. **고정 엔진은 크기 0인 실체를 굽지 않는다.** `tick.sh` `refresh_fixed_engine`에서 실체(`$real`)가 비어 있으면(`[ -s ]` 거짓)
+   그 엔진을 이번 tick에 건너뛰고 기존 사본과 `.src` - `.stamp`를 그대로 둔다. `test_fixed_engine.py`에 경우를 더한다.
+
+```autonomy
+주도성 5 판단: 사람 쪽 우회(ln -s ~/.local/bin/claude /opt/homebrew/bin/claude)는 사람 머신의 설정을 바꾸는 일이라 적용하지 않았다. 결정 1이 릴리스되면 우회가 필요 없다.
+주도성 5 판단: 결정 3은 엔진(tick.sh) 수정이지만 기존 판정에 크기 조건 하나를 더하는 방어라 사람 승인을 기다리지 않는다. 상태 3종 - claim 락은 건드리지 않는다.
+주도성 5 판단: 앱 PATH(main.rs)에 ~/.local/bin을 더하는 안은 효과가 결정 1과 겹치고 Rust 쪽 변경이 하나 더 늘어서 하지 않는다.
+```
+
+#### 안 하는 것
+
+- `apps/tauri/src-tauri/src/main.rs` - `setup.rs`의 PATH 변경, 셸 설정 파일 블록 변경.
+- 경고 문구 변경, 사람 머신의 심링크 추가.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P636-1 | 결정 1, 2: `apps/teams/lib/auth.ts` `findExecutable` + `auth.test.ts` | developer | - | 발행 |
+| P636-2 | 결정 3: `tick.sh` `refresh_fixed_engine` + `test_fixed_engine.py` | developer | - | 발행 |
+| P636-3 | P636-1을 origin push - 릴리스 - 앱 교체 | developer | P636-1 | 발행 |
+| P636-4 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P636-2, P636-3 | 발행 |
+
+#### 수용조건
+
+- [ ] (1) `cd apps/teams && DIRA_MULTI_TOKEN=1 node --test lib/auth.test.ts`가 통과하고, 그 안에 (a) PATH가 `/usr/bin:/bin:/usr/sbin:/sbin`이고 HOME이 빈 임시 디렉터리면 `findClaude()`가 `null`, (b) 같은 PATH에서 HOME의 `.local/bin/claude`에만 실행 파일이 있으면 `findClaude()`가 그 절대경로인 경우가 있다.
+- [ ] (2) `python3 test_fixed_engine.py`가 통과하고, PATH의 `claude`가 크기 0인 실행 파일이면 tick 뒤 `engines/claude`와 `engines/claude.src`가 tick 전과 같은 경우가 들어 있다.
+- [ ] (3) 돌고 있는 `/Applications/dira.app`의 버전 태그에 P636-1 커밋이 든다. 거짓이면 (4)는 판정하지 않는다.
+- [ ] (4) claude가 `~/.local/bin/claude`에만 있는 이 머신에서 앱을 띄우고 설정 `인증` > `claude`를 열면 `claude CLI를 찾지 못했습니다`가 나오지 않는다.
+- [ ] (5) `cd apps/teams && pnpm exec tsc --noEmit`이 통과한다.
+
 ### P635. trigger 실행이 2xx로 끝난 뒤에는 다시 보내지 않고, 실행 기록 대조는 공백을 맞춰 비교한다 (요구 `b1718a6d`, 왕복 0회)
 
 사람 요구(2026-12-20 16:41 KST): 알림 하나에 받는 세션이 여러 개 깨고, 깨어난 세션이 "알림을 보낸 티켓의 해시를 알려 달라"고
