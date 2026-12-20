@@ -23,6 +23,9 @@ echo "서명: $ID ($VER)"
 find "$APP" -type f -exec sh -c 'file -b "$1" | grep -q "^Mach-O" && echo "$1"' _ {} \; | while read -r f; do
   codesign --keychain "$KC" -s "$ID" --timestamp --options runtime --entitlements "$ENT" -f "$f"
 done
+# helper 번들(LSUIElement)은 자기 Info.plist를 봉인해야 하므로 바깥 .app 전에 번들 단위로 한 번 더 서명한다(P637).
+H="$APP/Contents/Frameworks/dira Server.app"
+[ -d "$H" ] && codesign --keychain "$KC" -s "$ID" --timestamp --options runtime --entitlements "$ENT" -f "$H"
 codesign --keychain "$KC" -s "$ID" --timestamp --options runtime --entitlements "$ENT" -f "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 

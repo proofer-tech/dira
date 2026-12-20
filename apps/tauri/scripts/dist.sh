@@ -17,6 +17,9 @@ python3 ../../test_fixed_engine.py --bundle --app "$APP"
 RES=$APP/Contents/Resources
 need() { test -e "$1" || { echo "번들에 $2가 없다 - scripts/stage.sh를 확인하라" >&2; exit 1; }; }
 need "$APP/Contents/MacOS/node" "node sidecar"
+H="$APP/Contents/Frameworks/dira Server.app"
+need "$H/Contents/MacOS/node" "helper node(Frameworks/dira Server.app)"
+[ "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$H/Contents/Info.plist")" = true ] || { echo "helper Info.plist에 LSUIElement=true가 없다" >&2; exit 1; }
 need "$RES/server/node_modules/next" "server/node_modules/next"
 need "$RES/server/lib/ops/cli.ts" "server/lib/ops/cli.ts"
 test -s "$RES/engine/source-time" || { echo "번들에 engine/source-time이 없다" >&2; exit 1; }

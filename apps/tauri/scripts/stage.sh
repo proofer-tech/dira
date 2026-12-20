@@ -42,6 +42,8 @@ if [ ! -f "$TGZ" ]; then
 fi
 tar xzf "$TGZ" -C .cache "node-$NODE_VER-darwin-$ARCH/bin/node"
 cp ".cache/node-$NODE_VER-darwin-$ARCH/bin/node" "src-tauri/binaries/node-$TRIPLE"
+# P637: Dock 타일을 막으려고 LSUIElement helper 번들(Frameworks/dira Server.app) 안에도 같은 node를 둔다(tauri.conf.json bundle.macOS.files)
+cp ".cache/node-$NODE_VER-darwin-$ARCH/bin/node" src-tauri/binaries/server-node
 
 # 5. GA4 자격값(§0-11). 레포에 없고 릴리스 환경변수로만 들어온다. 없으면 통계를 안 보내는 앱으로 간다(정상).
 if [ -n "${GA_MEASUREMENT_ID:-}" ] && [ -n "${GA_API_SECRET:-}" ]; then

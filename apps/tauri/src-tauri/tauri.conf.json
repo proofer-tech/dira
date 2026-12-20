@@ -30,7 +30,11 @@
       "../stage/": "./"
     },
     "macOS": {
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "11.0",
+      "files": {
+        "Frameworks/dira Server.app/Contents/Info.plist": "helper/Info.plist",
+        "Frameworks/dira Server.app/Contents/MacOS/node": "binaries/server-node"
+      }
     },
     "createUpdaterArtifacts": true
   },

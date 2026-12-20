@@ -422,14 +422,23 @@ fn post_boot(app: &AppHandle) {
     }
 }
 
+/// 서버를 띄울 node 경로. DIRA_NODE -> Frameworks/dira Server.app 안(LSUIElement이라 Dock 타일이 없다, P637) -> Contents/MacOS/node.
+fn pick_node(env: Option<&str>, exe: &Path) -> PathBuf {
+    if let Some(n) = env.filter(|n| !n.is_empty()) {
+        return PathBuf::from(n);
+    }
+    let dir = exe.parent().unwrap();
+    let helper = dir.join("../Frameworks/dira Server.app/Contents/MacOS/node");
+    if helper.is_file() { helper } else { dir.join("node") }
+}
+
 /// 서버 자식을 띄운다. 새 자식이라 stdout 꼬리를 비우고, `--report-on-fatalerror`로 진단 보고서를 최신 10개만 남긴다(P550).
 fn start_server(app: &AppHandle, port: u16) -> std::io::Result<Child> {
     use std::os::unix::process::CommandExt;
     let sv = app.state::<Server>();
     sv.stdout_tail.lock().unwrap().clear();
     let res = app.path().resource_dir().map_err(|e| std::io::Error::other(e.to_string()))?;
-    // ponytail: sidecar 경로를 current_exe 옆으로 고정한다. 번들 밖(cargo run)에서는 DIRA_NODE로 바꾼다.
-    let node = std::env::var("DIRA_NODE").map(PathBuf::from).unwrap_or_else(|_| std::env::current_exe().unwrap().parent().unwrap().join("node"));
+    let node = pick_node(std::env::var("DIRA_NODE").ok().as_deref(), &std::env::current_exe().unwrap());
     let report_dir = PathBuf::from(home()).join(".config/dira/run/server-reports");
     if let Err(e) = prepare_report_dir(&report_dir) {
         eprintln!("[dira] 보고서 디렉터리를 못 만들었습니다: {e}");
@@ -1190,6 +1199,25 @@ fn main() {
 mod tests {
     const O: &str = "http://127.0.0.1:7331";
     const N: &str = "http://127.0.0.1:7332";
+
+    #[test]
+    fn node_pick_order() {
+        let t = std::env::temp_dir().join(format!("dira-pick-{}", std::process::id()));
+        let mac = t.join("dira.app/Contents/MacOS");
+        let hn = t.join("dira.app/Contents/Frameworks/dira Server.app/Contents/MacOS");
+        std::fs::create_dir_all(&mac).unwrap();
+        let exe = mac.join("dira");
+        // 둘 다 없으면 MacOS/node
+        assert_eq!(super::pick_node(None, &exe), mac.join("node"));
+        // helper가 있으면 helper
+        std::fs::create_dir_all(&hn).unwrap();
+        std::fs::write(hn.join("node"), "").unwrap();
+        assert_eq!(super::pick_node(None, &exe), mac.join("../Frameworks/dira Server.app/Contents/MacOS/node"));
+        // DIRA_NODE가 최우선(빈 값은 무시)
+        assert_eq!(super::pick_node(Some("/x/node"), &exe), std::path::PathBuf::from("/x/node"));
+        assert_eq!(super::pick_node(Some(""), &exe), mac.join("../Frameworks/dira Server.app/Contents/MacOS/node"));
+        std::fs::remove_dir_all(&t).unwrap();
+    }
 
     #[test]
     fn tray_icon_44px_with_6px_margin() {
