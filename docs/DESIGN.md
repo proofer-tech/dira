@@ -9047,10 +9047,10 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P636-1 | 결정 1, 2: `apps/teams/lib/auth.ts` `findExecutable` + `auth.test.ts` | developer | - | 발행 |
-| P636-2 | 결정 3: `tick.sh` `refresh_fixed_engine` + `test_fixed_engine.py` | developer | - | 발행 |
-| P636-3 | P636-1을 origin push - 릴리스 - 앱 교체 | developer | P636-1 | 발행 |
-| P636-4 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P636-2, P636-3 | 발행 |
+| P636-1 | 결정 1, 2: `apps/teams/lib/auth.ts` `findExecutable` + `auth.test.ts` | developer | - | 발행 `d422becd` |
+| P636-2 | 결정 3: `tick.sh` `refresh_fixed_engine` + `test_fixed_engine.py` | developer | - | 발행 `5cc16018` |
+| P636-3 | P636-1을 origin push - 릴리스 - 앱 교체 | developer | P636-1 | 발행 `dd8a8e74` |
+| P636-4 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P636-2, P636-3 | 발행 `d2d8463a` |
 
 #### 수용조건
 
