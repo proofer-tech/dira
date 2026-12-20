@@ -75,3 +75,9 @@ test("언급 위치", () => {
   const log = conversationLog([q, w, a, other], opts);
   assert.deepEqual(log.tickets[0].mentions, [q.key, w.key, a.key]);
 });
+
+test("order는 모든 사건 키를 오래된 순으로 낸다", () => {
+  const ev = (key: string) => ({ key, ts: "2026-12-20T00:00:00Z", kind: "assistant", label: "", summary: "", body: "" }) as unknown as StreamEvent;
+  const log = conversationLog([ev("a:0"), ev("b:0"), ev("c:1")], { root: "/q", ontology: "/o" });
+  assert.deepEqual(log.order, ["a:0", "b:0", "c:1"]);
+});

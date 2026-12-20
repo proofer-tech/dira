@@ -140,6 +140,7 @@ import { chordStep, fabIconKey, fabPlan, fabSlot, newConversationLocked as isNew
 import { splitAttachments } from "@/lib/attachment-format";
 import type { RefIndex } from "@/lib/markdown-refs";
 import type { PtyStatus } from "@/lib/pty";
+import { ConversationDrawer } from "@/components/conversation-drawer";
 import { Bundle, StreamTimerProvider } from "@/components/session-stream";
 import { StatusBadge } from "@/components/status-badge";
 import {
@@ -1503,7 +1504,7 @@ export function HomeUI({
               focusAddressToken={browserFocusToken}
             />
           ) : isFocus ? (
-            <>
+            <ConversationDrawer project={project} sessionId={home.current} running={busy}>
           {/* 대화 컬럼 — 남은 폭·높이 전부다. **자식이 언제나 셋이고 순서가 안 바뀐다**(§24 · §7-4
               결정 4): [0건: 인사 | 그 외: 스레드] · [폼] · [0건: 예시 4개 | 그 외: null]. 페르소나
               선택 칸은 이 컬럼에서 빠져 폼 손잡이 줄로 내려갔다(§비주얼 §75). 조건이 거짓인 자리를
@@ -1570,7 +1571,7 @@ export function HomeUI({
                       // 안에서 그 이름을 읽는 버튼이 없다(§24 §드러나는 조건은 답·질문뿐이다).
                       if (g.kind === "bundle") {
                         return (
-                          <MessageScrollerItem key={g.events[0].key} messageId={g.events[0].key}>
+                          <MessageScrollerItem key={g.events[0].key} messageId={g.events[0].key} data-turn-key={g.events[0].key}>
                             <Bundle events={g.events.map((e) => e.event!)} onToggle={onLineToggle} />
                           </MessageScrollerItem>
                         );
@@ -1580,7 +1581,7 @@ export function HomeUI({
                       return (
                         // `group/answer`는 답·질문 항목 둘 다 받는다(§24 §드러나는 조건) — 질문
                         // 안에는 이 이름을 읽는 것이 없어 조건부 클래스를 만들 이유가 없다.
-                        <MessageScrollerItem key={turn.key} messageId={turn.key} className="group/answer">
+                        <MessageScrollerItem key={turn.key} messageId={turn.key} data-turn-key={turn.key} className="group/answer">
                           {turn.role === "notice" && turn.notice ? (
                             <NoticeLine notice={turn.notice} />
                           ) : turn.role === "question" ? (
@@ -1951,7 +1952,7 @@ export function HomeUI({
             </div>
           ) : null}
           </div>
-            </>
+            </ConversationDrawer>
           ) : (
             (() => {
               const sid = pane.active && paneTabs.some((tb) => tb.id === pane.active && tb.kind === "chat") ? pane.active : null;
@@ -2776,7 +2777,7 @@ function PaneChat({
     setTimeout(() => void load(), 600);
   };
   return (
-    <>
+    <ConversationDrawer project={project} sessionId={sessionId} running={running}>
       {!sessionId || !mine || (shown.length === 0 && !mine.partial) ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <EmptyState text={t("home.pane.chatFocus")} />
@@ -2785,11 +2786,13 @@ function PaneChat({
         <div data-pane-chat={sessionId} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-2 pt-2">
           {shown.map((x) =>
             x.role === "question" ? (
-              <div key={x.key} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg bg-secondary px-3 py-2 text-sm">
+              <div key={x.key} data-turn-key={x.key} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg bg-secondary px-3 py-2 text-sm">
                 {splitAttachments(x.text).body}
               </div>
             ) : (
-              <Prose key={x.key} text={x.text} />
+              <div key={x.key} data-turn-key={x.key}>
+                <Prose text={x.text} />
+              </div>
             ),
           )}
           {mine.partial ? <Prose text={mine.partial} /> : null}
@@ -2855,7 +2858,7 @@ function PaneChat({
           {fail && <Failure fail={fail} />}
         </form>
       ) : null}
-    </>
+    </ConversationDrawer>
   );
 }
 

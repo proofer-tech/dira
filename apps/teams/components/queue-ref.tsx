@@ -29,7 +29,7 @@ const STATE_INK = {
   done: "text-status-done",
 } as const;
 
-function TicketCard({ value, locale }: { value: TicketRefValue; locale: Locale }) {
+export function TicketCard({ value, locale }: { value: TicketRefValue; locale: Locale }) {
   return (
     <>
       <div className="flex items-center gap-2">

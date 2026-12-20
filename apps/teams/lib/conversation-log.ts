@@ -35,6 +35,7 @@ export type ConversationLog = {
   context: { used: number; window: number } | null;
   items: LogItem[]; // 최신순
   tickets: LogTicket[]; // 마지막으로 다룬 시각이 최신인 순
+  order: string[]; // 모든 사건 키(오래된 순) - 시각 클릭이 앞의 가장 가까운 줄을 찾는 기준
 };
 
 export type LogOpts = { root: string; ontology: string; model?: string | null };
@@ -211,6 +212,7 @@ export function conversationLog(events: StreamEvent[], opts: LogOpts): Conversat
     questions: chrono.filter((i) => i.kind === "question").length,
     context,
     items: chrono.reverse(),
+    order: events.map((e) => e.key),
     tickets: [...live.values()].sort((a, b) => (a.lastTs < b.lastTs ? 1 : a.lastTs > b.lastTs ? -1 : 0)),
   };
 }
