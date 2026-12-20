@@ -9049,10 +9049,10 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P630-1 | 결정 1, 2, 3, 5: `notify.py` 실행 파일 탐색 - `no_claude` - 종료 코드 3 + `test_notify.py` + 고정 엔진 실전송 확인 | developer | - | 발행 |
-| P630-2 | 결정 4: 앱 박동의 `notify-no-claude` 받은 편지함 + i18n + 테스트 | developer | - | 발행 |
-| P630-3 | P630-2를 origin push - 릴리스 - 앱 교체 | developer | P630-1, P630-2 | 발행 |
-| P630-4 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P630-1, P630-3 | 발행 |
+| P630-1 | 결정 1, 2, 3, 5: `notify.py` 실행 파일 탐색 - `no_claude` - 종료 코드 3 + `test_notify.py` + 고정 엔진 실전송 확인 | developer | - | 발행 `f198fcd5` |
+| P630-2 | 결정 4: 앱 박동의 `notify-no-claude` 받은 편지함 + i18n + 테스트 | developer | - | 발행 `86c9d7d9` |
+| P630-3 | P630-2를 origin push - 릴리스 - 앱 교체 | developer | P630-1, P630-2 | 발행 `a43071a9` |
+| P630-4 | QA: 아래 수용조건을 `kind: tc`로 발행하고 판정 | qa | P630-1, P630-3 | 발행 `99e63a22` |
 
 P630-2는 종료 코드 3이라는 계약만 읽으므로 P630-1을 기다리지 않고 가짜 `run`으로 시험한다. P630-3은 두 장이 다 master에 들어간 뒤 한 번만
 릴리스한다.
