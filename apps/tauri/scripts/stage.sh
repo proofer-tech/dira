@@ -16,6 +16,15 @@ git log -1 --format=%ct > stage/engine/source-time
   && { [ -d public ] && cp -R public .next/standalone/public || true; } \
   && find .next/standalone -type l ! -exec test -e {} \; -print -delete )
 cp -R $T/.next/standalone stage/server
+# P639: Tauri resources 복사는 심링크를 싣지 않는다(.next/node_modules/shiki-<해시> 등). 전부 실제 파일로 바꾼다. 복사한 디렉터리 안 심링크는 다음 회차에서 푼다
+for _ in 1 2 3 4 5; do
+  L=$(find stage/server -type l)
+  [ -n "$L" ] || break
+  echo "$L" | while IFS= read -r l; do
+    t=$(mktemp -d "${l%/*}/.deref.XXXXXX") && cp -RL "$l" "$t/x" && rm "$l" && mv "$t/x" "$l" && rmdir "$t"
+  done
+done
+[ "$(find stage/server -type l | wc -l)" -eq 0 ] || { echo "stage/server에 심링크가 남았다" >&2; find stage/server -type l >&2; exit 1; }
 rm -rf stage/server/lib && mkdir stage/server/lib && ( cd $T/lib && find . -type f ! -name '*.test.ts' | cpio -pdm ../../tauri/stage/server/lib 2>/dev/null )
 cp $T/lib/error-report.ts stage/lib/error-report.ts
 cp $T/public/boot-shell.html stage/boot-shell.html
@@ -41,6 +50,7 @@ if [ ! -f "$TGZ" ]; then
     || { rm -f "$TGZ"; echo "node 체크섬 불일치" >&2; exit 1; }
 fi
 tar xzf "$TGZ" -C .cache "node-$NODE_VER-darwin-$ARCH/bin/node"
+rm -f "src-tauri/binaries/node-$TRIPLE" src-tauri/binaries/server-node  # node가 읽기 전용(555)이라 덮어쓰려면 지운다
 cp ".cache/node-$NODE_VER-darwin-$ARCH/bin/node" "src-tauri/binaries/node-$TRIPLE"
 # P637: Dock 타일을 막으려고 LSUIElement helper 번들(Frameworks/dira Server.app) 안에도 같은 node를 둔다(tauri.conf.json bundle.macOS.files)
 cp ".cache/node-$NODE_VER-darwin-$ARCH/bin/node" src-tauri/binaries/server-node
