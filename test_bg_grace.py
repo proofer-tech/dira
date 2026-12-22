@@ -185,6 +185,31 @@ class Case:
 
 FAIL_TAIL = "세션이 ok로 끝났는데 .wip을 남겼다"
 
+# 사례 묶음 병렬(P643): 사례 13개가 독립이라 묶음(샤드)마다 자식 프로세스로 나눠 동시에 돈다.
+# 단독 실행(BG_SHARD 없음)이면 자식을 띄워 PASS 줄을 번호순으로 모으고, 자식은 자기 묶음의 사례 구간만
+# 이 파일 소스에서 잘라 실행한다. 사례 구간은 `# <번호> - ` 줄로 시작한다.
+# ponytail: 묶음은 고정 표. 사례가 늘거나 시간이 바뀌면 SHARDS를 다시 맞춘다.
+SHARDS = [[9], [6, 1, 12], [2, 3, 7, 13], [8, 10, 4, 5, 11]]
+if "BG_SHARD" not in os.environ:
+    kids = [subprocess.Popen([sys.executable, __file__], env=dict(os.environ, BG_SHARD=str(i)),
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            for i in range(len(SHARDS))]
+    outs = [k.communicate()[0] for k in kids]
+    bad = [i for i, k in enumerate(kids) if k.returncode != 0]
+    for i in bad:
+        print("--- 묶음 {} {} rc={} ---\n{}".format(i, SHARDS[i], kids[i].returncode, outs[i]))
+    lines = [l for o in outs for l in o.splitlines() if l.startswith("PASS ")]
+    for l in sorted(lines, key=lambda l: int(l.split()[1])):
+        print(l)
+    sys.exit(1 if bad else 0)
+_src = open(__file__, encoding="utf-8").read()
+_i = re.search(r"(?m)^# 1 - ", _src).start()
+_secs = re.split(r"(?m)^(?=# \d+ - )", _src[_i:])
+for _n in SHARDS[int(os.environ["BG_SHARD"])]:
+    _pad = "\n" * (_src[:_i].count("\n") + sum(x.count("\n") for x in _secs[:_n]))
+    exec(compile(_pad + _secs[_n], __file__, "exec"), globals())
+sys.exit(0)
+
 # 1 - 조건 셋 다 참, 유예 창 안에 출력이 자란다: NUDGE bg가 안 오고, 종전 FAIL도 안 온다
 # (세션이 계속 도는 것으로 본다 - 알림이 왔으니 살려 둔다). delay를 2s로 둔 이유 - is_result
 # 폴링(POLL=1s)이 result를 늦게 보면 bg_wait_grow의 기준선(lastline)이 이미 자란 뒤에

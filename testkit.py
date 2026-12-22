@@ -36,7 +36,7 @@ EST = {
     "test_limit.py": 116.4,
     "test_remote_tools.py": 84.0,
     "test_migrate.py": 198.0,
-    "test_bg_grace.py": 103.6,
+    "test_bg_grace.py": 45.0,
     "test_reuse.py": 38.0,
     "test_remote_core.py": 88.0,
     "test_remote_resident.py": 32.0,
