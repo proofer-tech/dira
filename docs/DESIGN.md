@@ -9001,6 +9001,54 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P639. 설치본 앱의 매뉴얼(`/docs/`)이 500을 내지 않는다 - stage가 서버의 심링크를 실제 파일로 바꾸고, 번들 점검이 심링크와 `/docs/` 응답을 확인한다 (요구 `395a51e9`, 왕복 0회)
+
+사람 요구(2026-12-22): *"매뉴얼 인터널서버 에러납니다"*.
+
+#### 현재 - 2026-12-22 실측
+
+- 설치본 v1.2.101 앱 서버에서 `/docs/`와 `/docs/install`이 500을 낸다. 웹(`dira.im/docs/`)은 200이다.
+- 서버 stderr: `Failed to load external module shiki-43d062b67f27bbdc: Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'shiki-43d062b67f27bbdc'`.
+- Turbopack은 외부 모듈을 해시 이름의 심링크 `.next/node_modules/shiki-43d062b67f27bbdc -> ../../node_modules/shiki`로 찾는다.
+  메인 체크아웃의 `apps/tauri/stage/server`에는 심링크가 1개(이것) 있고, `/Applications/dira.app/Contents/Resources/server`에는
+  심링크가 0개이며 `.next/node_modules` 디렉터리 자체가 없다. `tauri.conf.json`의 `resources: {"../stage/": "./"}` 복사가 심링크를
+  싣지 않는다. `node_modules/shiki` 본체는 실려 있다.
+- `apps/tauri/scripts/stage.sh`는 깨진 심링크만 지우고(`find ... -type l ! -exec test -e {} \; -delete`) 살아 있는 심링크는 그대로 둔다.
+  `apps/tauri/scripts/dist.sh`의 번들 점검은 `server/node_modules/next` 존재만 보고 서버를 띄워 보지 않는다.
+
+#### 결정
+
+1. **`stage.sh`는 `stage/server`를 만든 뒤 그 아래 심링크를 전부 실제 파일 - 디렉터리로 바꾼다.** `.next/node_modules`만이 아니라
+   `stage/server` 전체가 대상이다. 다음 빌드에서 해시 이름이나 외부 모듈이 바뀌어도 같은 방식으로 실린다. 바꾼 뒤 `stage/server`에
+   심링크가 남아 있으면 `stage.sh`가 실패한다.
+2. **`dist.sh`의 번들 점검에 두 줄을 더한다.** (a) `$RES/server` 아래 `.next/node_modules`의 항목 이름이 `stage/server/.next/node_modules`와
+   같다. (b) 번들 안의 node(`$APP/Contents/MacOS/node`)로 `$RES/server/server.js`를 빈 포트에 띄워 `/docs/`가 200을 내는지 본다.
+   기다림은 상한 30초를 두고, 끝나면 그 서버 프로세스를 죽인다. 어느 쪽이든 어긋나면 `dist.sh`가 실패한다.
+3. 엔진(`tick.sh` - `tickets.py`)은 바뀌지 않는다. 새 의존성은 없다. `apps/teams` 코드는 바뀌지 않는다.
+
+주도성 5 판단: 심링크 해소 범위를 `.next/node_modules`로 좁히지 않고 `stage/server` 전체로 정했다. 번들 복사가 심링크를 하나도 싣지 않으므로 어디에 생긴 심링크든 설치본에서는 같은 방식으로 사라진다.
+주도성 5 판단: 재발 방지를 파일 존재 점검에 그치지 않고 `/docs/` 실제 응답 확인까지 넣었다. 이번 원인은 파일 목록 점검으로 잡히지만, 같은 종류의 다른 원인(빠진 모듈 - 실행 오류)은 응답을 받아 봐야 잡힌다.
+
+#### 안 하는 것
+
+- 릴리스. 고친 뒤 설치본에 반영되려면 다음 릴리스(`release.sh`)가 필요하고, 그것은 이 절의 티켓 범위 밖이다.
+- 매뉴얼 내용과 shiki 사용 방식 변경.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P639-1 | `stage.sh` 심링크 해소 + 남으면 실패, `dist.sh` 번들 점검 두 줄(`.next/node_modules` 항목 대조, `/docs/` 200) | developer | - | 발행 |
+| P639-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P639-1 | 발행 |
+
+P639-2는 판정할 스크립트 변경이 P639-1에서 생겨서 앞 티켓에 걸린다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] `cd apps/tauri && ./scripts/stage.sh`를 돌린 뒤 `find stage/server -type l | wc -l`이 0이고, `ls stage/server/.next/node_modules`에 `shiki-`로 시작하는 디렉터리가 있다.
+- [ ] `cd apps/tauri && ./scripts/dist.sh`가 성공하고, 만든 `dira.app/Contents/Resources/server/.next/node_modules`에 `shiki-`로 시작하는 디렉터리가 있다.
+- [ ] 만든 `dira.app`의 node로 `Resources/server/server.js`를 띄우면 `/docs/`와 `/docs/install`이 200이다.
+- [ ] `dist.sh`의 `/docs/` 점검이 실제로 실패를 잡는다: 번들의 `.next/node_modules`를 지운 사본에 같은 점검을 돌리면 0이 아닌 코드로 끝난다.
+- [ ] P639 커밋들의 `git show --stat`에 `tick.sh` - `tickets.py` - `apps/teams/`가 없다.
+
 ### P638. 홈 대화 드로어를 `\` 키로 여닫고, 저장값이 없는 대화는 드로어가 열린 채로 시작한다 (요구 `729417cf`, 왕복 0회)
 
 사람 요구(2026-12-20): *"홈 대화에서 \ 누르면 드로어 열렸다 닫혔다 하기로 합시다. 그리고 드로어 열린걸 기본값으로 해주세요."*
