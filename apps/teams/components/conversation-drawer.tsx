@@ -85,6 +85,10 @@ export function ConversationDrawer({
   const [narrow, setNarrow] = useState(false);
   const [log, setLog] = useState<ConversationLog>(EMPTY);
   const [refs, setRefs] = useState<RefIndex>({ tickets: {}, epics: {} });
+  // 첫 `refreshRefs` 응답 전의 빈 `refs`는 "파일 없음"이 아니다(P640 결정 9)
+  const [refsReady, setRefsReady] = useState(false);
+  const live = useRef(sessionId);
+  live.current = sessionId;
   const [meta, setMeta] = useState<Record<string, { priority: number; kind: string }>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
@@ -94,6 +98,8 @@ export function ConversationDrawer({
     const w = frame.current?.clientWidth ?? OVERLAY_BELOW;
     setSt(sessionId ? readStore(sessionId, w < OVERLAY_BELOW) : { open: false, tab: "log" });
     setLog(EMPTY);
+    setRefs({ tickets: {}, epics: {} });
+    setRefsReady(false);
   }, [sessionId]);
   const set = (next: { open: boolean; tab: Tab }) => {
     setSt(next);
@@ -111,11 +117,16 @@ export function ConversationDrawer({
   const load = useCallback(async () => {
     if (!sessionId) return;
     const l = await readConversationLogAction(project, sessionId);
+    if (live.current !== sessionId) return;
     setLog(l);
     const hashes = [...new Set([...(l.self ? [l.self.hash] : []), ...l.items.flatMap((i) => (i.hash ? [i.hash] : [])), ...l.tickets.map((x) => x.hash)])];
-    setRefs(hashes.length ? await refreshRefs(project, { tickets: hashes, epics: [] }) : { tickets: {}, epics: {} });
+    const r = hashes.length ? await refreshRefs(project, { tickets: hashes, epics: [] }) : { tickets: {}, epics: {} };
+    if (live.current !== sessionId) return;
+    setRefs(r);
+    setRefsReady(true);
     const mh = [...(l.self ? [l.self.hash] : []), ...l.tickets.map((x) => x.hash)];
-    setMeta(mh.length ? await readBoardCardMeta(project, mh) : {});
+    const m = mh.length ? await readBoardCardMeta(project, mh) : {};
+    if (live.current === sessionId) setMeta(m);
   }, [project, sessionId]);
   // 도는 중 2초, 멈추면 한 번(결정 2). 닫힌 동안은 읽지 않는다.
   useEffect(() => {
@@ -196,7 +207,7 @@ export function ConversationDrawer({
           <TicketCard value={ref} locale={locale} />
         ) : (
           <p className="text-sm">
-            <span className="font-mono text-xs">{i.hash}</span> {t("home.drawer.gone")}
+            <span className="font-mono text-xs">{i.hash}</span> {t(refsReady ? "home.drawer.gone" : "home.drawer.loading")}
           </p>
         )
       ) : i.kind === "plan" && i.span ? (
@@ -343,7 +354,7 @@ export function ConversationDrawer({
           />
         ) : (
           <p className="text-sm">
-            <span className="font-mono text-xs">{hash}</span> {t("home.drawer.gone")}
+            <span className="font-mono text-xs">{hash}</span> {t(refsReady ? "home.drawer.gone" : "home.drawer.loading")}
           </p>
         )}
       </div>
