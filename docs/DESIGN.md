@@ -9057,10 +9057,10 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P640-1 | `lib/conversation-log.ts`에 `self` - 이 티켓 `수정` 제외 - `계획` 항목 - 보드 목록 제외(결정 1 - 3 - 4 - 5의 판정) + `readConversationLog`가 `self`와 `PlanItem[]`을 넘김 + `lib/conversation-log.test.ts` 시험 | developer | - | 발행 예정 |
-| P640-2 | 드로어 고정 카드 - 상태 배지 - 계획 진행 줄 - `계획` 항목 렌더 - 지워짐 처리(결정 2 - 4 - 6) + i18n | developer | P640-1 | 발행 예정 |
-| P640-3 | 매뉴얼 `apps/teams/docs/screens.md` 오른쪽 드로어 절(영문판이 있으면 같이)에 워커 세션을 열었을 때의 드로어 | writer | P640-2 | 발행 예정 |
-| P640-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P640-2 | 발행 예정 |
+| P640-1 | `lib/conversation-log.ts`에 `self` - 이 티켓 `수정` 제외 - `계획` 항목 - 보드 목록 제외(결정 1 - 3 - 4 - 5의 판정) + `readConversationLog`가 `self`와 `PlanItem[]`을 넘김 + `lib/conversation-log.test.ts` 시험 | developer | - | 발행 `0073379c` |
+| P640-2 | 드로어 고정 카드 - 상태 배지 - 계획 진행 줄 - `계획` 항목 렌더 - 지워짐 처리(결정 2 - 4 - 6) + i18n | developer | P640-1 | 발행 `e7d30d7a` |
+| P640-3 | 매뉴얼 `apps/teams/docs/screens.md` 오른쪽 드로어 절(영문판이 있으면 같이)에 워커 세션을 열었을 때의 드로어 | writer | P640-2 | 발행 `7f11fdc5` |
+| P640-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P640-2 | 발행 `9a142600` |
 
 P640-2는 `ConversationLog`의 새 모양이 있어야 그린다. P640-3은 실제 화면을 보고 써야 하고, P640-4는 판정할 화면이 P640-2에서
 생긴다. designer 0장 - 고정 카드는 기존 `BoardCard`와 진행 줄의 조합이다. 에픽을 안 연다.
