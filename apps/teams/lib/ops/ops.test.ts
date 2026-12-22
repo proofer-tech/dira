@@ -22,6 +22,12 @@ function spawnAsync(cmd: string, args: string[], o: { env?: NodeJS.ProcessEnv; c
   });
 }
 
+// 자식 CLI가 매번 TS를 다시 변환하지 않게 컴파일 캐시를 파일 전체가 나눠 쓴다(기동 0.47초 -> 0.25초).
+const COMPILE_CACHE = mkdtempSync(path.join(tmpdir(), "ops-test-cc-"));
+
+// 샌드박스마다 sh를 띄우지 않도록 진짜 python3 경로는 한 번만 찾는다.
+const realPy = spawnSync("sh", ["-c", "command -v python3"], { encoding: "utf8" }).stdout.trim();
+
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "cli.ts");
 
 function sandbox() {
@@ -29,23 +35,22 @@ function sandbox() {
   const bin = path.join(base, "bin");
   const local = path.join(base, "local");
   const repo = path.join(base, "repo");
-  spawnSync("mkdir", ["-p", bin, local, repo]);
+  for (const d of [bin, local, repo]) mkdirSync(d, { recursive: true });
   // 가짜 crontab: 표를 파일 하나에 저장한다(-l은 읽고, - 는 stdin으로 덮는다). 등록 뒤 다시 읽어 확인하기 때문이다.
   const tab = path.join(base, "tab");
   writeFileSync(path.join(bin, "crontab"), `#!/bin/sh\nif [ "$1" = "-l" ]; then [ -f "${tab}" ] && cat "${tab}" || { echo "no crontab for x" >&2; exit 1; }; else cat > "${tab}"; fi\n`);
   chmodSync(path.join(bin, "crontab"), 0o755);
   // 가짜 python3: dira_apm.py(패키지를 네트워크로 받는다)만 건너뛰고 나머지는 진짜로 넘긴다.
-  const realPy = spawnSync("sh", ["-c", "command -v python3"], { encoding: "utf8" }).stdout.trim();
   writeFileSync(path.join(bin, "python3"), `#!/bin/sh\ncase "$1" in */dira_apm.py) exit 0;; esac\nexec ${realPy} "$@"\n`);
   chmodSync(path.join(bin, "python3"), 0o755);
   spawnSync("git", ["init", "-q", repo]);
   // HOME도 가른다: 새 프로젝트가 스킬을 ~/.claude에 설치하므로 진짜 홈을 건드리면 안 된다.
   const home = path.join(base, "home");
-  spawnSync("mkdir", ["-p", home]);
+  mkdirSync(home, { recursive: true });
   // 스킬 받기는 네트워크를 탄다(타임아웃 30초 x 여럿) - 자식의 fetch를 즉시 거절시켜 실패로 센다.
   const nofetch = path.join(base, "nofetch.mjs");
   writeFileSync(nofetch, 'globalThis.fetch = () => Promise.reject(new Error("offline (test)"));\n');
-  const env = { ...process.env, NODE_OPTIONS: `--import ${nofetch}`, HOME: home, TICKET_LOCAL: local, PATH: `${bin}:${process.env.PATH}`, DIRA_ANALYTICS: "0" };
+  const env = { ...process.env, NODE_COMPILE_CACHE: COMPILE_CACHE, NODE_OPTIONS: `--import ${nofetch}`, HOME: home, TICKET_LOCAL: local, PATH: `${bin}:${process.env.PATH}`, DIRA_ANALYTICS: "0" };
   const run = async (args: string[], input = "", extra: { cwd?: string; env?: Record<string, string> } = {}) => {
     const r = await spawnAsync("node", [CLI, ...args], { env: { ...env, ...extra.env }, cwd: extra.cwd, input, timeout: 120_000 });
     assert.equal(r.status, 0, `종료 코드 0이어야 한다: ${r.stderr}`);
