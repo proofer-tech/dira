@@ -787,6 +787,159 @@ and answers.
   request and one `kind: request` ticket appears for pm to take. It does not read dissatisfaction
   out of the conversation and file on its own. It writes only on the turn you ask it to.
 
+### The right-hand drawer — gathering what this conversation did
+
+Once a conversation grows long, it is hard to scroll back and find which tickets the session made
+and where an error came up. The drawer collects that record on the right side of the conversation
+pane. The more of it is open, the narrower the conversation gets.
+
+There are two ways to open and close it. Press the panel icon at the right end of the conversation
+pane's head, or press the `\` key while you are outside the input box. Hover the icon and the
+tooltip shows the key with it, like `Open conversation log (\)`. The icon exists only on a
+conversation that has sent at least one question, and when you have split the screen into several
+panes there is one per pane. With split panes, `\` opens and closes only the drawer of the focused
+pane and leaves the others alone.
+
+While the cursor is in the input box, `\` goes in as a character and the drawer does not move. This
+is so that paths and code do not break as you type them. To use the key, click an empty spot in the
+thread once to step out of the input box, then press it. It also does nothing while a dialog or the
+command palette is up, or when `⌘` · `⌃` · `⌥` · `⇧` is held with it. The key is fixed, so assigning
+`\` to another action under `Keyboard shortcuts` is rejected.
+
+When a pane is narrower than 760 px, the drawer floats over the conversation. Then any of `\`,
+`Esc`, pressing outside the drawer, or the `X` at the drawer's top right closes it.
+
+A conversation you open for the first time starts with the drawer open, on the `Log` tab, if the
+pane is 760 px or wider. In a pane narrower than 760 px it starts closed, so it does not cover the
+conversation. From then on, the open state and the chosen tab are remembered per conversation, and
+they stay as they were across a reload or after you visit another conversation and come back. A
+conversation you have closed stays closed until you open it again.
+
+The drawer has two tabs. `Log` shows what happened in this conversation in time order, and `Board`
+gathers only the tickets this conversation touched. While an answer is running it re-reads every 2
+seconds, and when the answer stops it reads once more and stops.
+
+#### The three lines at the head of `Log`
+
+| Line | What it looks like | What it means |
+|---|---|---|
+| `Started` | `Dec 20 15:56` | The time of the first record in this conversation |
+| `Elapsed` | `2h 13m Questions 4` | The time from the start until now, and the number of questions a person sent. It grows every minute while an answer is running |
+| `Context` | `84k / 200k (42%)` and a bar | The tokens the last answer sent to the model, divided by the model's window size |
+
+Use `Context` to gauge how much longer this conversation can go on. The denominator is `1000k` if the
+model name carries `[1m]`, and `200k` otherwise. As it nears 100%, you are better off opening a new
+conversation. A conversation that has not received an answer yet shows `-`.
+
+#### Seven kinds of entry
+
+Under the head, the entries run down a vertical line, with the most recent at the top. Each entry
+has a one-line summary in the middle and its time at the right end. The time carries no date, but
+an entry from a different day than the one the conversation started on does carry the date.
+
+| Kind | When it appears | One-line summary | Pressing the summary opens |
+|---|---|---|---|
+| Ticket | The session created, edited, moved, or deleted a ticket file | A badge and the ticket title | The ticket page |
+| Ontology | The session created, edited, or deleted an ontology note | A badge and the note path | That note on the ontology screen |
+| Question | A person sent a question | The first 60 characters of the question's first line | The point in the chat |
+| Subagent | The session launched a subagent | The description of the job it was given | The point in the chat |
+| Commit | The session ran `git commit` or `push.sh ship` | The commit title | The point in the chat |
+| Error | A tool call failed | The tool name and the first line of the error | The point in the chat |
+| Notice | A notice the app put into the conversation arrived | The notice name and its first line | The point in the chat |
+
+Ticket and ontology entries carry a badge in front. If this conversation wrote that file for the
+first time, it is `Created`; if it edited it afterward, `Edited`; if it deleted it, `Deleted`.
+Consecutive edits to the same file fold into one entry with a count, like `Edited x3`. A change to a
+ticket file's state shows as a `to in progress`, `to done`, or `to to-do` badge, and the summary
+slot then shows the hash instead of the title. Files that were only read and searches are not
+recorded.
+
+Hover an entry and a card appears. A ticket entry gets the same ticket card that appears over a
+ticket hash or P number; the others show the kind name and the summary. A ticket that has already
+been deleted shows only the hash and `Deleted`, and that entry, like an entry for a deleted ontology
+note, goes to the point in the chat instead of the original when pressed.
+
+#### Jumping to the point in the chat
+
+Press the time at the right of an entry and the conversation scrolls to the line where that
+happened, and the background of that line lights up for 1.5 seconds. Hover the time and
+`Jump to this point in the chat` appears. Whatever the kind, the time always goes to the point in
+the chat, and the summary goes to the last column of the table above.
+
+A pane that is not focused draws only questions and answers. If you look in such a pane for a line
+like a tool call, it goes to the nearest question or answer before it. In the focused pane too, a
+line that is not drawn on screen is found the same way.
+
+#### The `Board` tab
+
+A ticket arrives here if this conversation did any one of `Created`, `Edited`, or a state change on
+it. A ticket that was only mentioned and not edited does not come, and a ticket that was deleted and
+has no file now drops out too. The tickets are split from the top by their current state into
+`To do`, `In progress`, and `Done`, in that order. Each group has a count on its head, and a group
+with no tickets keeps its head. Within a group, the ticket this conversation touched last comes
+first.
+
+The cards look like those on the [board](#the-board) screen, and pressing a card goes to the ticket
+page. Only the drawer's cards carry one more line at the bottom, `Mentions`. For every place in this
+conversation's questions, answers, and tool inputs where that hash appears, there is one time chip,
+and pressing a chip goes to that point in the chat just as pressing a time does. Only the latest
+five chips show, and if there are more a `+n` chip is put in front. Press `+n` and all of them
+unfold.
+
+#### When you have opened a worker session
+
+Pick a session in the `Worker sessions` group of the left panel and the drawer changes in three
+places. A worker session's conversation is the record of carrying out one ticket, so the drawer also
+puts that ticket at its center. If you pick a home conversation, none of what follows applies and
+the drawer is exactly as described above.
+
+**A pinned card sits above the tab row.** In a worker session, under a `This conversation's ticket`
+heading, one card for the ticket that session carried out sits above the tab row. It is the ticket
+of the hash written on the line you picked in the left panel. The card looks like a board card, and
+to the right of the hash is a badge for the current state (`To do`, `In progress`, `Done`). The
+`Plan 2/3` on the card's bottom line is the number of checked steps over the total number of steps
+in the ticket body's `## 진행 계획`, and the bar above it shows the same ratio. Steps with a
+strikethrough are not counted. A ticket with no plan has no such line. The card stays in that spot
+whichever tab you look at, and pressing it goes to the ticket page. If the ticket was archived and
+the file is gone, the card shows only the hash and `Deleted`.
+
+If a session carried out several tickets one after another, the left panel has a line per ticket.
+Whichever line you pick, the same conversation opens. The card shows the last ticket that session
+took on, that is, the ticket of the line at the top of the list.
+
+**In the `Log` tab, `Plan` entries appear in place of `Edited` for this ticket.** A worker session
+edits the ticket file every time it checks off a plan step, so left as it is, entries that say
+`Edited` and tell you nothing would pile up, one per step. So the `Edited` entries for this ticket
+file are left out, and `Plan` entries carrying a checklist icon go in their place. This ticket's
+state-change entries such as `Created`, `Deleted`, and `to done`, and the entries for other tickets,
+stay as they are.
+
+The step text and the time of a `Plan` entry are read from the `## 진행 계획` in the ticket body as
+it is now.
+
+| Plan step | Entry | Time at the right |
+|---|---|---|
+| A step written down to its end time | A `Done` badge and the step text | The end time |
+| A step with only a start time written | An `In progress` badge and the step text | The start time |
+| A step with no time, or a struck-through step | No entry | - |
+
+That is why the card can say `Plan 3/3` while there is only one `Plan` entry: steps that were
+checked without a time being written. `Plan` entries are mixed into the same list as the other
+entries, in time order. Hover and the full step text and `start - end (time taken)` appear. Press the
+step text and you go to the ticket page. Press the time at the right and the thread moves as in
+[Jumping to the point in the chat](#jumping-to-the-point-in-the-chat), but the place it goes to is
+the last line left at or before that time. If there is no line before it, it goes to the first line
+of the conversation.
+
+**The `Board` tab does not have this ticket.** The pinned card above the tab row takes its place.
+What remains in a worker session's `Board` tab is the other tickets that session made or edited,
+which covers tickets issued as a handoff, continuation tickets, and archive tickets. The heads of
+the three groups show even when empty, as with a home conversation.
+
+While the worker session is still running, the pinned card and the `Plan` entries are re-read every
+2 seconds together with the log. When the session checks off a plan step, the numbers in `Plan n/m`
+and the `Plan` entries grow within a few seconds.
+
 ## The notification bell
 
 One bell at the right of the header answers two things. Why this project is not moving right now,
