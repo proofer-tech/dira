@@ -94,6 +94,8 @@ def call(method, url, body=None, token=None, timeout=35):
 
 ACCESS_TTL, REFRESH_TTL, CODE_TTL, COOKIE_TTL, PENDING_TTL, DOC_TTL = 3600, 30 * 86400, 600, 12 * 3600, 300, 300
 GUEST_TTL = 30 * 86400  # 손님 쿠키: 쓸 때마다 다시 30일
+# P641: 인증 없는 MCP 요청이 쓸 수 있는 메서드(허용 목록). notifications/*는 접두어로 본다
+MCP_OPEN_METHODS = ("initialize", "ping", "tools/list", "subscriptions/listen")
 OPEN_PREFIX = ("/api/runtime/v1/", "/api/share/v1/")  # 대상 app에서 게이트 앞(토큰 판정은 앱)
 DEFAULT_APP_PORT = "7331"
 REDIRECT_RE = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d{1,5})?(/|$)")
@@ -905,11 +907,13 @@ def gate(name, req):
             return None if valid_static(q["key"][0]) else deny_why("invalid key", "bad key")
         try:
             j = json.loads(body)
-            calls = [x.get("method") for x in (j if isinstance(j, list) else [j]) if isinstance(x, dict)]
+            calls = [x["method"] for x in (j if isinstance(j, list) else [j]) if isinstance(x, dict) and "method" in x]
         except ValueError:
             calls = []
-        if "tools/call" in calls:  # 필요할 때 로그인
-            return deny_why("sign in, or use the URL with ?key= from dira settings", "no auth tools/call")
+        for c in calls:
+            if not (isinstance(c, str) and (c in MCP_OPEN_METHODS or c.startswith("notifications/"))):
+                shown = c if isinstance(c, str) and re.fullmatch(r"[A-Za-z0-9/_.-]{1,64}", c) else "other"
+                return deny_why("sign in, or use the URL with ?key= from dira settings", "no auth " + shown)
         return None
     ck = re.search(r"(?:^|;\s*)dira_tunnel=([^;\s]+)", hget(req, "cookie"))
     if ck and valid_token(name, ck.group(1)):

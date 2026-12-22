@@ -481,6 +481,32 @@ class OAuth(unittest.TestCase):
         self.assertIsNone(self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer stat"}))
         self.assertEqual(self.g("/mcp", "POST", body=call, headers={"Authorization": "Bearer " + tunnel.sha("stat")})[0], 401)  # 해시 자체는 토큰이 아니다
 
+    def test_mcp_allowlist(self):
+        def b(*m):
+            return json.dumps([{"method": x} for x in m] if len(m) > 1 else {"method": m[0]}).encode()
+        log = os.path.join(self.home, ".config", "dira", "run", "tunnel.log")
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        open(log, "w").close()
+        for m in ("resources/list", "resources/read", "resources/templates/list", "tasks/get"):
+            res = self.g("/mcp", "POST", body=b(m))
+            self.assertEqual(res[0], 401, m)
+            self.assertIn("WWW-Authenticate", res[1])
+        self.assertEqual(self.g("/mcp", "POST", body=b("tools/list", "resources/read"))[0], 401)
+        for m in ("initialize", "ping", "tools/list", "notifications/initialized", "subscriptions/listen"):
+            self.assertIsNone(self.g("/mcp", "POST", body=b(m)), m)
+        self.assertIsNone(self.g("/mcp", "POST", body=json.dumps({"id": 1, "result": {}}).encode()))
+        self.assertIsNone(self.g("/mcp", "POST", body=b"not json"))
+        with open(os.path.join(self.home, ".config", "dira", "tunnel", "static-token"), "w") as f:
+            f.write(tunnel.sha("stat"))
+        self.assertIsNone(self.g("/mcp", "POST", body=b("resources/read"), headers={"Authorization": "Bearer stat"}))
+        self.assertIsNone(self.g("/mcp", "POST", query="key=stat", body=b("resources/read")))
+        self.assertEqual(self.g("/mcp", "POST", body=b("resources/read"), headers={"Authorization": "Bearer bad"})[0], 401)
+        self.assertEqual(self.g("/mcp", "POST", query="key=bad", body=b("resources/read"))[0], 401)
+        self.assertEqual(self.g("/mcp", "POST", body=b("a b\nc"))[0], 401)
+        lines = [l.split(" ", 1)[1] for l in open(log).read().splitlines()]
+        self.assertIn("tunnel mcp: 401 no auth resources/read", lines)
+        self.assertEqual(lines[-3:], ["tunnel mcp: 401 bad bearer", "tunnel mcp: 401 bad key", "tunnel mcp: 401 no auth other"])
+
     def test_url_key(self):
         call = json.dumps({"method": "tools/call"}).encode()
         lst = json.dumps({"method": "tools/list"}).encode()
