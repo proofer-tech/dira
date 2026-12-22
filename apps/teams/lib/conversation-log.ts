@@ -4,9 +4,10 @@
  */
 import path from "node:path";
 import type { StreamEvent } from "./transcript.ts";
+import type { PlanItem } from "./queue.ts";
 
-export type LogKind = "ticket" | "ontology" | "question" | "agent" | "commit" | "error" | "notice";
-export type LogBadge = "create" | "edit" | "delete" | "status";
+export type LogKind = "ticket" | "ontology" | "question" | "agent" | "commit" | "error" | "notice" | "plan";
+export type LogBadge = "create" | "edit" | "delete" | "status" | "done" | "doing"; // done - doing: plan 항목의 단계 상태
 export type TicketState = "todo" | "wip" | "done";
 
 export type LogItem = {
@@ -35,11 +36,18 @@ export type ConversationLog = {
   questions: number;
   context: { used: number; window: number } | null;
   items: LogItem[]; // 최신순
+  self: { hash: string; stem: string } | null; // 워커 세션이 수행하는 티켓. 홈 대화는 null
   tickets: LogTicket[]; // 마지막으로 다룬 시각이 최신인 순
   order: string[]; // 모든 사건 키(오래된 순) - 시각 클릭이 앞의 가장 가까운 줄을 찾는 기준
 };
 
-export type LogOpts = { root: string; ontology: string; model?: string | null };
+export type LogOpts = {
+  root: string;
+  ontology: string;
+  model?: string | null;
+  self?: { hash: string; stem: string } | null; // P640: 이 대화의 티켓
+  plan?: PlanItem[]; // self 티켓 본문의 `## 진행 계획`(planOf)
+};
 
 const TICKET_FILE = /^([0-9a-f]{8})(\.wip|\.done)?\.md$/;
 const HASH = /\b[0-9a-f]{8}\b/g;
@@ -102,6 +110,8 @@ function commitTitle(cmd: string): string {
 
 export function conversationLog(events: StreamEvent[], opts: LogOpts): ConversationLog {
   const chrono: LogItem[] = [];
+  const self = opts.self ?? null;
+  const isSelf = (h: string) => !!self && (h === self.stem || h === self.hash);
   const seen = new Set<string>(); // 티켓은 해시, 온톨로지는 경로 - 이 대화에서 이미 나온 것
   const useById = new Map<string, StreamEvent>();
   const lastTs = new Map<string, string>();
@@ -124,6 +134,7 @@ export function conversationLog(events: StreamEvent[], opts: LogOpts): Conversat
   const touch = (e: StreamEvent, p: string, how: "write" | "edit" | "delete", title = "") => {
     const hit = classify(p, opts);
     if (!hit) return;
+    if (how === "edit" && hit.kind === "ticket" && isSelf(hit.hash)) return; // P640 결정 3
     const id = hit.kind === "ticket" ? hit.hash : hit.rel;
     const badge: LogBadge = how === "delete" ? "delete" : how === "write" && !seen.has(id) ? "create" : "edit";
     seen.add(id);
@@ -214,12 +225,27 @@ export function conversationLog(events: StreamEvent[], opts: LogOpts): Conversat
     }
   }
 
+  // P640 결정 4: 계획 단계를 시각순으로 섞는다. 사건 키는 ts가 그 시각 이하인 마지막 사건(없으면 첫 사건).
+  if (self && opts.plan) {
+    const ms = (t: string) => Date.parse(t);
+    for (const p of opts.plan) {
+      if (p.state === "cancelled") continue;
+      const ts = p.end ?? p.start;
+      if (!ts || Number.isNaN(ms(ts))) continue;
+      let key = events[0]?.key ?? "";
+      for (const e of events) if (ms(e.ts) <= ms(ts)) key = e.key;
+      chrono.push({ kind: "plan", ts, key, keys: [key], count: 1, summary: p.text, badge: p.end ? "done" : "doing", hash: self.hash });
+    }
+    chrono.sort((a, b) => ms(a.ts) - ms(b.ts)); // 안정 정렬: 같은 시각이면 기존 순서
+  }
+
   return {
+    self,
     startedAt: events[0]?.ts ?? null,
     questions: chrono.filter((i) => i.kind === "question").length,
     context,
     items: chrono.reverse(),
     order: events.map((e) => e.key),
-    tickets: [...live.values()].sort((a, b) => (a.lastTs < b.lastTs ? 1 : a.lastTs > b.lastTs ? -1 : 0)),
+    tickets: [...live.values()].filter((t) => !isSelf(t.hash)).sort((a, b) => (a.lastTs < b.lastTs ? 1 : a.lastTs > b.lastTs ? -1 : 0)),
   };
 }

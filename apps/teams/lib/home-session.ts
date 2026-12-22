@@ -107,7 +107,7 @@ import {
   type Project,
   type ProjectConfig,
 } from "./projects.ts";
-import { isAwaiting, listTickets, reqTitle, statusOf, type Ticket } from "./queue.ts";
+import { isAwaiting, listTickets, planOf, reqTitle, statusOf, type Ticket } from "./queue.ts";
 import { openTab, closeTab as closeTabPure, type Tab } from "./tabs.ts";
 import { parseLayout, reconcileLayout, type Layout } from "./pane-layout.ts";
 import { browserPortPath, isValidCdpHash, LINK_SLOT_HASH, portFromDevToolsFile } from "./cdp-relay.ts";
@@ -3017,5 +3017,12 @@ export async function readConversationLog(projectId: string, sessionId: string):
   if (!stream) return empty;
   const { events } = await tailEvents(stream.file, 0, stream.fmt, await readLanguage());
   const cfg = await resolveConfig(project);
-  return conversationLog(events, { root: project.root, ontology: cfg.ontology, model: row?.model ?? null });
+  const base = { root: project.root, ontology: cfg.ontology, model: row?.model ?? null };
+  if (!workerRow) return conversationLog(events, base);
+  const mine = (await listTickets(project.root, cfg)).find((t) => t.stem === workerRow.stem);
+  return conversationLog(events, {
+    ...base,
+    self: { hash: workerRow.hash, stem: workerRow.stem },
+    plan: mine ? planOf(mine.body) : [],
+  });
 }

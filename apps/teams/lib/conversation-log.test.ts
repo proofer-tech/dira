@@ -82,3 +82,44 @@ test("order는 모든 사건 키를 오래된 순으로 낸다", () => {
   const log = conversationLog([ev("a:0"), ev("b:0"), ev("c:1")], { root: "/q", ontology: "/o" });
   assert.deepEqual(log.order, ["a:0", "b:0", "c:1"]);
 });
+
+test("P640 self: 수정 제외, 계획 항목, tickets 제외, self 없으면 그대로", () => {
+  const self = { hash: T, stem: T };
+  const mk = () => [
+    ev({ kind: "prompt", body: "시작" }),
+    tool("Edit", { file_path: tf(".wip") }),
+    tool("Edit", { file_path: tf(".wip") }),
+    tool("Bash", { command: "ls" }),
+    tool("Edit", { file_path: ".dira/tickets/11964f97.wip.md" }),
+    tool("Bash", { command: `mv ${tf(".wip")} ${tf(".done")}` }),
+    tool("Edit", { file_path: `${ROOT}/tickets/bbbbbbbb.md` }),
+  ];
+  const events = mk();
+  const plan = [
+    { text: "끝난 단계", state: "done" as const, start: "2026-12-20T05:00:00Z", end: events[3].ts },
+    { text: "도는 단계", state: "doing" as const, start: events[5].ts, end: null },
+    { text: "대기", state: "todo" as const, start: null, end: null },
+    { text: "취소", state: "cancelled" as const, start: "2026-12-20T06:01:00Z", end: null },
+  ];
+  const log = conversationLog(events, { ...opts, self, plan });
+  assert.equal(log.items.filter((i) => i.kind === "ticket" && i.hash === T && i.badge === "edit").length, 0);
+  assert.equal(log.items.filter((i) => i.badge === "status" && i.hash === T && i.state === "done").length, 1);
+  const plans = log.items.filter((i) => i.kind === "plan");
+  assert.deepEqual(plans.map((i) => [i.summary, i.badge]), [["도는 단계", "doing"], ["끝난 단계", "done"]]);
+  assert.equal(plans[1].ts, events[3].ts);
+  assert.equal(plans[1].key, events[3].key);
+  // 시각순(최신이 위)
+  assert.deepEqual(log.items.map((i) => i.ts), [...log.items.map((i) => i.ts)].sort().reverse());
+  assert.ok(!log.tickets.some((x) => x.hash === T));
+  assert.ok(log.tickets.some((x) => x.hash === "bbbbbbbb"));
+  assert.deepEqual(log.self, self);
+  // 시각이 첫 사건보다 이르면 첫 사건
+  const early = conversationLog(events, { ...opts, self, plan: [{ text: "x", state: "done", start: null, end: "2000-01-01T00:00:00Z" }] });
+  assert.equal(early.items.find((i) => i.kind === "plan")!.key, events[0].key);
+  // self 없으면 고치기 전과 같다
+  const a = conversationLog(mk(), opts);
+  assert.equal(a.self, null);
+  assert.equal(a.items.filter((i) => i.kind === "plan").length, 0);
+  assert.equal(a.items.filter((i) => i.badge === "edit" && i.hash === T).length > 0, true);
+  assert.ok(a.tickets.some((x) => x.hash === T));
+});

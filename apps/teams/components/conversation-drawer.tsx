@@ -23,7 +23,7 @@ const DRAWER_W = 340;
 const OVERLAY_BELOW = 760;
 type Tab = "log" | "board";
 const storeKey = (id: string) => `dira-drawer:${id}`;
-const EMPTY: ConversationLog = { startedAt: null, questions: 0, context: null, items: [], tickets: [], order: [] };
+const EMPTY: ConversationLog = { startedAt: null, questions: 0, context: null, items: [], self: null, tickets: [], order: [] };
 
 /** P638 결정 4: 저장값이 없거나 깨졌으면 열림이다. 겹침 모드(760 px 미만)에서는 닫힘이다. */
 function readStore(id: string, narrow: boolean): { open: boolean; tab: Tab } {

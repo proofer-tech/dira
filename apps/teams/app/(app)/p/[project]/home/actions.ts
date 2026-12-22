@@ -284,7 +284,7 @@ export async function readConversationLogAction(projectId: string, sessionId: st
     await required(projectId);
     return await readConversationLog(projectId, sessionId);
   } catch {
-    return { startedAt: null, questions: 0, context: null, items: [], tickets: [], order: [] };
+    return { startedAt: null, questions: 0, context: null, items: [], self: null, tickets: [], order: [] };
   }
 }
 
