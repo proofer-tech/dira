@@ -889,33 +889,46 @@ unfold.
 #### When you have opened a worker session
 
 Pick a session in the `Worker sessions` group of the left panel and the drawer changes in three
-places. A worker session's conversation is the record of carrying out one ticket, so the drawer also
-puts that ticket at its center. If you pick a home conversation, none of what follows applies and
-the drawer is exactly as described above.
+places. A worker session's conversation is the record of that session carrying out its ticket, so
+the drawer also puts that ticket at its center. Below, "this conversation's ticket" means the ticket
+the session took on. Usually that is one ticket, but if a session carried out several tickets one
+after another, all of them are this conversation's tickets. If you pick a home conversation, none of
+what follows applies and the drawer is exactly as described above.
 
 **A pinned card sits above the tab row.** In a worker session, under a `This conversation's ticket`
-heading, one card for the ticket that session carried out sits above the tab row. It is the ticket
-of the hash written on the line you picked in the left panel. The card looks like a board card, and
+heading, the card for the ticket that session carried out sits above the tab row. The card looks
+like a board card, and
 to the right of the hash is a badge for the current state (`To do`, `In progress`, `Done`). The
 `Plan 2/3` on the card's bottom line is the number of checked steps over the total number of steps
 in the ticket body's `## 진행 계획`, and the bar above it shows the same ratio. Steps with a
 strikethrough are not counted. A ticket with no plan has no such line. The card stays in that spot
-whichever tab you look at, and pressing it goes to the ticket page. If the ticket was archived and
-the file is gone, the card shows only the hash and `Deleted`.
+whichever tab you look at, and pressing it goes to that ticket's page.
 
-If a session carried out several tickets one after another, the left panel has a line per ticket.
-Whichever line you pick, the same conversation opens. The card shows the last ticket that session
-took on, that is, the ticket of the line at the top of the list.
+If the card's spot shows the hash and `Loading`, the drawer is still reading the ticket file. You
+see this briefly when you first open the drawer and when you switch to another session, and the card
+replaces it once the read is done. If the read is done and the spot still shows the hash and
+`Deleted`, the ticket was archived and its file is gone. The card that appears when you hover a
+ticket entry in the `Log` tab tells `Loading` and `Deleted` apart the same way.
 
-**In the `Log` tab, `Plan` entries appear in place of `Edited` for this ticket.** A worker session
+**A session that carried out several tickets one after another.** Even if a session took on two or
+more tickets, the `Worker sessions` group in the left panel has only one line for it. The title,
+hash, and state badge on that line belong to the ticket the session took on most recently, and a
+mark such as `+1` or `+2` next to the hash is the number of other tickets. For example,
+`w3 · e7d30d7a +1` is a session that carried out one more ticket before `e7d30d7a`. Open that line
+and the pinned cards stack up, one per ticket, newest ticket at the top, under a single
+`This conversation's ticket` heading. With three or more cards the pinned area stops at about the
+height of two cards, and you scroll inside that area to see the rest. The `Log` tab and `Board` tab
+rules below apply to every one of these tickets alike.
+
+**In the `Log` tab, this conversation's ticket shows as `Plan` entries in place of `Edited`.** A worker session
 edits the ticket file every time it checks off a plan step, so left as it is, entries that say
-`Edited` and tell you nothing would pile up, one per step. So the `Edited` entries for this ticket
-file are left out, and `Plan` entries carrying a checklist icon go in their place. This ticket's
-state-change entries such as `Created`, `Deleted`, and `to done`, and the entries for other tickets,
+`Edited` and tell you nothing would pile up, one per step. So the `Edited` entries for this
+conversation's ticket file are left out, and `Plan` entries carrying a checklist icon go in their
+place. That ticket's state-change entries such as `Created`, `Deleted`, and `to done`, and the entries for other tickets,
 stay as they are.
 
 The step text and the time of a `Plan` entry are read from the `## 진행 계획` in the ticket body as
-it is now.
+it is now. If there are several tickets, the steps of all of them go into one list.
 
 | Plan step | Entry | Time at the right |
 |---|---|---|
@@ -926,12 +939,12 @@ it is now.
 That is why the card can say `Plan 3/3` while there is only one `Plan` entry: steps that were
 checked without a time being written. `Plan` entries are mixed into the same list as the other
 entries, in time order. Hover and the full step text and `start - end (time taken)` appear. Press the
-step text and you go to the ticket page. Press the time at the right and the thread moves as in
+step text and you go to the page of the ticket that step belongs to. Press the time at the right and the thread moves as in
 [Jumping to the point in the chat](#jumping-to-the-point-in-the-chat), but the place it goes to is
 the last line left at or before that time. If there is no line before it, it goes to the first line
 of the conversation.
 
-**The `Board` tab does not have this ticket.** The pinned card above the tab row takes its place.
+**The `Board` tab does not have this conversation's ticket.** The pinned card above the tab row takes its place.
 What remains in a worker session's `Board` tab is the other tickets that session made or edited,
 which covers tickets issued as a handoff, continuation tickets, and archive tickets. The heads of
 the three groups show even when empty, as with a home conversation.
