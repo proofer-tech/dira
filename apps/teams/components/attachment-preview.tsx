@@ -11,35 +11,9 @@
  *  뒤집은 요구), 칩(`svg` 포함)은 새 탭이다. 갤러리 0 - 확대 손잡이 0 - 모션 0. */
 import { Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { useT } from "@/components/language-provider";
+import { AttachmentImage } from "@/components/image-viewer";
 import { attachmentDisplayName, isImageAttachment } from "@/lib/attachment-format";
 import type { ImageRef } from "@/lib/transcript";
-
-/** 그림 갈래 - 축소판 버튼과 원본 크기 다이얼로그. `img`에 크기 제한 클래스가 없다(`max-w-none`, 고유 1:1). */
-function AttachmentImage({ href, name }: { href: string; name: string }) {
-  const t = useT();
-  return (
-    <Dialog>
-      <DialogTrigger
-        render={<button type="button" className="cursor-zoom-in" aria-label={`${t("attachment.openPreview")}: ${name}`} />}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element -- 최적화할 원본이 큐 안의 파일이다(§27 §개정) */}
-        <img src={href} alt={name} className="max-h-48 w-auto rounded-md border" />
-      </DialogTrigger>
-      <DialogContent className="max-h-[95vh] w-auto max-w-[95vw] gap-0 overflow-auto p-0 sm:max-w-[95vw]">
-        <DialogHeader className="flex-row items-center gap-3 p-3 pr-12">
-          <DialogTitle className="truncate">{name}</DialogTitle>
-          <a href={href} target="_blank" rel="noreferrer" className="shrink-0 text-xs underline">
-            {t("attachment.openInNewTab")}
-          </a>
-        </DialogHeader>
-        {/* eslint-disable-next-line @next/next/no-img-element -- 위와 같다 */}
-        <img src={href} alt={name} className="mx-auto max-w-none" />
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 export function AttachmentPreview({ project, paths }: { project: string; paths: string[] }) {
   if (paths.length === 0) return null;
