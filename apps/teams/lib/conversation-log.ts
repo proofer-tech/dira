@@ -47,11 +47,15 @@ export type LogOpts = {
   root: string;
   ontology: string;
   model?: string | null;
+  titles?: { hash: string; title: string }[]; // P644 결정 3(c): 셸 변수 해시를 제목 일치로 푸는 큐 티켓 목록
   self?: { hash: string; stem: string; plan?: PlanItem[] }[]; // P640 결정 8: 이 대화의 티켓 전부와 각 본문의 `## 진행 계획`(planOf)
 };
 
 const TICKET_FILE = /^([0-9a-f]{8})(\.wip|\.done)?\.md$/;
 const HASH = /\b[0-9a-f]{8}\b/g;
+const VAR_FILE = /^\$\{?[A-Za-z_]\w*\}?(\.wip|\.done)?\.md$/; // P644 결정 3: 파일명이 셸 변수인 티켓
+const HEREDOC = /(?<!<)<<(?!<)-?\s*(["']?)(\w+)\1/;
+const REDIR = /(?<![0-9&>])(>>?)\s*("[^"]*"|'[^']*'|[^\s;|&<>()]+)/g;
 const QUESTION_MARK = "\n## 질문\n\n"; // home-session.ts QUESTION_MARK와 같은 값
 const GHOST = new Set(["[Request interrupted by user]", "Continue from where you left off.", "No response requested."]);
 const ENVELOPE = /^<([a-z][a-z0-9_-]*)>([\s\S]*)<\/\1>$/;
@@ -69,8 +73,13 @@ function classify(p: string, o: LogOpts): Hit {
   else if (!path.posix.isAbsolute(p)) return null;
   abs = path.posix.normalize(abs);
   const tix = `${root}/tickets/`;
+  const k = abs.indexOf("/.dira/tickets/"); // P644 결정 2: 워크트리의 `.dira`는 큐 루트 심링크다
+  if (k >= 0) abs = tix + abs.slice(k + "/.dira/tickets/".length);
   if (abs.startsWith(tix)) {
-    const m = TICKET_FILE.exec(abs.slice(tix.length));
+    const name = abs.slice(tix.length);
+    const v = VAR_FILE.exec(name);
+    if (v) return { kind: "ticket", hash: "", state: v[1] === ".wip" ? "wip" : v[1] === ".done" ? "done" : "todo" };
+    const m = TICKET_FILE.exec(name);
     if (!m) return null;
     return { kind: "ticket", hash: m[1], state: m[2] === ".wip" ? "wip" : m[2] === ".done" ? "done" : "todo" };
   }
@@ -151,26 +160,71 @@ export function conversationLog(events: StreamEvent[], opts: LogOpts): Conversat
   };
 
   const bash = (e: StreamEvent, cmd: string) => {
-    for (const seg of cmd.split(/&&|\|\||;|\n/)) {
-      const t = tokens(seg.trim());
-      const verb = t[0];
-      const args = t.slice(1).filter((a) => !a.startsWith("-"));
-      if (verb === "rm") {
-        for (const a of args) touch(e, a, "delete");
-      } else if (verb === "mv" && args.length >= 2) {
-        const src = classify(args[args.length - 2], opts);
-        const dst = classify(args[args.length - 1], opts);
-        if (src?.kind === "ticket" && dst?.kind === "ticket" && src.hash === dst.hash) {
-          seen.add(dst.hash);
-          if (src.state !== dst.state) {
-            lastTs.set(dst.hash, e.ts);
-            lastState.set(dst.hash, dst.state);
-            add(e, { kind: "ticket", badge: "status", hash: dst.hash, state: dst.state, summary: dst.hash });
-          }
-        } else {
-          touch(e, args[args.length - 2], "delete");
-          touch(e, args[args.length - 1], "write");
+    let cwd = "";
+    const vars = new Map<string, string>();
+    /** 같은 명령 앞의 `cd`와 리터럴 대입을 반영한 경로 */
+    const rp = (p: string) => {
+      const s = p.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, n) => vars.get(n) ?? m);
+      return cwd && !s.startsWith("/") ? path.posix.join(cwd, s) : s;
+    };
+    /** 리다이렉트 - tee 쓰기 하나. 변수 해시는 대입 - heredoc `ticket:` - 제목 일치 순서로 푼다. */
+    const write = (p: string, how: "write" | "edit", body: string) => {
+      const full = rp(p);
+      const hit = classify(full, opts);
+      if (!hit) return;
+      const title = /^title:\s*(.+)$/m.exec(body)?.[1]?.trim().replace(/\\([`$\\"])/g, "$1") ?? "";
+      if (hit.kind !== "ticket" || hit.hash) return touch(e, full, how, title);
+      let h = /^ticket:\s*([0-9a-f]{8})\s*$/m.exec(body)?.[1] ?? "";
+      if (!h && title) {
+        const m = (opts.titles ?? []).filter((t) => t.title === title);
+        if (m.length === 1) h = m[0].hash;
+      }
+      if (h) touch(e, full.replace(/\$\{?[A-Za-z_]\w*\}?(?=(\.wip|\.done)?\.md$)/, h), how, title);
+      else if (how === "write") add(e, { kind: "ticket", badge: "create", summary: title || "티켓" });
+    };
+    const lines = cmd.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      let body = "";
+      const hd = HEREDOC.exec(lines[i]);
+      const line = lines[i];
+      if (hd) { // heredoc 본문은 명령이 아니다
+        const buf: string[] = [];
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() !== hd[2]) buf.push(lines[j++]);
+        body = buf.join("\n");
+        i = j;
+      }
+      for (const seg of line.split(/&&|\|\||;|\|/)) {
+        const t = tokens(seg.trim());
+        for (const w of t) {
+          const m = /^[A-Za-z_]\w*=([0-9a-f]{8})$/.exec(w);
+          if (m) vars.set(w.slice(0, w.indexOf("=")), m[1]);
         }
+        const verb = t[0];
+        const args = t.slice(1).filter((a) => !a.startsWith("-"));
+        if (verb === "cd" && args[0]?.startsWith("/")) cwd = args[0];
+        else if (verb === "rm") {
+          for (const a of args) touch(e, rp(a), "delete");
+        } else if (verb === "tee") {
+          for (const a of args) write(a, t.includes("-a") ? "edit" : "write", body);
+        } else if (verb === "mv" && args.length >= 2) {
+          const a1 = rp(args[args.length - 2]);
+          const a2 = rp(args[args.length - 1]);
+          const src = classify(a1, opts);
+          const dst = classify(a2, opts);
+          if (src?.kind === "ticket" && dst?.kind === "ticket" && src.hash === dst.hash) {
+            seen.add(dst.hash);
+            if (src.state !== dst.state) {
+              lastTs.set(dst.hash, e.ts);
+              lastState.set(dst.hash, dst.state);
+              add(e, { kind: "ticket", badge: "status", hash: dst.hash, state: dst.state, summary: dst.hash });
+            }
+          } else {
+            touch(e, a1, "delete");
+            touch(e, a2, "write");
+          }
+        }
+        for (const m of seg.matchAll(REDIR)) write(m[2].replace(/^(["'])(.*)\1$/, "$2"), m[1] === ">>" ? "edit" : "write", body);
       }
     }
     if (/git\s+commit|push\.sh\s+ship/.test(cmd)) add(e, { kind: "commit", summary: commitTitle(cmd) });

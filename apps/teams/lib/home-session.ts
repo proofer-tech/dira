@@ -3036,9 +3036,11 @@ export async function readConversationLog(projectId: string, sessionId: string):
   const cfg = await resolveConfig(project);
   const base = { root: project.root, ontology: cfg.ontology, model: row?.model ?? null };
   if (!workerRow) return conversationLog(events, base);
-  const mine = ticketsOfSession(await listTickets(project.root, cfg), sessionId);
+  const all = await listTickets(project.root, cfg);
+  const mine = ticketsOfSession(all, sessionId);
   return conversationLog(events, {
     ...base,
+    titles: all.map((t) => ({ hash: t.hash, title: t.title })),
     self: mine.map((t) => ({ hash: t.hash, stem: t.stem, plan: planOf(t.body) })),
   });
 }

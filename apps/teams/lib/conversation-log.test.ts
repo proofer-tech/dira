@@ -149,3 +149,58 @@ test("P640 결정 8: self 두 장이면 두 티켓 모두 수정 제외, 계획 
   assert.deepEqual(log.self.map((s) => s.hash), [T2, T]);
   assert.deepEqual(Object.keys(log.plan).sort(), [T, T2].sort());
 });
+
+// P644 결정 1-3 - 셸 리다이렉트로 만든 티켓
+const sh = (command: string, o: Parameters<typeof conversationLog>[1] = opts) =>
+  conversationLog([tool("Bash", { command })], o);
+const titles = [
+  { hash: "aaaaaaa1", title: "P1-1 첫째 `코드`" },
+  { hash: "bbbbbbb2", title: "P1-2 둘째" },
+];
+
+test("P644 (1) cd + 변수 해시 + heredoc 둘은 제목이 맞는 큐 티켓 둘의 생성", () => {
+  const cmd = [
+    `cd ${ROOT} && H1=$(openssl rand -hex 4); H2=$(openssl rand -hex 4)`,
+    "cat > tickets/$H1.md <<EOF",
+    "---",
+    "title: P1-1 첫째 \\`코드\\`",
+    "---",
+    "mv x y > z",
+    "EOF",
+    'cat > "tickets/${H2}.md" <<\'EOF\'',
+    "---",
+    "title: P1-2 둘째",
+    "---",
+    "EOF",
+  ].join("\n");
+  const log = sh(cmd, { ...opts, titles });
+  assert.deepEqual(log.items.map((i) => [i.badge, i.hash, i.summary]).reverse(), [
+    ["create", "aaaaaaa1", "P1-1 첫째 `코드`"],
+    ["create", "bbbbbbb2", "P1-2 둘째"],
+  ]);
+});
+
+test("P644 (2) 본문 ticket 줄이 리터럴이면 그 해시의 생성", () => {
+  const log = sh('cat > ".dira/tickets/$H.md" <<EOF\nticket: a1b2c3d4\ntitle: 제목\nEOF');
+  assert.deepEqual(log.items.map((i) => [i.badge, i.hash, i.summary]), [["create", "a1b2c3d4", "제목"]]);
+});
+
+test("P644 (3) >> 는 수정이고 self면 항목이 없다", () => {
+  const cmd = "cat >> .dira/tickets/a1b2c3d4.wip.md <<EOF\n## 결과\nEOF";
+  assert.deepEqual(sh(cmd).items.map((i) => [i.badge, i.hash]), [["edit", "a1b2c3d4"]]);
+  assert.equal(sh(cmd, { ...opts, self: [{ hash: "a1b2c3d4", stem: "a1b2c3d4.wip" }] }).items.length, 0);
+});
+
+test("P644 (4) heredoc 본문의 mv 줄은 항목을 만들지 않는다", () => {
+  assert.equal(sh("cat > /tmp/x.md <<EOF\nmv .dira/tickets/a1b2c3d4.md .dira/tickets/a1b2c3d4.done.md\nrm .dira/tickets/a1b2c3d4.md\nEOF").items.length, 0);
+});
+
+test("P644 (5) 해시를 못 풀면 해시 없는 생성 하나", () => {
+  const l2 = sh(`cd ${ROOT} && cat > tickets/$H.md <<EOF\ntitle: 모르는 제목\nEOF`, { ...opts, titles });
+  assert.deepEqual(l2.items.map((i) => [i.badge, i.hash, i.summary]), [["create", undefined, "모르는 제목"]]);
+});
+
+test("P644 (6) 큐 밖 리다이렉트는 무시하고 tee는 읽는다", () => {
+  assert.equal(sh("ls 2>/dev/null; echo hi >&2; make &>/tmp/log; foo > /tmp/a").items.length, 0);
+  assert.deepEqual(sh("echo x | tee -a .dira/tickets/a1b2c3d4.md").items.map((i) => i.badge), ["edit"]);
+});

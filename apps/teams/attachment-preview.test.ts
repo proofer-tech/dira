@@ -15,7 +15,7 @@ test("P642 - 그림은 button 트리거 + 어두운 전체 화면 뷰어", () =>
   assert.match(s, /import \{ AttachmentImage \} from "@\/components\/image-viewer"/);
   assert.match(image, /<button type="button" className="cursor-zoom-in"/);
   assert.match(image, /showCloseButton=\{false\}/);
-  const c = image.match(/<DialogContent[^>]*className="([^"]*)"/s)![1];
+  const c = image.match(/<DialogContent[^>]*className="([^"]*)"/)![1];
   for (const k of ["h-screen", "w-screen", "max-w-none", "sm:max-w-none", "rounded-none", "p-0", "bg-neutral-950"]) assert.ok(c.split(" ").includes(k), k);
   assert.match(v, /target="_blank"/); // 새 탭에서 열기가 뷰어 도구 줄에 남는다
 });
