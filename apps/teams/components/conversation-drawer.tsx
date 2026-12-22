@@ -2,7 +2,7 @@
  *  `보드` 탭은 P631-4다: 이 대화가 다룬 티켓을 지금 상태의 세 무리로 놓는다. */
 "use client";
 import Link from "@/components/link";
-import { PanelRight, X } from "lucide-react";
+import { ListChecks, PanelRight, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { readBoardCardMeta, readConversationLogAction, refreshRefs } from "@/app/(app)/p/[project]/home/actions";
 import { useLocale, useT } from "@/components/language-provider";
@@ -23,7 +23,7 @@ const DRAWER_W = 340;
 const OVERLAY_BELOW = 760;
 type Tab = "log" | "board";
 const storeKey = (id: string) => `dira-drawer:${id}`;
-const EMPTY: ConversationLog = { startedAt: null, questions: 0, context: null, items: [], self: null, tickets: [], order: [] };
+const EMPTY: ConversationLog = { startedAt: null, questions: 0, context: null, items: [], self: null, plan: [], tickets: [], order: [] };
 
 /** P638 결정 4: 저장값이 없거나 깨졌으면 열림이다. 겹침 모드(760 px 미만)에서는 닫힘이다. */
 function readStore(id: string, narrow: boolean): { open: boolean; tab: Tab } {
@@ -112,9 +112,10 @@ export function ConversationDrawer({
     if (!sessionId) return;
     const l = await readConversationLogAction(project, sessionId);
     setLog(l);
-    const hashes = [...new Set([...l.items.flatMap((i) => (i.hash ? [i.hash] : [])), ...l.tickets.map((x) => x.hash)])];
+    const hashes = [...new Set([...(l.self ? [l.self.hash] : []), ...l.items.flatMap((i) => (i.hash ? [i.hash] : [])), ...l.tickets.map((x) => x.hash)])];
     setRefs(hashes.length ? await refreshRefs(project, { tickets: hashes, epics: [] }) : { tickets: {}, epics: {} });
-    setMeta(l.tickets.length ? await readBoardCardMeta(project, l.tickets.map((x) => x.hash)) : {});
+    const mh = [...(l.self ? [l.self.hash] : []), ...l.tickets.map((x) => x.hash)];
+    setMeta(mh.length ? await readBoardCardMeta(project, mh) : {});
   }, [project, sessionId]);
   // 도는 중 2초, 멈추면 한 번(결정 2). 닫힌 동안은 읽지 않는다.
   useEffect(() => {
@@ -164,6 +165,7 @@ export function ConversationDrawer({
 
   const badgeText = (i: LogItem) => {
     if (i.badge === "status") return t(i.state === "wip" ? "home.drawer.toWip" : i.state === "done" ? "home.drawer.toDone" : "home.drawer.toTodo");
+    if (i.badge === "done" || i.badge === "doing") return t(i.badge === "done" ? "home.drawer.plan.done" : "home.drawer.plan.doing");
     const base = t(i.badge === "create" ? "home.drawer.create" : i.badge === "delete" ? "home.drawer.delete" : "home.drawer.edit");
     return i.count > 1 ? `${base} x${i.count}` : base;
   };
@@ -171,9 +173,10 @@ export function ConversationDrawer({
   const row = (i: LogItem) => {
     const ref = i.hash ? refs.tickets[i.hash] : undefined;
     const href =
-      i.kind === "ticket" && ref ? ref.href : i.kind === "ontology" && i.path && i.badge !== "delete" ? `/p/${project}/ontology?file=${encodeURIComponent(i.path)}` : null;
+      (i.kind === "ticket" || i.kind === "plan") && ref ? ref.href : i.kind === "ontology" && i.path && i.badge !== "delete" ? `/p/${project}/ontology?file=${encodeURIComponent(i.path)}` : null;
     const label = (
       <>
+        {i.kind === "plan" ? <ListChecks aria-hidden className="mr-1 inline size-3.5 align-text-bottom" /> : null}
         {i.badge ? <span className="mr-1 rounded-sm bg-muted px-1 text-xs">{badgeText(i)}</span> : null}
         <span className="break-words">{i.summary}</span>
       </>
@@ -196,6 +199,15 @@ export function ConversationDrawer({
             <span className="font-mono text-xs">{i.hash}</span> {t("home.drawer.gone")}
           </p>
         )
+      ) : i.kind === "plan" && i.span ? (
+        <>
+          <p className="text-xs text-muted-foreground">{t("home.drawer.kind.plan")}</p>
+          <p className="text-sm break-words">{i.summary}</p>
+          <p className="font-mono text-xs text-muted-foreground">
+            {i.span.start ? hm(i.span.start, true, loc) : "-"} - {i.span.end ? hm(i.span.end, true, loc) : "-"}
+            {i.span.start && i.span.end ? ` (${spanLabel(new Date(i.span.end).getTime() - new Date(i.span.start).getTime())})` : ""}
+          </p>
+        </>
       ) : (
         <>
           <p className="text-xs text-muted-foreground">{t(`home.drawer.kind.${i.kind}`)}</p>
@@ -285,6 +297,59 @@ export function ConversationDrawer({
     cards: log.tickets.filter((x) => refs.tickets[x.hash] && (refs.tickets[x.hash].state === "open" ? "todo" : refs.tickets[x.hash].state) === g),
   }));
 
+  /** P640 결정 2: 워커 세션이면 탭 줄 위에 이 대화의 티켓 한 장. 파일이 없으면 해시와 `지워짐`만 보인다(결정 6). */
+  const selfCard = (() => {
+    if (!log.self) return null;
+    const { hash } = log.self;
+    const ref = refs.tickets[hash];
+    const m = meta[hash];
+    // `planProgress`와 같은 판정(취소 제외, 전부 취소면 줄 없음) - queue.ts는 node:fs라 클라이언트에서 못 부른다
+    const total = log.plan.filter((p) => p.state !== "cancelled").length;
+    const pr = total ? { done: log.plan.filter((p) => p.state === "done").length, total } : null;
+    const state = ref ? (ref.state === "open" ? "todo" : ref.state) : null;
+    return (
+      <div data-self-ticket className="shrink-0 border-b px-3 py-2">
+        <p className="mb-1 text-xs text-muted-foreground">{t("home.drawer.selfHead")}</p>
+        {ref ? (
+          <BoardCard
+            stem={ref.stem}
+            hash={hash}
+            href={ref.href}
+            title={ref.title}
+            titleNode={ref.title}
+            priority={m?.priority ?? 3}
+            locale={locale}
+            draggable={false}
+            autopilotFailed={false}
+            statusBadge={<span className="rounded-sm bg-muted px-1 text-xs">{t(`home.drawer.board.${state}`)}</span>}
+            kindText={m?.kind ? kindLabel(m.kind, locale) : "-"}
+            assignee={
+              ref.assignee.name ? (
+                ref.assignee.squad ? <SquadBadge name={ref.assignee.name} /> : <PersonaBadge name={ref.assignee.name} state={ref.state} />
+              ) : (
+                "-"
+              )
+            }
+            footer={
+              pr ? (
+                <div className="relative -mx-4 -mb-2 border-t px-4 pt-2">
+                  <div className="absolute -top-px left-0 h-px bg-primary" style={{ width: `${(pr.done / pr.total) * 100}%` }} />
+                  <div className="h-3.5 text-2xs text-muted-foreground">
+                    {t("home.drawer.plan")} {pr.done}/{pr.total}
+                  </div>
+                </div>
+              ) : null
+            }
+          />
+        ) : (
+          <p className="text-sm">
+            <span className="font-mono text-xs">{hash}</span> {t("home.drawer.gone")}
+          </p>
+        )}
+      </div>
+    );
+  })();
+
   const drawer = (
     <aside
       data-conversation-drawer
@@ -295,6 +360,7 @@ export function ConversationDrawer({
       )}
       style={{ width: DRAWER_W }}
     >
+      {selfCard}
       <Tabs value={st.tab} onValueChange={(v) => set({ ...st, tab: v === "board" ? "board" : "log" })} className="min-h-0 flex-1">
         <div className="flex items-center gap-2 px-3 pt-2">
           <TabsList>

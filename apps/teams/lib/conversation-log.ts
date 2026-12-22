@@ -20,6 +20,7 @@ export type LogItem = {
   badge?: LogBadge; // ticket - ontology
   hash?: string; // ticket
   state?: TicketState; // badge === "status"일 때 새 상태
+  span?: { start: string | null; end: string | null }; // plan: 단계의 시작 - 끝 시각
   path?: string; // ontology: 온톨로지 경로 기준 상대경로
 };
 
@@ -36,6 +37,7 @@ export type ConversationLog = {
   questions: number;
   context: { used: number; window: number } | null;
   items: LogItem[]; // 최신순
+  plan: PlanItem[]; // self 티켓의 계획 전부(진행도 계산용). self가 없으면 빈 배열
   self: { hash: string; stem: string } | null; // 워커 세션이 수행하는 티켓. 홈 대화는 null
   tickets: LogTicket[]; // 마지막으로 다룬 시각이 최신인 순
   order: string[]; // 모든 사건 키(오래된 순) - 시각 클릭이 앞의 가장 가까운 줄을 찾는 기준
@@ -234,13 +236,14 @@ export function conversationLog(events: StreamEvent[], opts: LogOpts): Conversat
       if (!ts || Number.isNaN(ms(ts))) continue;
       let key = events[0]?.key ?? "";
       for (const e of events) if (ms(e.ts) <= ms(ts)) key = e.key;
-      chrono.push({ kind: "plan", ts, key, keys: [key], count: 1, summary: p.text, badge: p.end ? "done" : "doing", hash: self.hash });
+      chrono.push({ kind: "plan", ts, key, keys: [key], count: 1, summary: p.text, badge: p.end ? "done" : "doing", hash: self.hash, span: { start: p.start, end: p.end } });
     }
     chrono.sort((a, b) => ms(a.ts) - ms(b.ts)); // 안정 정렬: 같은 시각이면 기존 순서
   }
 
   return {
     self,
+    plan: self ? (opts.plan ?? []) : [],
     startedAt: events[0]?.ts ?? null,
     questions: chrono.filter((i) => i.kind === "question").length,
     context,

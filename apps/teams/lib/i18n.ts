@@ -2730,6 +2730,11 @@ export const ko: Record<string, string> = {
   "home.drawer.kind.commit": "커밋",
   "home.drawer.kind.error": "오류",
   "home.drawer.kind.notice": "알림",
+  "home.drawer.kind.plan": "계획",
+  "home.drawer.selfHead": "이 대화의 티켓",
+  "home.drawer.plan": "계획",
+  "home.drawer.plan.done": "완료",
+  "home.drawer.plan.doing": "진행중",
 
   // 터미널 표면(§11-1, P366-4) — `script`가 pty를 주는 셸 탭.
   "terminal.pickCwd": "작업 디렉터리",
@@ -5553,6 +5558,11 @@ export const en: Record<string, string> = {
   "home.drawer.kind.commit": "Commit",
   "home.drawer.kind.error": "Error",
   "home.drawer.kind.notice": "Notice",
+  "home.drawer.kind.plan": "Plan",
+  "home.drawer.selfHead": "This conversation's ticket",
+  "home.drawer.plan": "Plan",
+  "home.drawer.plan.done": "Done",
+  "home.drawer.plan.doing": "In progress",
 
   "terminal.pickCwd": "Working directory",
   "terminal.newTab": "New terminal",
