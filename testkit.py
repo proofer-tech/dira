@@ -3,6 +3,11 @@
 
 import하면 워커 세션의 환경변수가 테스트로 새지 않도록 지운다. 실행하면 러너다:
     python3 testkit.py [-j N] [--timeout 초] [--list] [파일...]   (인자가 없으면 test_*.py 전량)
+
+새 테스트 규칙 (P643, docs/DESIGN.md §P643):
+- 고정 `time.sleep`으로 기다리지 않는다. 조건이 참이 될 때까지 `wait_for(pred, timeout)`로 확인한다.
+- 엔진이 환경변수로 받는 시간 값(`TICKET_FEED_TIMEOUT`, `TICKET_BG_GRACE` 등)은 테스트에서 짧게 덮어쓴다.
+  환경변수로 받지 않는 엔진 상수는 건드리지 않고, 남는 초를 티켓 `## 결과`에 적는다.
 """
 import concurrent.futures
 import glob
