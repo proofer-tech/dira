@@ -16,7 +16,8 @@ function fakeStore(ttls: Map<string, number> = new Map()): Store {
     decr: async (k) => void n.set(k, (n.get(k) ?? 0) - 1),
     push: async (k, v) => lists.set(k, [...(lists.get(k) ?? []), v]).get(k)!.length,
     pop: async (k, t) => {
-      const end = Date.now() + t * 1000;
+      // 응답을 못 받은 폴이 루프를 55초 붙잡지 않도록 대기를 0.2초로 자른다. 테스트는 빈 대기가 끝까지 가는 경로를 보지 않는다.
+      const end = Date.now() + Math.min(t, 0.2) * 1000;
       for (;;) {
         const v = lists.get(k)?.shift();
         if (v !== undefined) return v;
