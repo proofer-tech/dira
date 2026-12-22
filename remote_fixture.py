@@ -172,3 +172,30 @@ class Base:
             text = open(p).read()
             open(p, "w").write(text.replace("remote_job: J1", "remote_job: J1\n" + extra))
         return tdir, h, p
+
+
+def main_parallel():
+    """파일의 테스트를 하나씩 별도 프로세스로 동시에 돌린다(P643-6). 테스트마다 임시 홈 - 가짜 서버를
+    따로 쓰지만 일부가 os.environ을 바꾸므로 스레드가 아니라 프로세스로 나눈다. 인자가 있으면 그것만 돈다.
+    ponytail: 전부 동시에 띄운다. 파일의 테스트가 수십 개로 늘면 동시 수에 상한."""
+    import __main__
+    from concurrent.futures import ThreadPoolExecutor
+    if len(sys.argv) > 1:
+        unittest.main(module=__main__)
+        return
+
+    def ids(s):
+        for t in s:
+            yield from ids(t) if isinstance(t, unittest.TestSuite) else [t.id().split(".", 1)[1]]
+    names = list(ids(unittest.defaultTestLoader.loadTestsFromModule(__main__)))
+
+    def one(n):
+        r = subprocess.run([sys.executable, __main__.__file__, n], capture_output=True, text=True, timeout=300)
+        return n, r.returncode, r.stderr
+    with ThreadPoolExecutor(max_workers=len(names)) as ex:
+        res = list(ex.map(one, names))
+    bad = [r for r in res if r[1]]
+    for n, _, err in bad:
+        print("FAIL", n, "\n", err, file=sys.stderr)
+    print("Ran %d tests, %d failed" % (len(names), len(bad)))
+    sys.exit(1 if bad else 0)

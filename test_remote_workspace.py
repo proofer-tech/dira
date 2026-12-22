@@ -301,4 +301,4 @@ class WorkspaceRuntime(Base, unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main_parallel()
