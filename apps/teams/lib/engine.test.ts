@@ -4,7 +4,7 @@
  *  여기서 볼 것은 **판정이 엔진과 같은가**다: 경로를 조립하면 통과할 수 없는 케이스(접미사 붙은
  *  이름·`re-` 폴백·형식 밖 해시·`ticket:`이 파일명과 갈린 티켓)를 고른다.
  *  find_any 자체의 패리티(엔진 출력과 줄 단위 대조)는 `queue.test.ts`가 고정한다. */
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +18,18 @@ import { scaffold } from "./scaffold.ts";
 
 const DEFAULT: Suffixes = { inProgress: ".wip", done: ".done" };
 const KO: Suffixes = { inProgress: "-진행중", done: "-완료" };
+
+// 락·토큰은 머신 로컬로 간다. 테스트가 사람의 ~/.config를 건드리지 않게 한 곳으로 돌려둔다.
+// 동시 실행(아래 describe)에서 테스트마다 env를 덮어쓰면 서로의 값을 밟으므로 파일당 한 번만 정한다.
+const localDir = mkdtempSync(path.join(tmpdir(), "fst-eng-local-"));
+process.on("exit", () => rmSync(localDir, { recursive: true, force: true }));
+process.env.TICKET_LOCAL = localDir;
+// discard 테스트의 scaffold가 `dira_apm.py install`(파이썬 하위 프로세스, 부하에서 수십 초)을 부른다.
+// 이 파일은 push.sh만 보므로 성공만 하는 가짜 apm으로 돌린다(scaffold.test.ts가 쓰는 DIRA_APM_BIN).
+const fakeApmDir = mkdtempSync(path.join(tmpdir(), "fst-eng-apm-"));
+process.on("exit", () => rmSync(fakeApmDir, { recursive: true, force: true }));
+writeFileSync(path.join(fakeApmDir, "apm"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+process.env.DIRA_APM_BIN = path.join(fakeApmDir, "apm");
 
 const root = mkdtempSync(path.join(tmpdir(), "fst-eng-"));
 process.on("exit", () => rmSync(root, { recursive: true, force: true }));
@@ -34,6 +46,8 @@ put("한글파일명NFD.wip.md".normalize("NFD"), "ticket: hangul-nfd\n");
 put("순수한글.md"); // `ticket:` 없음 → 해시 = stem. 엔진이 디스패치하는 티켓이다
 put("물고있는한글.wip.md".normalize("NFD")); // `ticket:` 없는 .wip → 해시에 접미사가 들어간다
 
+// P643-2: 서로 상태를 공유하지 않는 테스트(각자 임시 큐)라 동시에 돈다. 느린 것은 tick.sh 하위 프로세스다.
+describe("engine", { concurrency: true }, () => {
 test("findTicket — 접미사·`re-` 폴백을 엔진과 같이 판정한다", async () => {
   const t = (n: string) => path.join(root, "tickets", n);
   assert.strictEqual(await findTicket(root, "aaaa1111", DEFAULT), t("aaaa1111.md"));
@@ -104,8 +118,6 @@ function scratch(workers: string[]) {
 
 test("unassign — 워커 스크립트가 session_id를 비우고 진행중 접미사를 뗀다", async () => {
   const r = scratch(["w1"]);
-  // 락·토큰은 머신 로컬로 간다. 테스트가 사람의 ~/.config를 건드리지 않게 돌려둔다.
-  process.env.TICKET_LOCAL = path.join(r, "local");
   const wip = path.join(r, "tickets", "eeee5555.wip.md");
   writeFileSync(
     wip,
@@ -300,7 +312,6 @@ test("releaseLinkBrowser — browse.sh c0ffee00 release만 부른다(다른 해�
 
 test("unassign — 산 세션은 코드 3으로 거부하고 --force면 끊고 푼다", async () => {
   const r = scratch(["w1"]);
-  process.env.TICKET_LOCAL = path.join(r, "local");
   const wip = path.join(r, "tickets", "aaaa9999.wip.md");
   // 3600s: 이 픽스처의 생존 창이 실측(느린 환경에서 두 unassign 호출 합계 78s)보다
   // 넉넉해야 한다 — 짧으면 자연 만료가 강제 경로의 kill보다 먼저 와서 `ps`가 이미
@@ -338,7 +349,6 @@ test("unassign — 산 세션은 코드 3으로 거부하고 --force면 끊고 �
  *  회귀다: 강제가 별도 전이를 만들면 여기서 문구가 갈린다. */
 test("unassign — 죽은 세션은 --force가 붙어도 종전 경로다", async () => {
   const r = scratch(["w1"]);
-  process.env.TICKET_LOCAL = path.join(r, "local");
   writeFileSync(
     path.join(r, "tickets", "bbbb8888.wip.md"),
     "---\nticket: bbbb8888\ntitle: 죽은 세션\nsession_id: sess-dead\n---\n본문\n",
@@ -352,7 +362,6 @@ test("unassign — 죽은 세션은 --force가 붙어도 종전 경로다", asyn
 /** 모르는 플래그는 사용법(코드 `2`)이다 — `3`과 갈려야 화면이 확인을 안 띄운다. */
 test("unassign — 코드가 갈래를 가른다(2는 사용법이라 확인이 아니다)", async () => {
   const r = scratch(["w1"]);
-  process.env.TICKET_LOCAL = path.join(r, "local");
   const run = await runWorker(r, "w1", ["unassign", "cccc7777", "--forse"]);
   assert.strictEqual(run.ok, false);
   assert.strictEqual(run.code, 2);
@@ -369,7 +378,6 @@ test("runWorker — context.sh 없이 source 줄만 있어도 낫힌 뒤 부른�
     `#!/bin/bash\n${commonSourceLine(r)}\n. "${TICK}"\n`,
     { mode: 0o755 },
   );
-  process.env.TICKET_LOCAL = path.join(r, "local");
   assert.strictEqual(existsSync(path.join(r, "context.sh")), false);
 
   const run = await runWorker(r, "w1", ["list"]);
@@ -379,4 +387,6 @@ test("runWorker — context.sh 없이 source 줄만 있어도 낫힌 뒤 부른�
 
   const un = await unassign(r, "gggg1111");
   assert.doesNotMatch(un.output, /No such file or directory/);
+});
+
 });

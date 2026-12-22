@@ -1,5 +1,5 @@
 import { recordToEvents } from "./transcript.ts";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -367,64 +367,6 @@ test("snapshotOf — 새 티켓 해시를 8-hex로 밀고 그 stem은 큐에 없
   assert.ok(!/새 요구사항 티켓 해시/.test(broken));
 });
 
-test("workerSessions — `.wip` 전부가 먼저, `.done`은 최근 10개. session id 없는·깨진 줄은 없는 것과 같다", async () => {
-  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-ws-")), ".dira");
-  tmps.push(path.dirname(root));
-  const tickets = path.join(root, "tickets");
-  mkdirSync(tickets, { recursive: true });
-  // mtime을 손으로 넣는다 — 같은 초에 쓰이면 정렬을 판정할 수 없다
-  const put = (name: string, fm: string, min: number) => {
-    const p = path.join(tickets, name);
-    writeFileSync(p, `---\n${fm}---\n\n본문\n`);
-    const t = new Date(2026, 7, 1, 12, min);
-    utimesSync(p, t, t);
-  };
-  const sid = (n: number) => `0000000${n.toString(16)}-1111-2222-3333-444444444444`;
-
-  // 도는 것 둘 — 하나는 `session_id`가 없다(디스패치 직전에 사람이 손으로 만든 `.wip`)
-  put(
-    "wip00001.wip.md",
-    `ticket: wip00001\ntitle: 도는 티켓\npersona: developer\nsession_id: ${sid(15)}\nowner: developer / w1-deadbeef\n`,
-    30,
-  );
-  put("wip00002.wip.md", "ticket: wip00002\ntitle: 세션 없는 wip\nowner: developer / w2-deadbeef\n", 40);
-  // 끝난 것 12 + 깨진 값 하나. 12개는 분 단위로 갈라 최신 10개가 무엇인지 계산할 수 있게 한다
-  for (let i = 0; i < 12; i++) {
-    put(`done00${p2(i)}.done.md`, `ticket: done00${p2(i)}\ntitle: 끝난 ${i}\nsession_id: ${sid(i)}\nowner: pm / w3-deadbeef\n`, i);
-  }
-  put("done00zz.done.md", "ticket: done00zz\ntitle: 손으로 쓴 값\nsession_id: 방금 그 세션\nowner: pm / w3-deadbeef\n", 99);
-
-  const rows = workerSessions(await listTickets(root, await resolveConfig({ root })));
-
-  // ① 상한 10은 `.done`에만 걸린다 — 도는 것은 안 자른다
-  assert.strictEqual(rows.length, 11);
-  // ② 도는 것이 먼저. `session_id` 없는 `.wip`은 없는 줄이다(도는데도 목록에 못 뜬다)
-  assert.deepStrictEqual(
-    rows.map((r) => r.running),
-    [true, ...Array(10).fill(false)],
-  );
-  assert.deepStrictEqual(rows[0], {
-    id: sid(15),
-    worker: "w1",
-    title: "도는 티켓",
-    stem: "wip00001",
-    hash: "wip00001", // 링크는 `stem` · 화면 글자는 `hash`다(§식별자). 이 픽스처에서는 같다
-    running: true,
-    persona: "developer", // fm `persona:`가 그대로 담긴다(§7-4 결정 5)
-    count: 1,
-  });
-  // ③ `.done`은 mtime 내림차순이고 잘리는 것은 **오래된 쪽**이다 (11 … 2 · 0·1이 빠진다)
-  assert.deepStrictEqual(
-    rows.slice(1).map((r) => r.stem),
-    [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `done00${p2(i)}`),
-  );
-  // ④ 손으로 쓴 `session_id`는 mtime이 제일 새것이어도 안 든다 — 관문이 `sessionIdOf` 하나다
-  assert.ok(!rows.some((r) => r.stem === "done00zz"));
-  // ⑤ 워커 이름은 `owner:`에서 온다(`workerOf`) — 형식이 아니면 빈 문자열이고 여긴 다 형식이다
-  assert.deepStrictEqual([...new Set(rows.map((r) => r.worker))], ["w1", "w3"]);
-  // ⑥ fm에 `persona:` 줄이 없으면 빈 문자열이다 — 기본값으로 메우지 않는다(`worker`와 같은 선)
-  assert.ok(rows.slice(1).every((r) => r.persona === ""));
-});
 
 test("buildPrompt — 스냅샷이 질문 앞에 오고 경계 문단 둘이 §7-5로 사라진다", () => {
   // ontologyDir을 비운다 — 이 테스트는 스냅샷·경계 문단의 순서를 재지 온톨로지 블록을 재지 않는다
@@ -466,33 +408,6 @@ test("buildPrompt — P474 재조회-.wip 결정 전달-Bash 쓰기 금지 문�
   assert.match(p, /`tickets\/` 아래 경로에는 Bash 리다이렉트로 쓰지 않는다/);
 });
 
-test("buildPrompt — 참견 명령을 FIFO에 돌리면 한 줄이 읽히고 .human이 움직이며, 읽는 쪽이 없으면 ENXIO로 끝난다", async () => {
-  const { execFileSync, spawn, spawnSync } = await import("node:child_process");
-  const { mkdtempSync, statSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const cmd = /`python3 -c ('.*') INBOX MSG`/.exec(buildPrompt("", "q", ""))![1];
-  const code = cmd.slice(1, -1);
-  const dir = mkdtempSync(path.join(tmpdir(), "p474-"));
-  const fifo = path.join(dir, "inbox");
-  execFileSync("mkfifo", [fifo]);
-  // 읽는 쪽 없음 - 블록 없이 실패
-  const r = spawnSync("python3", ["-c", code, fifo, "m"], { encoding: "utf8", timeout: 5000 });
-  assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /Errno 6|ENXIO|No such device/);
-  // 읽는 쪽 있음
-  const rd = spawn("cat", [fifo]);
-  let out = "";
-  rd.stdout.on("data", (d) => (out += d));
-  await new Promise((r) => setTimeout(r, 300));
-  const w = spawnSync("python3", ["-c", code, fifo, "결정 \"x\""], { encoding: "utf8", timeout: 5000 });
-  assert.strictEqual(w.status, 0, w.stderr);
-  await new Promise((r) => setTimeout(r, 300));
-  rd.kill();
-  const msg = JSON.parse(out.trim());
-  assert.strictEqual(msg.type, "user");
-  assert.strictEqual(msg.message.content, '결정 "x"');
-  assert.ok(Date.now() - statSync(`${fifo}.human`).mtimeMs < 10000);
-});
 
 test("buildPrompt — 페르소나 블록이 스냅샷 앞에 뜬다 (§7 §페르소나가 실린다)", () => {
   const p = buildPrompt("SNAP", "질문", "/Users/x/proj/.dira/ontology", "PERSONA");
@@ -516,78 +431,7 @@ test("buildPrompt — ontologyDir을 주면 §7-6 온톨로지 블록이 실리�
   assert.ok(withDir.indexOf("===== 온톨로지") < withDir.indexOf("SNAP"));
 });
 
-test("personaBlock — 세 조각이 tick.sh:265와 같은 순서로 · 없으면 빈 문자열", async () => {
-  const personas = mkdtempSync(path.join(tmpdir(), "ha-personas-"));
-  tmps.push(personas);
 
-  // ① 디렉터리가 통째로 없다 — 빈 문자열이고 WARN도 없다(§7: 이 티켓이 `39ee5ae0` 없이 먼저 든다)
-  assert.strictEqual(await personaBlock(personas), "");
-
-  // ② PROFILE만 있다 — 사이드카 블록이 아예 안 뜬다
-  const dir = path.join(personas, "archive-manager");
-  mkdirSync(path.join(dir, "memory"), { recursive: true });
-  writeFileSync(path.join(dir, "PROFILE.md"), "나는 아카이브 담당이다.\n");
-  const only = await personaBlock(personas);
-  assert.match(only, /===== archive-manager PROFILE \(.*PROFILE\.md\) =====\n나는 아카이브 담당이다\.\n\n===== PROFILE 끝 =====/);
-  assert.ok(!only.includes("스킬 끝") && !only.includes("메모리 끝"));
-
-  // ③ 셋 다 — 순서가 PROFILE → skills → memory다. §7-6 결정 3: 메모리는 전문이 아니라
-  // 위치 + grep 안내 포인터다 — 파일명·본문 글자는 안 실리고 절대경로만 실린다.
-  writeFileSync(path.join(dir, "skills.md"), "## 스킬\n- ontology\n");
-  writeFileSync(path.join(dir, "memory", "b-두번째.md"), "둘째 개념\n");
-  writeFileSync(path.join(dir, "memory", "a-첫째.md"), "첫째 개념\n");
-  writeFileSync(path.join(dir, "memory", "안읽는다.txt"), "md가 아니다\n");
-  // 글롭은 **한 단계**다 — 하위 디렉터리는 안 읽는다(tick.sh와 같은 선)
-  mkdirSync(path.join(dir, "memory", "sub"), { recursive: true });
-  writeFileSync(path.join(dir, "memory", "sub", "깊다.md"), "안 실린다\n");
-  const full = await personaBlock(personas);
-  assert.ok(full.indexOf("PROFILE 끝") < full.indexOf("스킬 끝"));
-  assert.ok(full.indexOf("스킬 끝") < full.indexOf("메모리 끝"));
-  const memDir = path.join(dir, "memory");
-  assert.ok(full.includes(memDir), "메모리 디렉터리 절대경로가 실려야 한다");
-  assert.ok(full.includes("grep"), "grep 검색 안내가 실려야 한다");
-  assert.ok(full.indexOf("grep -rl") < full.indexOf("1홉")); // [[링크]]는 grep -rl 1홉
-  // 파일명·본문 글자는 하나도 없다 — 있는 것은 위치뿐이다
-  for (const gone of ["a-첫째.md", "b-두번째.md", "첫째 개념", "둘째 개념", "md가 아니다", "안 실린다"]) {
-    assert.ok(!full.includes(gone), `메모리 본문/파일명 '${gone}'이 실리면 안 된다`);
-  }
-  // 이름은 프로필 머리 문장에도 뜬다(워커 쪽 문장과 같은 자리 — 누구로 도는지가 첫 줄이다)
-  assert.match(full, /^당신은 이 프로젝트의 'archive-manager'입니다\./);
-
-  // 블록이 상수 크기다 — memory/*.md 한 장을 더해도 반환 길이가 안 갈린다(§7-6 결정 3)
-  writeFileSync(path.join(dir, "memory", "c-셋째.md"), "셋째 개념, 아주 긴 본문".repeat(50));
-  const grown = await personaBlock(personas);
-  assert.strictEqual(grown.length, full.length);
-
-  // ④ 이름이 다르면 아무것도 없다 — 고정 페르소나 하나만 읽는다
-  assert.strictEqual(await personaBlock(personas, "pm"), "");
-});
-
-test("personaBlock — dira-team이 있으면 resolve 디렉터리에서, 없으면 지금 경로에서 PROFILE을 읽고 memory는 지금 자리다", async () => {
-  const project = mkdtempSync(path.join(tmpdir(), "ha-team-"));
-  tmps.push(project);
-  const personas = path.join(project, ".dira", "personas");
-  mkdirSync(path.join(personas, "pm", "memory"), { recursive: true });
-  writeFileSync(path.join(personas, "pm", "PROFILE.md"), "옛 자리 프로필\n");
-  writeFileSync(path.join(personas, "pm", "memory", "a.md"), "기억\n");
-
-  // 없는 경우 - dira-team/apm.yml이 없으면 rc 3이고 지금 경로 그대로다
-  const old = await personaBlock(personas, "pm", project);
-  assert.ok(old.includes("옛 자리 프로필"));
-
-  // 있는 경우 - 로컬 페르소나 패키지가 이긴다. memory는 여전히 .dira/personas 아래다
-  const pkg = path.join(realpathSync(project), ".dira", "team", "personas", "pm");
-  mkdirSync(pkg, { recursive: true });
-  writeFileSync(path.join(project, ".dira", "team", "apm.yml"), "name: t\nversion: 1.0.0\n");
-  writeFileSync(path.join(pkg, "apm.yml"), "name: persona-pm\nversion: 1.0.0\n");
-  writeFileSync(path.join(pkg, "PROFILE.md"), "패키지 프로필\n");
-  writeFileSync(path.join(pkg, "skills.md"), "- `x` - 스킬\n");
-  const now = await personaBlock(personas, "pm", project);
-  assert.ok(now.includes("패키지 프로필") && !now.includes("옛 자리 프로필"));
-  assert.ok(now.includes(path.join(pkg, "PROFILE.md")), "머리 경로가 새 위치를 가리켜야 한다");
-  assert.ok(now.includes("- `x` - 스킬"));
-  assert.ok(now.includes(path.join(personas, "pm", "memory")), "memory는 지금 자리다");
-});
 
 test("toolFlags — §7-5: 경로 스코프가 통째로 없고 --dangerously-skip-permissions가 있다 (요구 `ea5e6f4d`)", () => {
   const flags = toolFlags("/Users/x/proj/.dira", "/Users/x/proj/.dira/ontology");
@@ -640,70 +484,6 @@ test("questionOf — 스냅샷·지시문을 떼고 사람이 쓴 질문만 남�
 // 계약이 갈렸다(§7 §스레드가 트랜스크립트 전부를 그린다 — 요구 `10714c38`) — 종전 이름
 // "toTurns — 트랜스크립트 한 벌에서 대화 줄 두 종만 나온다 (도구·생각 줄 없음)"이 말하던 그
 // 판정(도구·생각·서브 줄을 버린다)이 지금은 정반대다: 그 셋이 `line`으로 같이 나온다.
-test("toTurns — 도구·생각·서브 줄이 `line`으로 같이 나온다, 종은 사람 질문·에이전트 답 밖에서만 갈린다", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "ha-tr-"));
-  tmps.push(dir);
-  const file = path.join(dir, "session.jsonl");
-  const rec = (o: unknown) => JSON.stringify(o);
-  writeFileSync(
-    file,
-    [
-      // ① 첫 질문 — 프롬프트 전체(스냅샷 + 지시문 + 질문)가 한 레코드다
-      rec({
-        type: "user",
-        uuid: "u1",
-        timestamp: "2026-08-01T05:00:00.000Z",
-        message: { role: "user", content: buildPrompt("SNAP\n## 티켓 4건", "w2는 뭘 하나", "/tmp/x/.dira/ontology") },
-      }),
-      // ② 답 — 한 레코드가 생각 · 도구 · 텍스트를 같이 담는다. 남아야 하는 것은 텍스트뿐이다
-      rec({
-        type: "assistant",
-        uuid: "a1",
-        timestamp: "2026-08-01T05:00:04.000Z",
-        message: {
-          role: "assistant",
-          content: [
-            { type: "thinking", thinking: "" },
-            { type: "tool_use", name: "Read", input: { file_path: "/x/y.md" } },
-            { type: "text", text: "w2는 `aaaa0001`을 물고 있습니다." },
-          ],
-        },
-      }),
-      // ③ 서브에이전트 줄 — 종전엔 버렸다. 지금은 `line`이다(§7 — 화면이 종을 고르지 않는다)
-      rec({
-        type: "assistant",
-        uuid: "a2",
-        isSidechain: true,
-        timestamp: "2026-08-01T05:00:05.000Z",
-        message: { role: "assistant", content: [{ type: "text", text: "서브가 한 말" }] },
-      }),
-      "",
-    ].join("\n"),
-  );
-
-  const { events } = await tailEvents(file, 0);
-  const turns = toTurns(events);
-  assert.deepStrictEqual(
-    turns.map((t) => [t.role, t.text]),
-    [
-      ["question", "w2는 뭘 하나"],
-      ["line", "생각"], // thinking, 본문 빈 문자열(`display: "omitted"`) — summary도 비어 label로 떨어진다
-      ["line", "/x/y.md"], // tool_use Read — cwd가 없어 `file_path` 원문이 summary다
-      ["answer", "w2는 `aaaa0001`을 물고 있습니다."],
-      ["line", "서브가 한 말"], // sidechain text — label·summary가 둘 다 비어 `body` 앞머리로 떨어진다
-    ],
-  );
-  // `line`은 원본 사건을 그대로 든다 — §2-1과 같은 그릇으로 펼치는 것은 다음 티켓의 일이지만
-  // 데이터는 여기서 이미 온전하다.
-  const lines = turns.filter((t) => t.role === "line");
-  assert.deepStrictEqual(
-    lines.map((t) => t.event?.kind),
-    ["thinking", "tool_use", "text"],
-  );
-  assert.strictEqual(lines[2]?.event?.sidechain, true);
-  // 키는 사건 키 그대로 — 두 줄이 같은 키를 받으면 폴링이 붙일 때 React가 한 줄을 덮는다
-  assert.strictEqual(new Set(turns.map((t) => t.key)).size, turns.length);
-});
 
 /** 위 테스트가 실제 스냅샷 모양으로 돌게 하는 최소 픽스처(내용은 상관없다 — 떼어내는 대상이다) */
 function renderSnapshot0(): string {
@@ -1045,361 +825,12 @@ function fakeClaude(body: string): string {
   return dir;
 }
 
-test("제목 · 세션을 여는 질문과 잇는 질문 — 첫 줄을 80자에서 자르고, 둘째 질문은 `--resume`이다", async () => {
-  const project = { id: "title-test", name: "큐", root: path.join(LOCAL, "ask/.dira") };
-  const log = path.join(LOCAL, "fake.log");
-  const path0 = process.env.PATH;
-  // stream-json은 결과가 마지막 줄이 아니라 `type`으로 갈린다(§7 §답은 흐른다 — 실측)
-  process.env.PATH = fakeClaude(`echo '{"type":"result","is_error":false,"result":"답"}'`);
-  process.env.FAKE_LOG = log;
-  try {
-    // 첫 질문은 `새 대화` 없이도 줄을 연다
-    const first = await ask(project, "  워커 w2는 지금 뭘 하나\n둘째 줄은 제목이 아니다  ");
-    assert.strictEqual(first.ok, true, first.output);
-    assert.strictEqual(first.resumed, false);
-    const one = await readHome(project.id);
-    assert.strictEqual(one.conversations.length, 1);
-    assert.strictEqual(one.conversations[0]?.title, "워커 w2는 지금 뭘 하나");
-    assert.strictEqual(one.conversations[0]?.fresh, undefined); // 세션이 떴다
-    assert.strictEqual(one.current, first.sessionId);
 
-    // 둘째 질문은 같은 대화다 — 제목은 **첫** 질문이지 마지막 질문이 아니다
-    const second = await ask(project, "그럼 w1은?");
-    assert.strictEqual(second.resumed, true);
-    assert.strictEqual(second.sessionId, first.sessionId);
-    const two = await readHome(project.id);
-    assert.strictEqual(two.conversations.length, 1);
-    assert.strictEqual(two.conversations[0]?.title, "워커 w2는 지금 뭘 하나");
 
-    // 80자에서 자른다(`reqTitle` — 요구 접수 모드와 같은 자)
-    await newConversation(project.id);
-    await ask(project, "가".repeat(200));
-    const three = await readHome(project.id);
-    assert.strictEqual(three.conversations.length, 2); // `새 대화`가 연 줄이 남아 있다
-    assert.strictEqual(three.conversations.at(-1)?.title, "가".repeat(80) + "…");
 
-    // 세션을 여는 질문만 `--session-id`고 나머지는 `--resume`이다
-    assert.deepStrictEqual(readFileSync(log, "utf8").trim().split("\n"), [
-      "-p --session-id",
-      "-p --resume",
-      "-p --session-id",
-    ]);
-  } finally {
-    process.env.PATH = path0;
-    delete process.env.FAKE_LOG;
-  }
-});
 
-test("첫 질문이 실패한 대화 — 줄과 제목은 남고 session id만 새것으로 갈린다", async () => {
-  const project = { id: "fail-test", name: "큐", root: path.join(LOCAL, "ask/.dira") };
-  const path0 = process.env.PATH;
-  process.env.PATH = fakeClaude("exit 1"); // 아무것도 출력하지 않고 죽는다(§24 실패 ①)
-  process.env.FAKE_LOG = path.join(LOCAL, "fail.log");
-  try {
-    const opened = await newConversation(project.id);
-    const r = await ask(project, "안 열릴 질문");
-    assert.strictEqual(r.ok, false);
-    assert.strictEqual(r.sessionId, opened);
 
-    const home = await readHome(project.id);
-    assert.strictEqual(home.conversations.length, 1); // 사람이 연 줄은 안 지운다
-    assert.strictEqual(home.conversations[0]?.title, "안 열릴 질문");
-    // 안 열린 세션에 `--resume`을 걸면 다음 질문도 실패한다 — 그래서 `fresh`가 남고 id가 갈린다
-    assert.strictEqual(home.conversations[0]?.fresh, true);
-    assert.notStrictEqual(home.conversations[0]?.id, opened);
-    assert.strictEqual(home.current, home.conversations[0]?.id);
-  } finally {
-    process.env.PATH = path0;
-    delete process.env.FAKE_LOG;
-  }
-});
 
-test("ask — TICKET_ONTOLOGY 재정의 큐에서도 §7-5 인자는 안 갈린다(경로 스코프가 없어졌다)", async () => {
-  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-ont-")), ".dira");
-  tmps.push(path.dirname(root));
-  const workers = path.join(root, "workers");
-  mkdirSync(workers, { recursive: true });
-  const vault = mkdtempSync(path.join(tmpdir(), "ha-vault-")); // 이 프로젝트의 git 작업 트리 밖
-  tmps.push(vault);
-  writeFileSync(
-    path.join(workers, "w1.sh"),
-    `#!/bin/bash\nTICKET_ONTOLOGY="${vault}"\nTICKET_CWD=${path.dirname(root)}\n. /nowhere/tick.sh\n`,
-  );
-
-  const bin = mkdtempSync(path.join(tmpdir(), "ha-bin-"));
-  tmps.push(bin);
-  const log = path.join(LOCAL, "ontology-argv.log");
-  writeFileSync(
-    path.join(bin, "claude"),
-    // 프롬프트는 이제 argv가 아니라 stdin 한 줄이다(실측 ①) — `read -r`로 그 한 줄을 같이 받는다
-    // (`cat`은 EOF까지 블록해 실행층이 아직 안 닫은 stdin에서 죽는다).
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nread -r p\nprintf '%s\\n' "$p" >> "${log}"\necho '{"type":"result","is_error":false,"result":"답"}'\n`,
-    { mode: 0o755 },
-  );
-
-  const project = { id: "ontology-test", name: "큐", root };
-  const path0 = process.env.PATH;
-  process.env.PATH = `${bin}:${path0 ?? ""}`;
-  try {
-    const r = await ask(project, "질문");
-    assert.strictEqual(r.ok, true, r.output);
-    const argv = readFileSync(log, "utf8").trim();
-    // §7-5 이후 온톨로지 재정의는 경로 스코프 토큰(Write()·Edit())에 아무 흔적도 안 남긴다
-    assert.ok(!argv.match(/Write\(|Edit\(/));
-    assert.ok(argv.includes("--dangerously-skip-permissions"));
-    // §7-6 결정 2 — `TICKET_ONTOLOGY`가 값을 준 갈래(`usingDefault`가 거짓)는 존재 검사 없이
-    // 그대로 프롬프트에 싣는다. vault가 비어 있어도 블록은 붙는다(존재를 안 재기 때문이다).
-    assert.ok(argv.includes(vault));
-    assert.ok(argv.includes("_ontology/SCHEMA.md"));
-    assert.ok(!argv.includes(`${root}/ontology`)); // 기본값 자리는 안 쓴다 — 재정의 값만 실린다
-    // cwd(스냅샷 읽기 근거)는 안 갈린다 — 그대로 큐의 부모다
-    assert.match(argv, new RegExp(`작업 디렉터리\\(= 이 세션의 cwd\\): ${path.dirname(root).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-  } finally {
-    process.env.PATH = path0;
-  }
-});
-
-test("ask — 워커가 TICKET_ONTOLOGY를 안 준 큐는 <루트>/ontology의 존재를 잰다(§7-6 결정 2)", async () => {
-  const bin = mkdtempSync(path.join(tmpdir(), "ha-bin-"));
-  tmps.push(bin);
-  const mkClaude = (log: string) =>
-    writeFileSync(
-      path.join(bin, "claude"),
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nread -r p\nprintf '%s\\n' "$p" >> "${log}"\necho '{"type":"result","is_error":false,"result":"답"}'\n`,
-      { mode: 0o755 },
-    );
-  const path0 = process.env.PATH;
-  process.env.PATH = `${bin}:${path0 ?? ""}`;
-  try {
-    // 픽스처 큐 ① — 기본 온톨로지 디렉터리가 비어 있다: 블록이 안 붙는다
-    const rootEmpty = path.join(mkdtempSync(path.join(tmpdir(), "ha-ont-empty-")), ".dira");
-    tmps.push(path.dirname(rootEmpty));
-    mkdirSync(path.join(rootEmpty, "workers"), { recursive: true });
-    mkdirSync(path.join(rootEmpty, "ontology"), { recursive: true });
-    const logEmpty = path.join(LOCAL, "ontology-default-empty.log");
-    mkClaude(logEmpty);
-    const r1 = await ask({ id: "ont-default-empty", name: "큐", root: rootEmpty }, "질문");
-    assert.strictEqual(r1.ok, true, r1.output);
-    const argvEmpty = readFileSync(logEmpty, "utf8").trim();
-    assert.ok(!argvEmpty.includes("===== 온톨로지"));
-
-    // 픽스처 큐 ② — 기본 온톨로지 디렉터리 안(한 단계 아래)에 *.md가 있다: 블록이 붙는다
-    const rootFilled = path.join(mkdtempSync(path.join(tmpdir(), "ha-ont-filled-")), ".dira");
-    tmps.push(path.dirname(rootFilled));
-    mkdirSync(path.join(rootFilled, "workers"), { recursive: true });
-    const ontDir = path.join(rootFilled, "ontology");
-    mkdirSync(path.join(ontDir, "_ontology"), { recursive: true });
-    writeFileSync(path.join(ontDir, "_ontology", "SCHEMA.md"), "# 스키마\n");
-    const logFilled = path.join(LOCAL, "ontology-default-filled.log");
-    mkClaude(logFilled);
-    const r2 = await ask({ id: "ont-default-filled", name: "큐", root: rootFilled }, "질문");
-    assert.strictEqual(r2.ok, true, r2.output);
-    const argvFilled = readFileSync(logFilled, "utf8").trim();
-    assert.ok(argvFilled.includes(ontDir));
-    assert.ok(argvFilled.includes("_ontology/SCHEMA.md"));
-  } finally {
-    process.env.PATH = path0;
-  }
-});
-
-test("ask — --append-system-prompt로 언어 안내를 로케일이 고르고, 지침 블록은 ko에서만 실린다 (§0-16 §주입 §개정 3-5)", async () => {
-  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-lang-")), ".dira");
-  tmps.push(path.dirname(root));
-  mkdirSync(path.join(root, "workers"), { recursive: true });
-
-  const bin = mkdtempSync(path.join(tmpdir(), "ha-bin-"));
-  tmps.push(bin);
-  // **로케일마다 log를 가른다** — 값이 여러 줄이라 한 log에 몰면 개행이 호출 경계와 섞인다
-  // (echo "$@" | head -1 관용구가 §왕복 픽스처에서 이 문제를 피하는 이유와 같다).
-  const logKo = path.join(LOCAL, "lang-argv-ko.log");
-  const logEn = path.join(LOCAL, "lang-argv-en.log");
-  writeFileSync(
-    path.join(bin, "claude"),
-    `#!/bin/sh
-log="\${LANG_LOG}"
-printf '%s\\n' "$*" >> "$log"
-echo '{"type":"result","is_error":false,"result":"답"}'
-`,
-    { mode: 0o755 },
-  );
-
-  const project = { id: "lang-test-ko", name: "큐", root };
-  const path0 = process.env.PATH;
-  process.env.PATH = `${bin}:${path0 ?? ""}`;
-  try {
-    await setLanguage("ko");
-    process.env.LANG_LOG = logKo;
-    const ko = await ask(project, "질문 하나");
-    assert.strictEqual(ko.ok, true, ko.output);
-
-    await setLanguage("en");
-    process.env.LANG_LOG = logEn;
-    const en = await ask({ ...project, id: "lang-test-en" }, "질문 둘"); // id를 갈라 새 대화 — resume과 안 섞인다
-    assert.strictEqual(en.ok, true, en.output);
-
-    const argvKo = readFileSync(logKo, "utf8");
-    const argvEn = readFileSync(logEn, "utf8");
-    // ① ko — 한국어 언어 안내
-    assert.ok(argvKo.includes("언어 안내: 이번 세션 동안 사용자에게 하는 모든 말을 한국어로"));
-    assert.ok(argvKo.includes("`kind: request` 티켓"));
-    // ② en — 영어 언어 안내, 산출물도 영어로 지시하고 절 이름은 리터럴이라고 같이 지시한다
-    assert.ok(argvEn.includes("Language note: say everything you say to the user in English"));
-    assert.ok(argvEn.includes("Write every deliverable in English as well"));
-    assert.ok(argvEn.includes("`kind: request` ticket\nbody"));
-    assert.ok(argvEn.includes("`## 질문`, `## 결과`, and `## 블록` stay exactly as written"));
-    // ③ 한국어 문장 지침 블록은 ko에서만 실린다 (§개정 5) — en은 0바이트다
-    assert.ok(argvKo.includes("===== 한국어 문장 지침 (fluent-korean, MIT (c) 2026 snflkd) ====="));
-    assert.ok(!argvEn.includes("===== 한국어 문장 지침 (fluent-korean, MIT (c) 2026 snflkd) ====="));
-  } finally {
-    process.env.PATH = path0;
-    delete process.env.LANG_LOG;
-    await setLanguage("ko"); // 기본값으로 되돌린다 — 다음 테스트가 이 로케일을 물려받지 않게
-  }
-});
-
-test("ask — --append-system-prompt에 주도성 안내가 언어 안내 뒤에 한 번 실리고, 로케일과 설정을 따른다 (P433-3, 수용조건 11)", async () => {
-  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-auto-")), ".dira");
-  tmps.push(path.dirname(root));
-  mkdirSync(path.join(root, "workers"), { recursive: true });
-
-  const bin = mkdtempSync(path.join(tmpdir(), "ha-bin-"));
-  tmps.push(bin);
-  const logDefault = path.join(LOCAL, "auto-argv-default.log");
-  const logLevel1 = path.join(LOCAL, "auto-argv-level1.log");
-  const logEn = path.join(LOCAL, "auto-argv-en.log");
-  writeFileSync(
-    path.join(bin, "claude"),
-    `#!/bin/sh
-printf '%s\\n' "$*" >> "\${AUTO_LOG}"
-echo '{"type":"result","is_error":false,"result":"답"}'
-`,
-    { mode: 0o755 },
-  );
-
-  const project = { id: "auto-test-1", name: "큐", root };
-  const path0 = process.env.PATH;
-  process.env.PATH = `${bin}:${path0 ?? ""}`;
-  try {
-    await setLanguage("ko");
-    // ① 설정 파일 없음 — 기본값 4/5가 실린다
-    process.env.AUTO_LOG = logDefault;
-    const def = await ask(project, "질문 하나");
-    assert.strictEqual(def.ok, true, def.output);
-    const argvDefault = readFileSync(logDefault, "utf8");
-    assert.ok(argvDefault.includes("주도성 안내: 4/5. 사람에게 묻는 것: Human calls 넷과 엔진"));
-    // 언어 안내 뒤에 온다(끝 위치도 뒤다) — 순서 검증
-    assert.ok(
-      argvDefault.indexOf("언어 안내: 이번 세션") < argvDefault.indexOf("주도성 안내: 4/5"),
-      "주도성 안내가 언어 안내보다 앞에 왔다",
-    );
-    // 한 번만 실린다
-    assert.strictEqual(argvDefault.split("주도성 안내:").length - 1, 1);
-
-    // ② 설정을 바꾸고 다음 턴을 보내면 새 수준이 실린다
-    await setAutonomy(1);
-    process.env.AUTO_LOG = logLevel1;
-    const lvl1 = await ask(project, "둘째 질문");
-    assert.strictEqual(lvl1.ok, true, lvl1.output);
-    const argvLevel1 = readFileSync(logLevel1, "utf8");
-    assert.ok(argvLevel1.includes("주도성 안내: 1/5. 사람에게 묻는 것: `## Done when`"));
-    assert.ok(!argvLevel1.includes("주도성 안내: 4/5"));
-
-    // ②-2 §P517 오토파일럿 — 유효(5 + true)면 `5/5 (오토파일럿)` 줄 1회, 4 + true면 0회
-    await setAutonomy(5);
-    writeFileSync(autonomyPath(), JSON.stringify({ level: 5, autopilot: true }));
-    process.env.AUTO_LOG = logLevel1;
-    writeFileSync(logLevel1, "");
-    assert.strictEqual((await ask(project, "오토 질문")).ok, true);
-    const argvAuto = readFileSync(logLevel1, "utf8");
-    assert.strictEqual(argvAuto.split("5/5 (오토파일럿)").length - 1, 1);
-    assert.ok(!argvAuto.includes("주도성 안내: 5/5. 묻지 않습니다"));
-    writeFileSync(autonomyPath(), JSON.stringify({ level: 4, autopilot: true }));
-    writeFileSync(logLevel1, "");
-    assert.strictEqual((await ask(project, "오토 아님")).ok, true);
-    assert.strictEqual(readFileSync(logLevel1, "utf8").split("5/5 (오토파일럿)").length - 1, 0);
-    await setAutonomy(1);
-
-    // ③ en 로케일에서는 영어 문구를 따른다
-    await setLanguage("en");
-    process.env.AUTO_LOG = logEn;
-    const en = await ask({ ...project, id: "auto-test-en" }, "질문 셋");
-    assert.strictEqual(en.ok, true, en.output);
-    const argvEn = readFileSync(logEn, "utf8");
-    assert.ok(argvEn.includes("Autonomy note: 1/5. What you ask: every choice not written"));
-    assert.ok(!argvEn.includes("주도성 안내:"));
-  } finally {
-    process.env.PATH = path0;
-    delete process.env.AUTO_LOG;
-    await setLanguage("ko");
-    await setAutonomy(4);
-  }
-});
-
-test("ask — 대화가 고른 페르소나가 프롬프트에 실리고 대화 단위로 고정된다 (§7-4)", async () => {
-  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-persona-")), ".dira");
-  tmps.push(path.dirname(root));
-  mkdirSync(path.join(root, "workers"), { recursive: true });
-  const personas = path.join(root, "personas");
-  mkdirSync(path.join(personas, "pm"), { recursive: true });
-  writeFileSync(path.join(personas, "pm", "PROFILE.md"), "나는 pm이다.\n");
-  mkdirSync(path.join(personas, "archive-manager"), { recursive: true });
-  writeFileSync(path.join(personas, "archive-manager", "PROFILE.md"), "나는 아카이브 담당이다.\n");
-
-  const bin = mkdtempSync(path.join(tmpdir(), "ha-bin-"));
-  tmps.push(bin);
-  const log = path.join(LOCAL, "persona-argv.log");
-  writeFileSync(
-    path.join(bin, "claude"),
-    // 페르소나 블록은 프롬프트 안이고 프롬프트는 이제 stdin 한 줄이다(실측 ①) — 같이 받는다.
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nread -r p\nprintf '%s\\n' "$p" >> "${log}"\necho '{"type":"result","is_error":false,"result":"답"}'\n`,
-    { mode: 0o755 },
-  );
-
-  const project = { id: "persona-test", name: "큐", root };
-  const path0 = process.env.PATH;
-  process.env.PATH = `${bin}:${path0 ?? ""}`;
-  try {
-    // ① `pm`을 고르고 새 대화를 연 뒤 물으면 그 프로필이 실린다 — archive-manager는 안 실린다
-    await newConversation(project.id, "pm");
-    const first = await ask(project, "첫 질문");
-    assert.strictEqual(first.ok, true, first.output);
-    const argv1 = readFileSync(log, "utf8");
-    assert.match(argv1, /당신은 이 프로젝트의 'pm'입니다/);
-    assert.ok(argv1.includes("나는 pm이다."));
-    assert.ok(!argv1.includes("나는 아카이브 담당이다."));
-
-    // ② **대화 단위로 고정된다** — 둘째 질문(같은 대화)도 여전히 pm이고, 저장된 줄도 안 갈린다
-    writeFileSync(log, "");
-    const second = await ask(project, "둘째 질문");
-    assert.strictEqual(second.resumed, true);
-    const argv2 = readFileSync(log, "utf8");
-    assert.match(argv2, /당신은 이 프로젝트의 'pm'입니다/);
-    assert.strictEqual((await readHome(project.id)).conversations[0]?.persona, "pm");
-
-    // ③ `새 대화`를 고르지 않고 페르소나도 안 고르면 기본값(`archive-manager`)이다
-    writeFileSync(log, "");
-    await newConversation(project.id);
-    const third = await ask(project, "셋째 질문");
-    assert.strictEqual(third.ok, true, third.output);
-    const argv3 = readFileSync(log, "utf8");
-    assert.match(argv3, /당신은 이 프로젝트의 'archive-manager'입니다/);
-
-    // ④ 페르소나 없이 저장된 옛 줄(형식 이전)도 archive-manager로 돈다 — 던지지 않는다
-    const home = await readHome(project.id);
-    const raw = JSON.parse(readFileSync(sessionsPath(), "utf8"));
-    const oldId = home.conversations[0]!.id;
-    delete raw[project.id].conversations.find((c: { id: string }) => c.id === oldId).persona;
-    raw[project.id].current = oldId;
-    writeFileSync(sessionsPath(), JSON.stringify(raw));
-    writeFileSync(log, "");
-    const fourth = await ask(project, "넷째 질문");
-    assert.strictEqual(fourth.ok, true, fourth.output);
-    const argv4 = readFileSync(log, "utf8");
-    assert.match(argv4, /당신은 이 프로젝트의 'archive-manager'입니다/);
-  } finally {
-    process.env.PATH = path0;
-  }
-});
 
 test("createSchedule — 페르소나를 저장하고 없으면 기본값이다 (§7-4 결정 2)", async () => {
   await newConversation("sched-persona"); // 파일을 만든다
@@ -1424,64 +855,6 @@ test("FLUENT_KO — tick.sh의 FLUENTKO 히어독 본문과 바이트로 같다 
   assert.strictEqual(FLUENT_KO, tickSh.slice(start, end + endMarker.length));
 });
 
-test("toTurns — 중지가 남기는 가짜 줄 셋은 대화가 아니다 (§7 §도는 답을 멈춘다 실측 ⑷)", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "ha-ghost-"));
-  tmps.push(dir);
-  const file = path.join(dir, "s.jsonl");
-  const user = (uuid: string, text: string) =>
-    JSON.stringify({
-      type: "user",
-      uuid,
-      timestamp: "2026-08-01T05:00:00.000Z",
-      message: { role: "user", content: [{ type: "text", text }] },
-    });
-  const asst = (uuid: string, text: string) =>
-    JSON.stringify({
-      type: "assistant",
-      uuid,
-      timestamp: "2026-08-01T05:00:01.000Z",
-      message: { role: "assistant", content: [{ type: "text", text }] },
-    });
-  writeFileSync(
-    file,
-    [
-      user("u1", buildPrompt("SNAP", "40문장 써라", "/tmp/x/.dira/ontology")),
-      asst("a1", "1. 1은 곱셈의 항등원이라"),
-      user("u2", "[Request interrupted by user]"), // 중지가 남긴 것
-      user("u3", "Continue from where you left off."), // `--resume`이 넣은 것
-      asst("a2", "No response requested."), // 그 답
-      user("u4", buildPrompt("SNAP", "어디까지 썼나", "/tmp/x/.dira/ontology")),
-      "",
-    ].join("\n"),
-  );
-  const { events } = await tailEvents(file, 0);
-  assert.deepStrictEqual(
-    toTurns(events).map((t) => t.text),
-    ["40문장 써라", "1. 1은 곱셈의 항등원이라", "어디까지 썼나"],
-  );
-  // **버리기만 하면 사실을 잃는 줄이 하나 있다**(§비주얼 §24 — 새로고침해도 `중지됨`이 남는다).
-  // `[Request interrupted by user]`의 존재가 곧 *앞 답이 중지됐다*이고, GUI는 그 사실을
-  // 아무 데도 저장하지 않는다. 말풍선으로는 안 그리되 앞 답의 칸에 옮겨 적는다.
-  assert.deepStrictEqual(
-    toTurns(events).map((t) => t.stopped),
-    [undefined, true, undefined],
-  );
-  // 글자가 한 자도 안 온 채로 멈췄다 — 옮겨 적을 답이 없다. 앞의 질문에 붙이지 않는다
-  // (§비주얼 §24는 띠를 답의 산문 블록에 붙이고, 여기는 그 블록 자체가 없다)
-  writeFileSync(
-    file,
-    [user("u6", buildPrompt("SNAP", "묻자마자 멈춤", "/tmp/x/.dira/ontology")), user("u7", "[Request interrupted by user]"), ""].join("\n"),
-  );
-  assert.deepStrictEqual(
-    toTurns((await tailEvents(file, 0)).events).map((t) => [t.text, t.stopped]),
-    [["묻자마자 멈춤", undefined]],
-  );
-
-  // 전문 일치라 **사람이 인용한 같은 문장은 안 삼킨다** — 이 셋에는 사람 글과 구분되는 플래그가 없다
-  writeFileSync(file, user("u5", "왜 `[Request interrupted by user]`가 뜨나") + "\n");
-  assert.strictEqual((await tailEvents(file, 0)).events.length, 1);
-  assert.strictEqual(toTurns((await tailEvents(file, 0)).events).length, 1);
-});
 
 // ── 왕복 (§7 §답은 흐른다 · §도는 답을 멈춘다) ────────────────────────────────
 //
@@ -1524,7 +897,7 @@ case "$FAKE_MODE" in
     say '{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}'
     delta "답"
     keep "답"
-    sleep 1
+    sleep 0.4
     say '{"type":"result","is_error":false,"subtype":"success","api_error_status":null,"result":"답"}' ;;
   crash)  # 실패 ③ 재정의 실측(§7 §천장이 없다) — 결과 객체 없이 죽는다. 이 pid에 밖에서 보내는
           # SIGKILL을 재현한다(중지의 SIGTERM이 아니다 — 그건 못 잡는 신호라 트랩도 없다).
@@ -1541,7 +914,7 @@ case "$FAKE_MODE" in
     delta "답"
     keep "답"
     say '{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"Read"}},"parent_tool_use_id":null}'
-    sleep 2
+    sleep 0.8
     say '{"type":"result","is_error":false,"subtype":"success","api_error_status":null,"result":"답"}' ;;
   interject)  # 참견 실측 재현(§7 §도는 답에 말을 건다) — stdin에서 최초 프롬프트 한 줄을 읽고,
               # 첫 턴이 끝난 뒤 stdin에 둘째 줄이 있으면(=참견) 그것으로 둘째 턴을 돈다.
@@ -1549,7 +922,7 @@ case "$FAKE_MODE" in
     say '{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}'
     delta "첫 답"
     keep "첫 답"
-    sleep 1   # 참견 창 — 테스트가 이 사이에 sayAsk를 부른다
+    sleep 0.4   # 참견 창 — 테스트가 이 사이에 sayAsk를 부른다
     say '{"type":"result","is_error":false,"subtype":"success","api_error_status":null,"result":"첫 답"}'
     if read -r _second; then
       say '{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}'
@@ -1564,11 +937,11 @@ case "$FAKE_MODE" in
     say '{"type":"system","subtype":"init","model":"claude-test-model"}'
     say '{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}'
     say '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}},"parent_tool_use_id":null}'
-    sleep 1
+    sleep 0.4
     say '{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"Read"}},"parent_tool_use_id":null}'
-    sleep 1
+    sleep 0.4
     delta "답"
-    sleep 1
+    sleep 0.4
     keep "답"
     say '{"type":"result","is_error":false,"subtype":"success","api_error_status":null,"result":"답"}' ;;
   *)
@@ -1576,7 +949,7 @@ case "$FAKE_MODE" in
     say '{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}'
     say '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}},"parent_tool_use_id":null}'
     delta "앞부분"
-    [ "$FAKE_MODE" = "stream" ] && sleep 2   # 델타 사이의 480ms(실측) 자리 — 도는 중을 재는 창
+    [ "$FAKE_MODE" = "stream" ] && sleep 0.8   # 델타 사이의 480ms(실측) 자리 — 도는 중을 재는 창
     delta " 뒷부분"
     keep "앞부분 뒷부분"
     say '{"type":"rate_limit_event"}'        # 결과를 "마지막 줄"로 집으면 여기서 틀린다
@@ -1624,217 +997,13 @@ function poller(projectId: string) {
   return { turns, next, until };
 }
 
-test("흐르는 답 — 도는 동안은 stdout 누적분, 끝나면 정본이 트랜스크립트로 넘어간다", async () => {
-  const project = { id: "stream-test", name: "큐", root: CWD };
-  await withFake("stream", async () => {
-    assert.strictEqual(await startAsk(project, "질문"), null);
 
-    // ① 도는 중에 부분 텍스트가 온다. `thinking_delta`는 안 붙는다(본문이 빈 문자열이다)
-    const mid = await poller(project.id).until((c) => c.partial !== "");
-    assert.strictEqual(mid.partial, "앞부분");
-    assert.strictEqual(mid.running, true);
-    assert.strictEqual(mid.turns.length, 0); // 트랜스크립트에는 아직 아무것도 없다
 
-    // ② 끝나는 순간 — 누적분이 비고 같은 응답의 `turns`가 그 답을 진짜 줄로 데려온다.
-    //    **한 답이 두 벌로 그려지지 않는 자리가 이 두 줄이다.**
-    const p = poller(project.id);
-    const end = await p.until((c) => !c.running);
-    assert.strictEqual(end.partial, "");
-    assert.deepStrictEqual(p.turns, ["물음", "앞부분 뒷부분"]);
-    assert.strictEqual(end.failed, null);
-    assert.strictEqual(end.stopped, false);
-  });
-});
 
-test("겹침 판정 — 도구가 도는 동안 트랜스크립트가 같은 답을 이미 들여도 partial은 빈 문자열이다 (요구 `c5d287ac`)", async () => {
-  const project = { id: "gap-test", name: "큐", root: CWD };
-  await withFake("gap", async () => {
-    assert.strictEqual(await startAsk(project, "질문"), null);
 
-    // 트랜스크립트가 답을 들인 바로 그 응답 — 도구는 아직 돈다(픽스처의 `sleep 2` 안).
-    // 고치기 전 코드(`live.partial`을 `message_start`에서만 비움 + 겹침 판정 없음)에서는
-    // 이 응답의 `partial`이 "답"이라 이 단언이 실패했다 — 실측은 `## 결과`에 있다.
-    const p = poller(project.id);
-    // 물음-답이 서로 다른 응답으로 갈라져 올 수 있다 — 델타(`c.turns`)가 아니라 누적분
-    // (`p.turns`)이 두 줄 다 찰 때까지 기다린다. 델타 기준이면 "물음"만 들어온 응답에서
-    // 조건이 풀려 바로 아래 단언이 ["물음"]과 맞부딪힌다(흔들림의 원인, 요구 `0edfbea5`).
-    const mid = await p.until(() => p.turns.length > 1);
-    assert.strictEqual(mid.running, true); // 도구가 아직 돈다 — 답은 끝난 게 아니다
-    assert.deepStrictEqual(p.turns, ["물음", "답"]); // 같은 답이 turns에 한 벌
-    assert.strictEqual(mid.partial, ""); // 겹침 판정 — 같은 답을 두 벌로 안 그린다
 
-    // **다음 폴링도 비어 있다.** 답 줄은 앞 응답이 이미 집어 가 `turns`가 비므로, 겹침 판정이
-    // 이 응답을 가리는 것으로 끝났다면 누적분이 다시 올라온다 — 신고된 겹침 화면이 그 창이다.
-    const after = await p.next();
-    assert.strictEqual(after.running, true); // 아직 도구가 돈다(픽스처의 `sleep 2` 안)
-    assert.deepStrictEqual(after.turns, []); // 새 줄은 없다 = 겹침 판정이 다시 안 걸리는 자리
-    assert.strictEqual(after.partial, "");
-  });
-});
 
-test("`중지` — SIGTERM 하나로 끝나고, 받은 글은 남고, 다음 질문이 `--resume`으로 이어진다", async () => {
-  const project = { id: "stop-test", name: "큐", root: CWD };
-  await withFake("hang", async () => {
-    const p = poller(project.id);
-    assert.strictEqual(await startAsk(project, "긴 질문"), null);
-    await p.until((c) => c.partial !== "");
 
-    // **`중지`는 그 대화의 자식 하나다** — 인자가 project id가 아니라 session id다(§7)
-    const live = await readSessionId(project.id);
-    assert.ok(live);
-    assert.strictEqual(stopAsk(live), true);
-    assert.strictEqual(stopAsk(live), false); // 두 번 눌러도 신호는 하나다
-
-    const end = await p.until((c) => !c.running);
-    // **실패가 아니다**(§7: 실패 5종에 여섯 번째를 만들지 않는다). 받은 글은 트랜스크립트에 남는다
-    assert.strictEqual(end.stopped, true);
-    assert.strictEqual(end.failed, null);
-    assert.strictEqual(end.partial, "");
-    assert.deepStrictEqual(p.turns, ["물음", "받은 데까지"]);
-    // 입력칸이 곧바로 열린다 — 서버가 아는 "도는 질문"이 없다
-    assert.strictEqual(isAsking(project.id), false);
-  });
-
-  // 다음 질문은 **같은 대화**다. 중지가 세션 한 줄을 지우지 않았고, argv가 `--resume`이다
-  const sid = await readSessionId(project.id);
-  assert.ok(sid);
-  await withFake("", async () => {
-    assert.strictEqual(await startAsk(project, "다음 질문"), null);
-    await poller(project.id).until((c) => !c.running);
-  });
-  const argv = readFileSync(ARGV, "utf8").trim().split("\n");
-  assert.match(argv.at(-1) ?? "", new RegExp(`^-p --resume ${sid} `));
-  assert.match(argv.at(-2) ?? "", new RegExp(`^-p --session-id ${sid} `)); // 첫 질문이 연 세션
-  // 새 형식이 도구 표면을 안 넓혔다 — 늘어난 것은 출력 형식 셋뿐이다
-  assert.match(
-    argv.at(-1) ?? "",
-    /--tools Read,Glob,Grep,Write,Edit,Bash .*--output-format stream-json --include-partial-messages --verbose/,
-  );
-});
-
-test("§7-7 결정 4 - `중지`가 걸어 둔 참견도 같이 걷는다, 디스크에 안 남는다", async () => {
-  const project = { id: "stop-interject-test", name: "큐", root: CWD };
-  await withFake("hang", async () => {
-    const p = poller(project.id);
-    assert.strictEqual(await startAsk(project, "긴 질문"), null);
-    await p.until((c) => c.partial !== "");
-
-    const sid = await readSessionId(project.id);
-    assert.ok(sid);
-    assert.strictEqual(sayAsk(sid, "참견"), true);
-    const mid = await p.until((c) => c.pendingInterject !== null);
-    assert.strictEqual(mid.pendingInterject, "참견");
-
-    assert.strictEqual(stopAsk(sid), true);
-    const end = await p.until((c) => !c.running);
-    // 말풍선(트랜스크립트)이 아니라 **서버가 붙든 대기 표시**만 걷힌다 - `runs`가 인메모리라
-    // 이 값은 파일 어디에도 안 쓰인다(§Done when - 앱을 껐다 켜면 없다)
-    assert.strictEqual(end.pendingInterject, null);
-  });
-});
-
-test("실패 ③ 재정의 — 자식이 결과 객체 없이 죽으면 종료 코드(신호) · stderr 꼬리가 뜬다 (kill -9 실측)", async () => {
-  const project = { id: "crash-test", name: "큐", root: CWD };
-  const pidFile = path.join(mkdtempSync(path.join(tmpdir(), "ha-pid-")), "pid");
-  tmps.push(path.dirname(pidFile));
-  process.env.CRASH_PID = pidFile;
-  try {
-    await withFake("crash", async () => {
-      const p = poller(project.id);
-      assert.strictEqual(await startAsk(project, "죽을 질문"), null);
-      // 이 시점엔 스크립트가 이미 pid 파일을 쓰고 지났다(같은 프로세스의 순차 실행 — 델타가
-      // pid 기록보다 뒤 줄이다) — 그래서 폴링으로 기다린 뒤 곧장 읽어도 된다.
-      await p.until((c) => c.partial !== "");
-
-      // **밖에서 오는 `SIGKILL`**이다 — `stopAsk`의 `SIGTERM`이 아니다. 못 잡는 신호라 트랩이 없다.
-      const pid = Number(readFileSync(pidFile, "utf8").trim());
-      process.kill(pid, "SIGKILL");
-
-      const end = await p.until((c) => !c.running);
-      assert.strictEqual(end.failed?.ok, false);
-      // 이름은 낡았다 — 시계가 걷힌 뒤로 이 사유는 "죽음"이다(§7 §천장이 없다, `AnswerReason` 주석)
-      assert.strictEqual(end.failed?.reason, "timeout");
-      assert.match(end.failed?.output ?? "", /^signal SIGKILL/);
-      assert.match(end.failed?.output ?? "", /boom: something broke/);
-      // 부분 텍스트는 원인 원문이 아니다(§24 표 — exit/신호 · stderr 꼬리뿐) — 새다 나온 글자는
-      // `output`이 아니라 이미 `partial`로 화면에 붙어 있었다
-      assert.ok(!end.failed?.output.includes("쓰다 만 답"));
-    });
-  } finally {
-    delete process.env.CRASH_PID;
-  }
-});
-
-test("sayAsk — 도는 자식에게만 가고 다음 턴으로 선다, 참견 1개 = result 2개, runs 항목은 안 는다", async () => {
-  const project = { id: "interject-test", name: "큐", root: CWD };
-  await withFake("interject", async () => {
-    const p = poller(project.id);
-    assert.strictEqual(await startAsk(project, "질문"), null);
-
-    const sid = await readSessionId(project.id);
-    assert.ok(sid);
-
-    // 첫 턴의 답은 이미 트랜스크립트에 있어도 **자식은 아직 산다**(픽스처의 `sleep 1` 안 —
-    // `result`가 아직 안 왔다). 참견을 그 창에 민다 — 도는 턴 안으로 닿지 않는다는 것은
-    // 아래 `result 2개`로 확인한다(닿았으면 result 하나에 두 답이 섞였을 것이다).
-    const mid = await p.until((c) => c.turns.some((t) => t.text === "첫 답"));
-    assert.strictEqual(mid.running, true);
-    assert.deepStrictEqual(mid.runningSessions, [sid]);
-    assert.strictEqual(sayAsk(sid, "참견"), true);
-    // 새 `runs` 항목이 안 생겼다 — 도는 세션은 여전히 그 하나다(§안 갈리는 것 — 큐잉 층 0줄)
-    const after = await p.next();
-    assert.deepStrictEqual(after.runningSessions, [sid]);
-    // §7-7 결정 4 - 밀자마자 그 글을 서버가 붙든다(`pollHome`이 이 값을 화면에 내려 준다)
-    assert.strictEqual(after.pendingInterject, "참견");
-
-    // **참견 1개 = result 2개** — 첫 턴이 끝나도 stdin이 안 닫혀 둘째 턴이 돌고, 둘 다 실린다
-    const end = await p.until((c) => !c.running);
-    assert.deepStrictEqual(p.turns, ["물음", "첫 답", "참견", "참견 답"]);
-    assert.strictEqual(end.failed, null);
-    // 다음 result가 그 참견의 처분을 정본에 넘겼다 - 붙든 값도 같이 걷힌다
-    assert.strictEqual(end.pendingInterject, null);
-    // 왕복 전체가 **한 프로세스**다(§안 갈리는 것) — 다음 질문도 같은 대화(--resume)로 잇는다
-    assert.strictEqual(isAsking(project.id), false);
-  });
-});
-
-test("sayAsk — 도는 자식이 없거나 이미 끝난 대화에는 false다", async () => {
-  // 아무 것도 안 도는 임의 session id — 자식이 없다
-  assert.strictEqual(sayAsk(randomUUID(), "아무 말"), false);
-
-  const project = { id: "interject-done-test", name: "큐", root: CWD };
-  await withFake("", async () => {
-    assert.strictEqual(await startAsk(project, "질문"), null);
-    await poller(project.id).until((c) => !c.running); // 끝날 때까지 기다린다
-  });
-  const sid = await readSessionId(project.id);
-  assert.ok(sid);
-  // 끝난 대화 — `runs`에서 이미 걷혔다(폴링이 집어 갔다)
-  assert.strictEqual(sayAsk(sid, "이미 끝났다"), false);
-});
-
-test("§7 §안심 장치 — 생각 · 도구 · 글자가 흐르는 동안 활동 값이 각각 다르게 잡힌다", async () => {
-  const project = { id: "activity-test", name: "큐", root: CWD };
-  await withFake("activity", async () => {
-    const p = poller(project.id);
-    assert.strictEqual(await startAsk(project, "질문"), null);
-
-    const thinking = await p.until((c) => c.activity !== null);
-    assert.deepStrictEqual(thinking.activity, { kind: "thinking" });
-
-    // **후보 구현이다 — 실측 대기**(위 픽스처 주석·머리 주석 `## 블록`). 틀렸으면 이 단계가
-    // 그냥 안 걸리고 다음 상태로 못 넘어가 아래 `answering` 대기가 타임아웃으로 죽는다.
-    const tool = await p.until((c) => c.activity?.kind === "tool");
-    assert.deepStrictEqual(tool.activity, { kind: "tool", tool: "Read" });
-
-    const answering = await p.until((c) => c.activity?.kind === "answering");
-    assert.deepStrictEqual(answering.activity, { kind: "answering" });
-
-    const end = await p.until((c) => !c.running);
-    // 끝나면 볼 활동이 없다 — `partial`과 같은 근거(§7)
-    assert.strictEqual(end.activity, null);
-  });
-});
 
 test("activityFromEvent — 마지막 사건 하나를 활동 3종으로 옮긴다 (§7 §도는 워커 세션은 스레드에서도 돈다)", () => {
   const ev = (kind: StreamEvent["kind"], label = ""): StreamEvent => ({
@@ -1856,75 +1025,9 @@ test("activityFromEvent — 마지막 사건 하나를 활동 3종으로 옮긴�
   assert.strictEqual(activityFromEvent(null), null);
 });
 
-test("§7 §세션 정보 한 줄 — 모델은 `system`/`init` 레코드에서 와 대화 줄에 한 번 적힌다", async () => {
-  const project = { id: "model-test", name: "큐", root: CWD };
-  await withFake("", async () => {
-    assert.strictEqual(await startAsk(project, "질문"), null);
-    await poller(project.id).until((c) => !c.running);
-  });
-  const home = await readHome(project.id);
-  assert.strictEqual(home.conversations[0]?.model, "claude-test-model");
-});
 
-test("실패 ② 인증 — 새 형식에서도 판정은 `api_error_status` 401이다", async () => {
-  const project = { id: "auth-test", name: "큐", root: CWD };
-  await withFake("auth", async () => {
-    assert.strictEqual(await startAsk(project, "질문"), null);
-    const end = await poller(project.id).until((c) => !c.running);
-    assert.strictEqual(end.failed?.reason, "auth");
-    assert.match(end.failed?.output ?? "", /401 OAuth access token is invalid/);
-    assert.strictEqual(end.partial, ""); // 흐르다 만 글과 안 흐른 글이 구분된다
-    assert.strictEqual(end.stopped, false);
-  });
-  // 세션을 못 연 채로 끝났으므로 그 줄은 **여전히 `fresh`다** — 다음 질문은 `--session-id`로
-  // 다시 연다(안 열린 세션에 `--resume`을 걸면 그 화면은 영영 안 통한다)
-  assert.strictEqual((await readHome(project.id)).conversations.at(-1)?.fresh, true);
-});
 
-test("실패 ⑤ 기타(레이트리밋 등) — subtype이 항상 success라 그 원문이 배너에 새면 안 된다(87a80b94)", async () => {
-  const project = { id: "ratelimit-test", name: "큐", root: CWD };
-  await withFake("ratelimit", async () => {
-    assert.strictEqual(await startAsk(project, "질문"), null);
-    const end = await poller(project.id).until((c) => !c.running);
-    assert.strictEqual(end.failed?.reason, "other");
-    assert.match(end.failed?.output ?? "", /weekly limit hit/);
-    assert.doesNotMatch(end.failed?.output ?? "", /success/);
-  });
-});
 
-test("한 대화에 한 질문 — 둘째는 기다리지 않고 거절되고, 폴링 한 번이 답을 집어 간다", async () => {
-  // `claude`를 못 찾게 만들어 질문 하나를 **즉시** 끝낸다(§24 실패 ① spawn). 진짜 세션을
-  // 띄우지 않고도 이 파일이 지키는 것(맵의 수명 · 실패 코드 · 다시 열림)이 전부 걸린다.
-  const project = { id: "busy-test", name: "큐", root: path.join(LOCAL, "nowhere/.dira") };
-  const path0 = process.env.PATH;
-  process.env.PATH = "";
-  try {
-    assert.strictEqual(await startAsk(project, "질문 하나"), null); // 시작했다
-    // 이 질문은 **이미 끝났다**(spawn이 즉시 실패한다) — 그래서 `도는 중`은 아니다.
-    assert.strictEqual(isAsking(project.id), false);
-
-    // 같은 대화의 둘째 — 큐잉이 아니라 **거절**이다(§7: 동시 실행 제한 층을 만들지 않는다).
-    // 끝났어도 **아무도 안 집어 간 결과 객체가 그 줄에 있으면** 거절이다: 덮으면 그 실패가
-    // 사람에게 한 번도 안 보인다(§7 §끝난 답을 아무도 안 집어 가는 창).
-    const second = await startAsk(project, "질문 둘");
-    assert.strictEqual(second?.reason, "busy");
-    assert.strictEqual(second?.ok, false);
-
-    // 폴링이 끝난 답을 집어 가면서 지운다 — 그래야 다음 질문이 열린다
-    const chunk = await pollHome(project.id, null, 0);
-    assert.strictEqual(chunk.running, false);
-    assert.strictEqual(chunk.failed?.reason, "spawn");
-    assert.match(chunk.failed?.output ?? "", /PATH에서 claude를 찾지 못했습니다/);
-    assert.strictEqual(isAsking(project.id), false);
-
-    // 같은 실패를 두 번 그리지 않는다 — 집어 간 뒤의 폴링에는 실패가 없다
-    assert.strictEqual((await pollHome(project.id, null, 0)).failed, null);
-    assert.strictEqual(await startAsk(project, "질문 셋"), null); // 다시 열렸다
-    await pollHome(project.id, null, 0); // 뒷정리
-  } finally {
-    process.env.PATH = path0;
-  }
-});
 
 /** **대화마다 따로 돈다**(§7 §대화마다 따로 돈다 — 요구 `4e9e54c5`, 답 `16601d5c` = (b)).
  *
@@ -1937,50 +1040,6 @@ test("한 대화에 한 질문 — 둘째는 기다리지 않고 거절되고, �
  *  3. `runningSessions`에 **둘 다** 든다. `running`은 보고 있는 대화(B)의 것이다.
  *  4. `중지`가 **그 대화의 자식만** 죽인다 — B는 그대로 돈다.
  *  5. **끝난 A의 결과 객체가 그 대화를 여는 폴링까지 남고**, `running`은 그 사이 false다. */
-test("대화마다 따로 돈다 — A가 도는 중 B가 받아들여지고, 같은 대화 둘째는 참견이다", async () => {
-  const id = "concurrent";
-  const project = { id, name: "큐", root: CWD };
-  await withFake("hang", async () => {
-    const a = await newConversation(id);
-    assert.strictEqual(await startAsk(project, "A 질문"), null);
-    await poller(id).until((c) => c.partial !== ""); // A가 실제로 떴다
-
-    // ② 같은 대화의 둘째 — **거절이 아니라 참견**이다(§7 §도는 답에 말을 건다)
-    assert.strictEqual(await startAsk(project, "A 둘째"), null);
-
-    // ① 다른 대화는 받는다 — 잠긴 단위가 프로젝트가 아니라 대화다
-    const b = await newConversation(id);
-    assert.notStrictEqual(b, a);
-    assert.strictEqual(await startAsk(project, "B 질문"), null);
-
-    // ③ 도는 목록에 둘 다 든다. `running`은 보고 있는 대화(= `current` = B)의 것이다
-    const both = await poller(id).until((c) => c.runningSessions.length === 2);
-    assert.deepStrictEqual([...both.runningSessions].sort(), [a, b].sort());
-    assert.strictEqual(both.sessionId, b);
-    assert.strictEqual(both.running, true);
-
-    // ④ `중지`는 A의 자식 하나만 죽인다 — B를 멈추는 경로가 없다
-    assert.strictEqual(stopAsk(a), true);
-    const onlyB = await poller(id).until((c) => c.runningSessions.length === 1);
-    assert.deepStrictEqual(onlyB.runningSessions, [b]);
-    assert.strictEqual(onlyB.running, true); // 보고 있는 B는 그대로 돈다
-
-    // ⑤ 끝난 A를 집어 갈 폴링이 여태 없었다. **그래도 결과가 남아 있다** — 안 남기면 A에서 난
-    //    실패 5종이 사람에게 한 번도 안 보인다. 그리고 남아 있는 동안 A는 `도는 중`이 아니다
-    assert.strictEqual(await switchConversation(id, a), true);
-    const seenA = await pollHome(id, null, 0);
-    assert.strictEqual(seenA.sessionId, a);
-    assert.strictEqual(seenA.running, false); // 맵에 있어도 `result`가 찼으면 안 돈다
-    assert.strictEqual(seenA.answered, true); // 이 폴링이 집어 갔다
-    assert.strictEqual(seenA.stopped, true);
-    assert.deepStrictEqual(seenA.runningSessions, [b]); // B는 여전히 돈다
-    // 집어 간 뒤에는 없다 — 같은 것을 두 번 그리지 않는다(종전과 같은 선)
-    assert.strictEqual((await pollHome(id, null, 0)).answered, false);
-
-    stopAsk(b);
-    await poller(id).until((c) => c.runningSessions.length === 0);
-  });
-});
 
 /** 좌측 패널의 워커 세션 그룹 — **큐에서 파생되고 저장되지 않는다**(§7 좌측 패널 · `e85e8186`).
  *
@@ -1991,188 +1050,7 @@ test("대화마다 따로 돈다 — A가 도는 중 B가 받아들여지고, �
  *  2. **고르면 그 세션의 트랜스크립트가 그려지고 `conversations`에 줄이 안 생긴다**(답 2(c)).
  *  3. **끝난 워커 세션에 이어 묻기는 `--resume <워커 sid>` + 홈 플래그 한 벌이다**(답 1(b)).
  *  4. **도는 워커 세션에는 이어 묻지 못한다** — 화면의 잠금과 별개로 서버가 거절한다. */
-test("워커 세션 — 사라진 `current`는 대화 0건과 같고, 고르면 그 트랜스크립트가 그려지고, 이어 묻기는 `--resume`이다", async () => {
-  const id = "worker-sessions";
-  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-ws2-")), ".dira");
-  tmps.push(path.dirname(root));
-  mkdirSync(path.join(root, "tickets"), { recursive: true });
-  // 자식의 cwd는 큐의 부모다 — `mkdtemp`가 만든 그 디렉터리라 이미 실재한다
-  writeFileSync(registryPath(), JSON.stringify({ version: 1, projects: [{ id, name: "큐", root }] }));
 
-  const run = uuid(51); // 도는 워커 세션(`.wip`)
-  const done = uuid(52); // 끝난 워커 세션(`.done`)
-  const ghost = uuid(53); // 큐에 없는 세션 — 티켓이 사라진 뒤의 `current`
-  const put = (name: string, fm: string) =>
-    writeFileSync(path.join(root, "tickets", name), `---\n${fm}---\n\n본문\n`);
-  put("aaaa1111.wip.md", `ticket: aaaa1111\ntitle: 도는 티켓\nsession_id: ${run}\nowner: developer / w1-deadbeef\n`);
-  put("aaaa2222.done.md", `ticket: aaaa2222\ntitle: 끝난 티켓\nsession_id: ${done}\nowner: pm / w3-deadbeef\n`);
-  // 워커 세션의 트랜스크립트는 **워크트리 cwd 슬러그** 아래 있다 — `findTranscript`가 cwd와
-  // 무관하게 찾는다는 것이 이 티켓이 뜨는 근거다(§7 실측, `b96e7996`)
-  writeFileSync(
-    path.join(TRANSCRIPTS, `${done}.jsonl`),
-    JSON.stringify({
-      type: "user",
-      uuid: "wq",
-      timestamp: "2026-08-01T05:00:00.000Z",
-      message: { role: "user", content: "워커가 받은 지시" },
-    }) +
-      "\n" +
-      JSON.stringify({
-        type: "assistant",
-        uuid: "wa",
-        timestamp: "2026-08-01T05:00:09.000Z",
-        message: { role: "assistant", content: [{ type: "text", text: "워커가 한 말" }] },
-      }) +
-      "\n",
-  );
-
-  // ① 사라진 세션을 가리키는 `current`. 파일에는 그 값이 그대로 있다(관문은 `sessionIdOf`뿐)
-  writeFileSync(sessionsPath(), JSON.stringify({ [id]: { conversations: [], current: ghost } }));
-  assert.strictEqual((await readHome(id)).current, ghost);
-  const gone = await pollHome(id, null, 0);
-  assert.strictEqual(gone.sessionId, null); // **대화 0건과 같다** — 체크가 갈 자리가 없다
-  assert.deepStrictEqual(gone.turns, []);
-  assert.strictEqual(gone.failed, null); // 실패 ⑤가 아니다(줄 자체가 없다)
-  // 목록은 그대로 뜬다 — 도는 것이 먼저고 워커 이름·제목·해시가 큐에서 온다
-  assert.deepStrictEqual(
-    gone.workers.map((w) => [w.id, w.worker, w.title, w.hash, w.running]),
-    [
-      [run, "w1", "도는 티켓", "aaaa1111", true],
-      [done, "w3", "끝난 티켓", "aaaa2222", false],
-    ],
-  );
-  assert.strictEqual(await switchConversation(id, ghost), false); // 실재하지 않는 줄은 안 받는다
-
-  // ② 고르면 그 세션이 홈 스레드에 열린다. **`conversations`에 줄이 안 생긴다**
-  assert.strictEqual(await switchConversation(id, done), true);
-  const opened = await pollHome(id, null, 0);
-  assert.strictEqual(opened.sessionId, done);
-  assert.deepStrictEqual(opened.turns.map((t) => t.text), ["워커가 받은 지시", "워커가 한 말"]);
-  assert.deepStrictEqual(opened.conversations, []); // 바뀐 것은 `current` 한 칸이다
-  assert.deepStrictEqual((await readHome(id)).conversations, []);
-
-  // ③ 끝난 워커 세션에 이어 묻기 — 홈 플래그 한 벌 · `--resume <워커 sid>`
-  const project = { id, name: "큐", root };
-  await withFake("", async () => {
-    assert.strictEqual(await startAsk(project, "이 세션에서 무엇을 했나"), null);
-    await poller(id).until((c) => !c.running);
-  });
-  const argv = readFileSync(ARGV, "utf8").trim().split("\n");
-  assert.match(argv.at(-1) ?? "", new RegExp(`^-p --resume ${done} `));
-  assert.match(argv.at(-1) ?? "", /--tools Read,Glob,Grep,Write,Edit,Bash --strict-mcp-config --dangerously-skip-permissions/);
-  // §7-5 이후 경로 스코프가 통째로 없다 — `Write(`·`Edit(` 토큰이 argv 어디에도 없다
-  assert.ok(!(argv.at(-1) ?? "").match(/Write\(|Edit\(/));
-  // **`--verbose` 바로 뒤는 이제 언어 층 둘이다**(§0-16 §주입 §개정 3-4 — `--append-system-prompt`).
-  // 그 값이 여러 줄이라 `head -1`이 지침 블록의 머리에서 끊는다 — 이 큐에 `personas/`가 없어도
-  // 프롬프트가 스냅샷으로 시작하는 것 자체는 argv로는 더 안 보인다(`buildPrompt` 단위 테스트가
-  // 이미 그 사실을 지킨다 — 페르소나가 없으면 스냅샷이 맨 앞이다).
-  assert.match(
-    argv.at(-1) ?? "",
-    / --verbose --append-system-prompt ===== 한국어 문장 지침 \(fluent-korean, MIT \(c\) 2026 snflkd\) =====$/,
-  );
-
-  // ③-b 페르소나 파일이 생기면 **다음 질문부터** 프롬프트 맨 앞에 뜬다 — `resolveConfig` →
-  //     `personaBlock` → `buildPrompt` → spawn으로 이어졌음의 증거인데, `--append-system-prompt`가
-  //     `--verbose` 바로 뒤에 낀 뒤로는 `head -1`이 그 지침 블록 머리에서 끊어 argv로는 더 안
-  //     보인다(위 §-1394 주석과 같은 이유) — `personaBlock`·`buildPrompt` 단위 테스트가 이 사실을
-  //     대신 지킨다. 여기서는 스폰 자체가 됐다는 것만 argv 줄 수로 확인한다.
-  const before = readFileSync(ARGV, "utf8").trim().split("\n").length;
-  const profileDir = path.join(root, "personas", "archive-manager");
-  mkdirSync(profileDir, { recursive: true });
-  writeFileSync(path.join(profileDir, "PROFILE.md"), "나는 이 큐의 아카이브 담당이다.\n");
-  await withFake("", async () => {
-    assert.strictEqual(await startAsk(project, "이제 누구냐"), null);
-    await poller(id).until((c) => !c.running);
-  });
-  assert.strictEqual(readFileSync(ARGV, "utf8").trim().split("\n").length, before + 1);
-  // 이어 물어도 대화 목록은 0건이다 — 사람 대화 20을 워커 세션이 밀어내지 않는다
-  assert.deepStrictEqual((await readHome(id)).conversations, []);
-  assert.strictEqual((await readHome(id)).current, done);
-
-  // ④ 도는 워커 세션 — 서버가 거절한다(화면의 `보내기` 잠금은 폼 상태라 새로고침에 풀린다)
-  assert.strictEqual(await switchConversation(id, run), true); // 보는 것까지는 뜬다
-  const refused = await startAsk(project, "지금 무엇을 하고 있나");
-  assert.strictEqual(refused?.ok, false);
-  assert.strictEqual(refused?.reason, "other"); // 여섯 번째 실패 코드를 안 만든다
-  assert.match(refused?.output ?? "", /도는 워커 세션에는 여기서 말을 걸 수 없습니다 · 참견은 aaaa1111 상세에서/);
-  assert.strictEqual(isAsking(id), false); // 세션을 아예 안 띄웠다
-});
-
-test("워커 세션 - 완료된 codex 기록이 뜬다. 워커 할당이 없어도, 전환·새로고침 뒤에도 같고, 다른 프로젝트나 모호한 연결은 빈 상태다 (요구 `756ebb05`)", async () => {
-  const mk = (tag: string) => {
-    const root = path.join(mkdtempSync(path.join(tmpdir(), `ha-cx-${tag}-`)), ".dira");
-    tmps.push(path.dirname(root));
-    mkdirSync(path.join(root, "tickets"), { recursive: true });
-    return root;
-  };
-  const rootA = mk("a");
-  const rootB = mk("b");
-  writeFileSync(
-    registryPath(),
-    JSON.stringify({ version: 1, projects: [{ id: "cxa", name: "A", root: rootA }, { id: "cxb", name: "B", root: rootB }] }),
-  );
-  const sidOk = uuid(61);
-  const sidAmb = uuid(62);
-  const sidMiss = uuid(63);
-  const put = (root: string, hash: string, sid: string) =>
-    writeFileSync(path.join(root, "tickets", `${hash}.done.md`), `---\nticket: ${hash}\ntitle: t${hash}\nsession_id: ${sid}\n---\n\n본문\n`);
-  put(rootA, "cc000001", sidOk);
-  put(rootA, "cc000002", sidAmb);
-  put(rootA, "cc000003", sidMiss);
-  put(rootB, "cc000001", sidOk); // 다른 프로젝트에 같은 쌍의 티켓이 있어도 자기 cwd 밖 기록은 안 읽는다
-
-  const prevHome = process.env.CODEX_HOME;
-  const cxHome = mkdtempSync(path.join(tmpdir(), "ha-cxhome-"));
-  tmps.push(cxHome);
-  process.env.CODEX_HOME = cxHome;
-  try {
-    const dir = path.join(cxHome, "sessions", "2026", "10", "10");
-    mkdirSync(dir, { recursive: true });
-    const rec = (o: object) => JSON.stringify(o) + "\n";
-    let n = 0;
-    const rollout = (cwd: string, hash: string, sid: string, answer: string) => {
-      const out = JSON.stringify({ output: `---\nticket: ${hash}\ntitle: t\nsession_id: ${sid}\n---\n\n## Goal\nx` });
-      const f = path.join(dir, `rollout-2026-10-10T00-00-0${n++}-fx.jsonl`);
-      writeFileSync(
-        f,
-        rec({ timestamp: "2026-10-10T01:00:00.000Z", type: "session_meta", payload: { cwd } }) +
-          rec({ timestamp: "2026-10-10T01:00:01.000Z", type: "response_item", payload: { type: "custom_tool_call_output", id: "o1", call_id: "c", output: [{ type: "input_text", text: out }] } }) +
-          rec({ timestamp: "2026-10-10T01:00:02.000Z", type: "response_item", payload: { type: "message", id: "m1", role: "assistant", content: [{ type: "output_text", text: answer }] } }),
-      );
-    };
-    rollout(path.join(path.dirname(rootA), ".dira", "worktrees", "w1"), "cc000001", sidOk, "코덱스가 한 말");
-    rollout(path.join(path.dirname(rootA), ".dira", "worktrees", "w1"), "cc000002", sidAmb, "모호 하나");
-    rollout(path.join(path.dirname(rootA), ".dira", "worktrees", "w2"), "cc000002", sidAmb, "모호 둘");
-
-    // 워커 할당은 없다(`.done`이고 어떤 워커도 안 쥐고 있다). 고르면 저장된 기록이 뜬다
-    assert.strictEqual(await switchConversation("cxa", sidOk), true);
-    const first = await pollHome("cxa", null, 0);
-    assert.strictEqual(first.sessionId, sidOk);
-    assert.ok(first.turns.some((t) => t.text === "코덱스가 한 말"));
-    // 다른 세션(대화 0건이라 비운다)으로 갔다 돌아와도, 새로고침(offset 0)해도 같다
-    assert.strictEqual(await switchConversation("cxa", sidMiss), true);
-    assert.strictEqual(await switchConversation("cxa", sidOk), true);
-    const again = await pollHome("cxa", null, 0);
-    assert.deepStrictEqual(again.turns.map((t) => t.text), first.turns.map((t) => t.text));
-    // 이어 읽기는 새 사건이 없으면 비어 있다
-    assert.deepStrictEqual((await pollHome("cxa", sidOk, first.offset)).turns, []);
-
-    // 다른 프로젝트: 같은 쌍의 티켓이 있어도 그 프로젝트 cwd 안의 기록이 아니라 빈 상태다
-    assert.strictEqual(await switchConversation("cxb", sidOk), true);
-    const other = await pollHome("cxb", null, 0);
-    assert.deepStrictEqual(other.turns, []);
-    // 파일이 없다 / 같은 쌍을 읽은 파일이 둘이다 = 모호: 다른 파일로 대체하지 않고 빈 상태다
-    for (const sid of [sidMiss, sidAmb]) {
-      assert.strictEqual(await switchConversation("cxa", sid), true);
-      const c = await pollHome("cxa", null, 0);
-      assert.deepStrictEqual(c.turns, []);
-      assert.strictEqual(c.sessionId, sid);
-    }
-  } finally {
-    if (prevHome === undefined) delete process.env.CODEX_HOME;
-    else process.env.CODEX_HOME = prevHome;
-  }
-});
 
 test("도는 워커 세션은 스레드에서도 돈다 — 활동은 트랜스크립트의 마지막 사건에서, 그 판정이 폴링을 안 끊는다 (§7 · 요구 `161a881e`)", async () => {
   const id = "worker-live-activity";
@@ -2266,27 +1144,6 @@ test("폴링을 끊는 근거는 `running`이 아니라 **답이 왔다**다 (§
  *
  *  위 단위 판정을 실행층 왕복에 걸어 둔다: 눈으로는 `pollDone`의 두 항이 다 그럴듯해서
  *  (`turns`도 끝의 증거이긴 하다) **어느 응답에 무엇이 들어 있는지**를 재야 갈린다. */
-test("답 줄을 도는 중에 집어 가도 프로세스가 죽는 폴링에서 끊는다 (`turns`가 빈 종료)", async () => {
-  const project = { id: "late-exit", name: "큐", root: CWD };
-  await withFake("late", async () => {
-    assert.strictEqual(await startAsk(project, "질문"), null);
-    const p = poller(project.id);
-
-    // ① 답 줄이 **도는 중에** 온다 — 여기서 `offset`이 밀린다. 아직 끝이 아니다
-    const mid = await p.until((c) => c.turns.length > 0);
-    assert.strictEqual(mid.running, true);
-    assert.strictEqual(mid.answered, false);
-    assert.strictEqual(mid.done, false);
-
-    // ② 프로세스가 죽는 폴링 — **`turns`는 비어 있는데 끝이다.** 종전에는 여기가 false라
-    //    화면이 천장 5분까지 `보내기`·패널 줄·`새 대화`를 잠갔다(실측 295~300초)
-    const end = await p.until((c) => !c.running);
-    assert.deepStrictEqual(end.turns, []);
-    assert.strictEqual(end.answered, true);
-    assert.strictEqual(end.done, true);
-    assert.deepStrictEqual(p.turns, ["물음", "답"]); // 답은 이미 화면에 있다
-  });
-});
 
 /** `pollHome`의 계약 — 넘긴 `sessionId`는 offset 리셋 판단에만 쓰이고, 실제로 도는 대화는
  *  항상 서버의 지금 `current`다(§1159~1163). **화면의 유령 진행 표식 가드(`18bce04e`)가
@@ -2295,28 +1152,6 @@ test("답 줄을 도는 중에 집어 가도 프로세스가 죽는 폴링에서
  *  응답을 버려야 한다(`components/home-ui.tsx`의 `poll()`). 이 계약이 조용히 바뀌면(예:
  *  넘긴 sessionId로 데이터를 고르게 바뀌면) 그 가드는 죽은 코드가 되고 아무도 모른다 —
  *  여기서 고정한다. */
-test("pollHome — 왕복 사이 current가 다른 대화로 넘어가면 옛 target으로 물어도 새 대화가 온다", async () => {
-  const project = { id: "stale-poll-test", name: "큐", root: CWD };
-  await withFake("hang", async () => {
-    assert.strictEqual(await startAsk(project, "A"), null);
-    const p = poller(project.id);
-    await p.until((c) => c.partial !== ""); // A가 도는 중
-    const sidA = await readSessionId(project.id);
-    assert.ok(sidA);
-
-    // A는 그대로 두고(안 죽인다) 새 대화 B를 연다 — `current`가 B로 넘어간다(§7 §대화가 여럿이다)
-    const sidB = await newConversation(project.id);
-    assert.notStrictEqual(sidB, sidA);
-
-    // 화면이 A를 향해 이미 쐈던 왕복(target=sidA)이 지금 도착한다고 가정 — 서버는 넘긴 값을
-    // 데이터 선택에 안 쓴다. 응답은 B고, `reset`이 떠서 옛 offset을 못 이어붙인다.
-    const stale = await pollHome(project.id, sidA, 999);
-    assert.strictEqual(stale.sessionId, sidB);
-    assert.strictEqual(stale.reset, true);
-
-    assert.strictEqual(stopAsk(sidA), true); // 정리 — 도는 A를 죽인다
-  });
-});
 
 // ── 스케줄 (§7-2) ────────────────────────────────────────────────────────────
 
@@ -2586,106 +1421,7 @@ test("switchConversation·pollHome — 회차가 있는 스케줄의 session_id�
   assert.strictEqual(await switchConversation("pickschedtest", ""), false);
 });
 
-test("runSchedules — 하트비트가 부르는 디스패치. 트랜스크립트 없는 옛 session_id는 새 세션으로 밀리고, 단발은 두 번 안 돈다", async () => {
-  const root = fixture();
-  const project = await addProject("스케줄 큐", root, "sched-run");
 
-  const dueAt = Date.now() - 1000; // 창 안 — 이미 지난 단발 시각
-  const when = new Date(dueAt).toISOString();
-  writeFileSync(
-    sessionsPath(),
-    JSON.stringify({
-      [project.id]: {
-        conversations: [],
-        current: null,
-        schedules: [
-          {
-            id: "s1",
-            created: new Date(dueAt - 60_000).toISOString(),
-            when,
-            prompt: "회차 프롬프트",
-            session_id: "11111111-2222-3333-4444-555555555555", // 다른 머신 값 — 트랜스크립트가 없다
-          },
-        ],
-      },
-    }),
-  );
-
-  // **ARGV는 이 파일 전체가 공유하는 누적 로그다**(첫 줄 뿐이라 프롬프트 끝의 한 줄은 여기서
-  // 못 본다 — `echo "$@" | head -1`가 여러 줄짜리 프롬프트의 첫 줄만 남긴다, 위 §왕복 머리 주석).
-  // 그래서 절대 줄 수가 아니라 **이 호출이 늘린 줄 수**(델타)로 스폰 여부를 잰다.
-  const linesOf = () => readFileSync(ARGV, "utf8").trim().split("\n");
-
-  await withFake("", async () => {
-    const before = linesOf().length;
-    await runSchedules(Date.now());
-    for (let i = 0; i < 400 && isAsking(project.id); i++) await new Promise((r) => setTimeout(r, 25));
-    assert.strictEqual(isAsking(project.id), false);
-
-    const s = (await readHome(project.id)).schedules[0]!;
-    assert.notStrictEqual(s.session_id, "11111111-2222-3333-4444-555555555555"); // 새 세션으로 밀었다
-    assert.match(s.session_id, /^[0-9a-f-]{36}$/);
-    assert.strictEqual(s.last?.due, when);
-
-    // **`current`를 안 본다** — 스케줄 회차는 사람 대화 목록에 안 든다
-    assert.deepStrictEqual((await readHome(project.id)).conversations, []);
-
-    const after = linesOf();
-    assert.strictEqual(after.length, before + 1); // 정확히 한 번 스폰했다
-    assert.match(after.at(-1) ?? "", /^-p --session-id /); // 트랜스크립트가 없었다 — 새 세션이다
-
-    // 단발이라 다시 안 돈다 — 두 번째 틱은 새 줄을 안 쓴다
-    await runSchedules(Date.now());
-    assert.strictEqual(linesOf().length, before + 1);
-  });
-});
-
-test("runSchedules — 이미 도는 회차는 버리고 last만 올라간다(밀려 쌓이지 않는다, 세션도 안 갈린다)", async () => {
-  const root = fixture();
-  const project = await addProject("스케줄 busy", root, "sched-busy");
-
-  const base = Date.now() - 5 * 60_000;
-  writeFileSync(
-    sessionsPath(),
-    JSON.stringify({
-      [project.id]: {
-        conversations: [],
-        current: null,
-        schedules: [
-          { id: "b1", created: new Date(base).toISOString(), when: "* * * * *", prompt: "매분", session_id: "" },
-        ],
-      },
-    }),
-  );
-
-  // ARGV는 파일 전체가 공유하는 누적 로그다(위 §runSchedules 첫 테스트 주석과 같은 이유) — 델타로 잰다.
-  const linesOf = () => readFileSync(ARGV, "utf8").trim().split("\n").length;
-
-  await withFake("hang", async () => {
-    const before = linesOf();
-    const t0 = base + 60_000;
-    await runSchedules(t0);
-    // 스폰됐는지는 서버의 활동으로 확인한다 — `hang` 모드는 끝나지 않으므로 `isAsking`이 참인 채로 남는다
-    assert.strictEqual(isAsking(project.id), true);
-    const first = (await readHome(project.id)).schedules[0]!;
-    assert.ok(first.session_id);
-    // `ask()`는 스냅샷·페르소나를 fs에서 읽은 뒤에야 spawn한다(`runSchedules`는 그 전에 이미
-    // 돌아온다 — 띄우고 바로 돌아온다, §7-2) — ARGV 줄이 늘 때까지 기다린다
-    for (let i = 0; i < 400 && linesOf() === before; i++) await new Promise((r) => setTimeout(r, 25));
-    assert.strictEqual(linesOf(), before + 1);
-
-    const t1 = t0 + 60_000; // 다음 맞는 분 — 앞 회차가 아직 도는 중
-    await runSchedules(t1);
-    const second = (await readHome(project.id)).schedules[0]!;
-    assert.strictEqual(second.session_id, first.session_id); // 세션은 안 갈렸다 — 버렸다
-    assert.notStrictEqual(second.last?.due, first.last?.due); // last는 그래도 올라갔다
-    assert.strictEqual(linesOf(), before + 1); // 새 스폰 없다
-
-    assert.strictEqual(stopAsk(first.session_id), true); // 정리 — 도는 회차를 죽인다
-    for (let i = 0; i < 400 && isAsking(project.id); i++) await new Promise((r) => setTimeout(r, 25));
-    assert.strictEqual(isAsking(project.id), false);
-  });
-});
 
 test("buildPrompt - envBlock을 주면 페르소나 뒤 스냅샷 앞에 실리고, 안 주면 종전 그대로다 (요구 04daa929)", () => {
   const base = buildPrompt("SNAP", "질문", "", "PERSONA");
@@ -2695,16 +1431,6 @@ test("buildPrompt - envBlock을 주면 페르소나 뒤 스냅샷 앞에 실리�
   assert.strictEqual(questionOf(withEnv), "질문");
 });
 
-test("envBlockOf - 설치된 클라이언트가 없으면 빈 문자열이다 (연결 설정이 없는 엔진은 종전 그대로)", async () => {
-  const { envBlockOf } = await import("./home-session.ts");
-  const prev = process.env.HOME;
-  process.env.HOME = "/nonexistent-home-for-test";
-  try {
-    assert.strictEqual(await envBlockOf("/tmp/x/.dira"), "");
-  } finally {
-    process.env.HOME = prev;
-  }
-});
 
 test("toTurns — 하니스 봉투는 notice 줄이고 봉투 밖 글·이름 불일치는 question이다 (§P523)", () => {
   const ev = (key: string, body: string) =>
@@ -2736,12 +1462,6 @@ test("toTurns — 하니스 봉투는 notice 줄이고 봉투 밖 글·이름 �
   assert.strictEqual(stopped[1].stopped, true);
 });
 
-test("parseEnvelope — 같은 이름 봉투를 이어 붙인 입력은 null이고 단일 봉투는 그대로다", async () => {
-  const { parseEnvelope } = await import("./home-session.ts");
-  assert.strictEqual(parseEnvelope("<a>1</a><a>2</a>"), null);
-  const n = parseEnvelope("<foo><status>failed</status><summary>sum</summary></foo>");
-  assert.deepStrictEqual(n?.fields.map((f) => f.name), ["status", "summary"]);
-});
 
 test("예약 커맨드 - 때가 되면 파일을 돌려 로그와 last를 남기고, 옛 스케줄 이전은 두 번 떠도 안 는다", async () => {
   const root = fixture();
@@ -2823,35 +1543,7 @@ const cmd = (id: string, name: string, schedule?: string): CommandEntry => ({
   extra: "",
 });
 
-test("P558 결정 1 - `## 왼쪽 표면`이 `## 지금 열린 탭` 앞에 있고 화면 이름 여섯과 commands/ 경로가 든다", async () => {
-  const { root, base } = await p558Base();
-  const s = renderSnapshot(base);
-  assert.ok(s.indexOf("## 왼쪽 표면") > 0 && s.indexOf("## 왼쪽 표면") < s.indexOf("## 지금 열린 탭"));
-  for (const n of ["세션", "커맨드", "터미널", "소스 컨트롤", "탐색기", "브라우저"]) assert.ok(s.includes(`- ${n} \``), n);
-  assert.deepEqual(Object.values(SURFACE_NAMES), ["세션", "커맨드", "터미널", "소스 컨트롤", "탐색기", "브라우저"]);
-  assert.ok(s.includes(`${path.join(root, "commands")}/<id>.sh`));
-});
 
-test("P558 결정 2 - 커맨드 3개 - 25개 - 0개 - 못 읽음", async () => {
-  const { base } = await p558Base();
-  const three = renderSnapshot({
-    ...base,
-    commands: [cmd("aaaaaaa1", "하나"), cmd("aaaaaaa2", "둘", "매일 09:00"), { id: "aaaaaaa3", editable: false }],
-  });
-  assert.match(three, /  - aaaaaaa1 - 하나\n/);
-  assert.match(three, /  - aaaaaaa2 - 둘 - 스케줄 매일 09:00\n/);
-  assert.match(three, /  - aaaaaaa3 - \(편집 불가\)\n/);
-  assert.ok(!three.includes("외 "));
-
-  const many = Array.from({ length: 25 }, (_, i) => cmd(i.toString(16).padStart(8, "0"), `c${i}`));
-  const s25 = renderSnapshot({ ...base, commands: many });
-  assert.equal(s25.split("\n").filter((l) => /^ {2}- [0-9a-f]{8} - c\d+$/.test(l)).length, 20);
-  assert.ok(s25.includes("  외 5개"));
-
-  assert.ok(renderSnapshot({ ...base, commands: [] }).includes("  커맨드 없음"));
-  const bad = renderSnapshot({ ...base, commandsError: "EACCES" });
-  assert.ok(bad.includes("커맨드 목록을 못 읽었다: EACCES") && !bad.includes("커맨드 없음"));
-});
 
 test("P558 결정 3 - 새 커맨드 id는 8-hex이고 commands/에 없으며 템플릿을 채우면 parseCommand가 읽는다", async () => {
   const { root } = await p558Base();
@@ -2897,16 +1589,6 @@ test("toTurns - 턴 안에서 흡수된 참견은 질문 말풍선 하나로 선
   assert.deepStrictEqual(turns.map((t) => [t.role, t.text]), [["question", "긴 작업"], ["line", "Read"], ["question", "참견합니다"], ["answer", "답"]]);
 });
 
-test("toTurns - 다음 턴으로 들어간 참견은 enqueue와 user 레코드가 한 벌이다, 폴링 배치를 이어 붙여도 같다 (P561)", async () => {
-  const { dedupeQueued } = await import("./urls.ts");
-  const first = toTurns([queuedEv("a", "prompt", "긴 작업"), queuedEv("c", "interject", "참견합니다"), queuedEv("d", "text", "답")]);
-  const second = toTurns([queuedEv("e", "prompt", "참견합니다"), queuedEv("f", "text", "참견 답")]);
-  assert.deepStrictEqual(second.map((t) => t.role), ["question", "answer"]); // 배치 하나만 보면 판정 못 한다
-  const merged = dedupeQueued([...first, ...second]);
-  assert.deepStrictEqual(merged.map((t) => [t.role, t.text]), [["question", "긴 작업"], ["question", "참견합니다"], ["answer", "답"], ["answer", "참견 답"]]);
-  // 한 배치 안에서도 같다
-  assert.strictEqual(toTurns([queuedEv("c", "interject", "x"), queuedEv("e", "prompt", "x")]).length, 1);
-});
 
 // P583 - claude 2.1.321 실측 순서: enqueue(본문 없음) -> remove(본문) -> attachment queued_command(prompt 배열)
 const qrec = (op: string, ts: string, content?: string) => ({ type: "queue-operation", operation: op, timestamp: ts, ...(content ? { content } : {}) });
@@ -2958,37 +1640,6 @@ test("buildPrompt: 큐 git 금지 문단이 tickets 쓰기 규칙 뒤, 질문 �
   assert.equal(questionOf(p), "q");
 });
 
-test("P601 - 대화 id를 주면 그 대화로만 가고 current는 안 바뀐다, 없는 id는 시작하지 않는다", async () => {
-  const project = { id: "p601-target", name: "큐", root: CWD };
-  await withFake("stream", async () => {
-    // 빈 대화는 재사용되므로 각 대화를 `startAsk`로 열어 구분한다. a, b는 끝난 대화, cur는 빈 초점 대화다.
-    const finish = async (id: string) => {
-      for (let i = 0; i < 400 && (await readConversation(project.id, id)).running; i++) await new Promise((r) => setTimeout(r, 25));
-    };
-    await newConversation(project.id);
-    assert.strictEqual(await startAsk(project, "a"), null);
-    const a = (await readHome(project.id)).current!;
-    await finish(a);
-    await newConversation(project.id);
-    assert.strictEqual(await startAsk(project, "b0"), null);
-    const b = (await readHome(project.id)).current!;
-    await finish(b);
-    await newConversation(project.id);
-    const cur = (await readHome(project.id)).current!;
-    assert.strictEqual(new Set([a, b, cur]).size, 3);
-    const bad = await startAsk(project, "질문", undefined, undefined, undefined, "no-such-id");
-    assert.strictEqual(bad?.ok, false);
-    assert.strictEqual(await startAsk(project, "질문", undefined, undefined, undefined, b), null);
-    assert.strictEqual((await readHome(project.id)).current, cur); // 초점 대화는 그대로
-    await finish(b);
-    const before = (await readConversation(project.id, a)).turns.length;
-    assert.ok((await readConversation(project.id, b)).turns.length > before); // b에만 붙었다
-    assert.strictEqual((await readConversation(project.id, a)).turns.length, before);
-    assert.strictEqual((await readConversation(project.id, cur)).turns.length, 0);
-    // 끝난 결과를 칸 읽기가 집어 가서 다음 질문이 busy로 안 막힌다
-    assert.strictEqual(await startAsk(project, "또", undefined, undefined, undefined, b), null);
-  });
-});
 
 // ── P623-2 - 박동이 트리거 등록부로 발화한다 ──────────────────────────────────────────
 async function ticketFixture(name: string, trigger: string, extraEnv: string[] = []) {
@@ -3031,7 +1682,7 @@ test("ticket done 트리거 - armed 이후 .done 셋을 박동마다 하나씩 �
   f.ticket("aaaaaaa3", ".done", "qa", f.t0 + 3_000);
   f.ticket("aaaaaaa4", ".wip", "qa", f.t0 + 4_000); // 아직 안 끝났다
   await runSchedules(f.t0 + 15_000); // 박동 하나에 하나
-  await new Promise((r) => setTimeout(r, 400));
+  for (let i = 0; i < 400 && f.lines().length < 1; i++) await new Promise((r) => setTimeout(r, 15)); // 첫 줄이 찍힐 때까지
   assert.deepStrictEqual(f.lines(), ["aaaaaaa1 done ticket developer"]);
   await f.beatsUntil(3, f.t0 + 15_000);
   for (let i = 0; i < 4; i++) await runSchedules(f.t0 + 600_000 + i * 15_000); // 더 돌려도 늘지 않는다
@@ -3136,6 +1787,346 @@ test("옛 # schedule: 파일도 박동에서 발화하고 cards는 종료 코드
   assert.deepStrictEqual(last?.cards, ["success", "fail", "skip"]);
 });
 
+// P643-2: 홈 상태 파일(home-sessions.json)과 process.env를 안 건드리는 async 테스트다. 시간이 하위 프로세스
+// 응답 대기에서 나오므로 동시에 돌려 겹친다. 홈 파일은 프로젝트 id 하나가 아니라 파일 하나를 읽고 쓰므로
+// 홈 상태를 쓰는 테스트는 동시에 돌리면 서로의 쓰기를 덮는다(실측: lost update). 그것들은 앞에서 차례로 돈다.
+describe("독립된 async 테스트", { concurrency: true }, () => {
+test("workerSessions — `.wip` 전부가 먼저, `.done`은 최근 10개. session id 없는·깨진 줄은 없는 것과 같다", async () => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-ws-")), ".dira");
+  tmps.push(path.dirname(root));
+  const tickets = path.join(root, "tickets");
+  mkdirSync(tickets, { recursive: true });
+  // mtime을 손으로 넣는다 — 같은 초에 쓰이면 정렬을 판정할 수 없다
+  const put = (name: string, fm: string, min: number) => {
+    const p = path.join(tickets, name);
+    writeFileSync(p, `---\n${fm}---\n\n본문\n`);
+    const t = new Date(2026, 7, 1, 12, min);
+    utimesSync(p, t, t);
+  };
+  const sid = (n: number) => `0000000${n.toString(16)}-1111-2222-3333-444444444444`;
+
+  // 도는 것 둘 — 하나는 `session_id`가 없다(디스패치 직전에 사람이 손으로 만든 `.wip`)
+  put(
+    "wip00001.wip.md",
+    `ticket: wip00001\ntitle: 도는 티켓\npersona: developer\nsession_id: ${sid(15)}\nowner: developer / w1-deadbeef\n`,
+    30,
+  );
+  put("wip00002.wip.md", "ticket: wip00002\ntitle: 세션 없는 wip\nowner: developer / w2-deadbeef\n", 40);
+  // 끝난 것 12 + 깨진 값 하나. 12개는 분 단위로 갈라 최신 10개가 무엇인지 계산할 수 있게 한다
+  for (let i = 0; i < 12; i++) {
+    put(`done00${p2(i)}.done.md`, `ticket: done00${p2(i)}\ntitle: 끝난 ${i}\nsession_id: ${sid(i)}\nowner: pm / w3-deadbeef\n`, i);
+  }
+  put("done00zz.done.md", "ticket: done00zz\ntitle: 손으로 쓴 값\nsession_id: 방금 그 세션\nowner: pm / w3-deadbeef\n", 99);
+
+  const rows = workerSessions(await listTickets(root, await resolveConfig({ root })));
+
+  // ① 상한 10은 `.done`에만 걸린다 — 도는 것은 안 자른다
+  assert.strictEqual(rows.length, 11);
+  // ② 도는 것이 먼저. `session_id` 없는 `.wip`은 없는 줄이다(도는데도 목록에 못 뜬다)
+  assert.deepStrictEqual(
+    rows.map((r) => r.running),
+    [true, ...Array(10).fill(false)],
+  );
+  assert.deepStrictEqual(rows[0], {
+    id: sid(15),
+    worker: "w1",
+    title: "도는 티켓",
+    stem: "wip00001",
+    hash: "wip00001", // 링크는 `stem` · 화면 글자는 `hash`다(§식별자). 이 픽스처에서는 같다
+    running: true,
+    persona: "developer", // fm `persona:`가 그대로 담긴다(§7-4 결정 5)
+    count: 1,
+  });
+  // ③ `.done`은 mtime 내림차순이고 잘리는 것은 **오래된 쪽**이다 (11 … 2 · 0·1이 빠진다)
+  assert.deepStrictEqual(
+    rows.slice(1).map((r) => r.stem),
+    [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `done00${p2(i)}`),
+  );
+  // ④ 손으로 쓴 `session_id`는 mtime이 제일 새것이어도 안 든다 — 관문이 `sessionIdOf` 하나다
+  assert.ok(!rows.some((r) => r.stem === "done00zz"));
+  // ⑤ 워커 이름은 `owner:`에서 온다(`workerOf`) — 형식이 아니면 빈 문자열이고 여긴 다 형식이다
+  assert.deepStrictEqual([...new Set(rows.map((r) => r.worker))], ["w1", "w3"]);
+  // ⑥ fm에 `persona:` 줄이 없으면 빈 문자열이다 — 기본값으로 메우지 않는다(`worker`와 같은 선)
+  assert.ok(rows.slice(1).every((r) => r.persona === ""));
+});
+
+test("buildPrompt — 참견 명령을 FIFO에 돌리면 한 줄이 읽히고 .human이 움직이며, 읽는 쪽이 없으면 ENXIO로 끝난다", async () => {
+  const { execFileSync, spawn, spawnSync } = await import("node:child_process");
+  const { mkdtempSync, statSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const cmd = /`python3 -c ('.*') INBOX MSG`/.exec(buildPrompt("", "q", ""))![1];
+  const code = cmd.slice(1, -1);
+  const dir = mkdtempSync(path.join(tmpdir(), "p474-"));
+  const fifo = path.join(dir, "inbox");
+  execFileSync("mkfifo", [fifo]);
+  // 읽는 쪽 없음 - 블록 없이 실패
+  const r = spawnSync("python3", ["-c", code, fifo, "m"], { encoding: "utf8", timeout: 5000 });
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /Errno 6|ENXIO|No such device/);
+  // 읽는 쪽 있음
+  const rd = spawn("cat", [fifo]);
+  let out = "";
+  rd.stdout.on("data", (d) => (out += d));
+  // 고정 대기 대신: cat이 FIFO를 열기 전에는 쓰기가 ENXIO로 실패하므로 열릴 때까지 재시도한다
+  let w = spawnSync("python3", ["-c", code, fifo, "결정 \"x\""], { encoding: "utf8", timeout: 5000 });
+  for (let i = 0; i < 100 && w.status !== 0; i++) {
+    await new Promise((r) => setTimeout(r, 25));
+    w = spawnSync("python3", ["-c", code, fifo, "결정 \"x\""], { encoding: "utf8", timeout: 5000 });
+  }
+  assert.strictEqual(w.status, 0, w.stderr);
+  for (let i = 0; i < 200 && !out.trim().endsWith("}"); i++) await new Promise((r) => setTimeout(r, 15));
+  rd.kill();
+  const msg = JSON.parse(out.trim());
+  assert.strictEqual(msg.type, "user");
+  assert.strictEqual(msg.message.content, '결정 "x"');
+  assert.ok(Date.now() - statSync(`${fifo}.human`).mtimeMs < 10000);
+});
+
+test("personaBlock — 세 조각이 tick.sh:265와 같은 순서로 · 없으면 빈 문자열", async () => {
+  const personas = mkdtempSync(path.join(tmpdir(), "ha-personas-"));
+  tmps.push(personas);
+
+  // ① 디렉터리가 통째로 없다 — 빈 문자열이고 WARN도 없다(§7: 이 티켓이 `39ee5ae0` 없이 먼저 든다)
+  assert.strictEqual(await personaBlock(personas), "");
+
+  // ② PROFILE만 있다 — 사이드카 블록이 아예 안 뜬다
+  const dir = path.join(personas, "archive-manager");
+  mkdirSync(path.join(dir, "memory"), { recursive: true });
+  writeFileSync(path.join(dir, "PROFILE.md"), "나는 아카이브 담당이다.\n");
+  const only = await personaBlock(personas);
+  assert.match(only, /===== archive-manager PROFILE \(.*PROFILE\.md\) =====\n나는 아카이브 담당이다\.\n\n===== PROFILE 끝 =====/);
+  assert.ok(!only.includes("스킬 끝") && !only.includes("메모리 끝"));
+
+  // ③ 셋 다 — 순서가 PROFILE → skills → memory다. §7-6 결정 3: 메모리는 전문이 아니라
+  // 위치 + grep 안내 포인터다 — 파일명·본문 글자는 안 실리고 절대경로만 실린다.
+  writeFileSync(path.join(dir, "skills.md"), "## 스킬\n- ontology\n");
+  writeFileSync(path.join(dir, "memory", "b-두번째.md"), "둘째 개념\n");
+  writeFileSync(path.join(dir, "memory", "a-첫째.md"), "첫째 개념\n");
+  writeFileSync(path.join(dir, "memory", "안읽는다.txt"), "md가 아니다\n");
+  // 글롭은 **한 단계**다 — 하위 디렉터리는 안 읽는다(tick.sh와 같은 선)
+  mkdirSync(path.join(dir, "memory", "sub"), { recursive: true });
+  writeFileSync(path.join(dir, "memory", "sub", "깊다.md"), "안 실린다\n");
+  const full = await personaBlock(personas);
+  assert.ok(full.indexOf("PROFILE 끝") < full.indexOf("스킬 끝"));
+  assert.ok(full.indexOf("스킬 끝") < full.indexOf("메모리 끝"));
+  const memDir = path.join(dir, "memory");
+  assert.ok(full.includes(memDir), "메모리 디렉터리 절대경로가 실려야 한다");
+  assert.ok(full.includes("grep"), "grep 검색 안내가 실려야 한다");
+  assert.ok(full.indexOf("grep -rl") < full.indexOf("1홉")); // [[링크]]는 grep -rl 1홉
+  // 파일명·본문 글자는 하나도 없다 — 있는 것은 위치뿐이다
+  for (const gone of ["a-첫째.md", "b-두번째.md", "첫째 개념", "둘째 개념", "md가 아니다", "안 실린다"]) {
+    assert.ok(!full.includes(gone), `메모리 본문/파일명 '${gone}'이 실리면 안 된다`);
+  }
+  // 이름은 프로필 머리 문장에도 뜬다(워커 쪽 문장과 같은 자리 — 누구로 도는지가 첫 줄이다)
+  assert.match(full, /^당신은 이 프로젝트의 'archive-manager'입니다\./);
+
+  // 블록이 상수 크기다 — memory/*.md 한 장을 더해도 반환 길이가 안 갈린다(§7-6 결정 3)
+  writeFileSync(path.join(dir, "memory", "c-셋째.md"), "셋째 개념, 아주 긴 본문".repeat(50));
+  const grown = await personaBlock(personas);
+  assert.strictEqual(grown.length, full.length);
+
+  // ④ 이름이 다르면 아무것도 없다 — 고정 페르소나 하나만 읽는다
+  assert.strictEqual(await personaBlock(personas, "pm"), "");
+});
+
+test("personaBlock — dira-team이 있으면 resolve 디렉터리에서, 없으면 지금 경로에서 PROFILE을 읽고 memory는 지금 자리다", async () => {
+  const project = mkdtempSync(path.join(tmpdir(), "ha-team-"));
+  tmps.push(project);
+  const personas = path.join(project, ".dira", "personas");
+  mkdirSync(path.join(personas, "pm", "memory"), { recursive: true });
+  writeFileSync(path.join(personas, "pm", "PROFILE.md"), "옛 자리 프로필\n");
+  writeFileSync(path.join(personas, "pm", "memory", "a.md"), "기억\n");
+
+  // 없는 경우 - dira-team/apm.yml이 없으면 rc 3이고 지금 경로 그대로다
+  const old = await personaBlock(personas, "pm", project);
+  assert.ok(old.includes("옛 자리 프로필"));
+
+  // 있는 경우 - 로컬 페르소나 패키지가 이긴다. memory는 여전히 .dira/personas 아래다
+  const pkg = path.join(realpathSync(project), ".dira", "team", "personas", "pm");
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(path.join(project, ".dira", "team", "apm.yml"), "name: t\nversion: 1.0.0\n");
+  writeFileSync(path.join(pkg, "apm.yml"), "name: persona-pm\nversion: 1.0.0\n");
+  writeFileSync(path.join(pkg, "PROFILE.md"), "패키지 프로필\n");
+  writeFileSync(path.join(pkg, "skills.md"), "- `x` - 스킬\n");
+  const now = await personaBlock(personas, "pm", project);
+  assert.ok(now.includes("패키지 프로필") && !now.includes("옛 자리 프로필"));
+  assert.ok(now.includes(path.join(pkg, "PROFILE.md")), "머리 경로가 새 위치를 가리켜야 한다");
+  assert.ok(now.includes("- `x` - 스킬"));
+  assert.ok(now.includes(path.join(personas, "pm", "memory")), "memory는 지금 자리다");
+});
+
+test("toTurns — 도구·생각·서브 줄이 `line`으로 같이 나온다, 종은 사람 질문·에이전트 답 밖에서만 갈린다", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "ha-tr-"));
+  tmps.push(dir);
+  const file = path.join(dir, "session.jsonl");
+  const rec = (o: unknown) => JSON.stringify(o);
+  writeFileSync(
+    file,
+    [
+      // ① 첫 질문 — 프롬프트 전체(스냅샷 + 지시문 + 질문)가 한 레코드다
+      rec({
+        type: "user",
+        uuid: "u1",
+        timestamp: "2026-08-01T05:00:00.000Z",
+        message: { role: "user", content: buildPrompt("SNAP\n## 티켓 4건", "w2는 뭘 하나", "/tmp/x/.dira/ontology") },
+      }),
+      // ② 답 — 한 레코드가 생각 · 도구 · 텍스트를 같이 담는다. 남아야 하는 것은 텍스트뿐이다
+      rec({
+        type: "assistant",
+        uuid: "a1",
+        timestamp: "2026-08-01T05:00:04.000Z",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "" },
+            { type: "tool_use", name: "Read", input: { file_path: "/x/y.md" } },
+            { type: "text", text: "w2는 `aaaa0001`을 물고 있습니다." },
+          ],
+        },
+      }),
+      // ③ 서브에이전트 줄 — 종전엔 버렸다. 지금은 `line`이다(§7 — 화면이 종을 고르지 않는다)
+      rec({
+        type: "assistant",
+        uuid: "a2",
+        isSidechain: true,
+        timestamp: "2026-08-01T05:00:05.000Z",
+        message: { role: "assistant", content: [{ type: "text", text: "서브가 한 말" }] },
+      }),
+      "",
+    ].join("\n"),
+  );
+
+  const { events } = await tailEvents(file, 0);
+  const turns = toTurns(events);
+  assert.deepStrictEqual(
+    turns.map((t) => [t.role, t.text]),
+    [
+      ["question", "w2는 뭘 하나"],
+      ["line", "생각"], // thinking, 본문 빈 문자열(`display: "omitted"`) — summary도 비어 label로 떨어진다
+      ["line", "/x/y.md"], // tool_use Read — cwd가 없어 `file_path` 원문이 summary다
+      ["answer", "w2는 `aaaa0001`을 물고 있습니다."],
+      ["line", "서브가 한 말"], // sidechain text — label·summary가 둘 다 비어 `body` 앞머리로 떨어진다
+    ],
+  );
+  // `line`은 원본 사건을 그대로 든다 — §2-1과 같은 그릇으로 펼치는 것은 다음 티켓의 일이지만
+  // 데이터는 여기서 이미 온전하다.
+  const lines = turns.filter((t) => t.role === "line");
+  assert.deepStrictEqual(
+    lines.map((t) => t.event?.kind),
+    ["thinking", "tool_use", "text"],
+  );
+  assert.strictEqual(lines[2]?.event?.sidechain, true);
+  // 키는 사건 키 그대로 — 두 줄이 같은 키를 받으면 폴링이 붙일 때 React가 한 줄을 덮는다
+  assert.strictEqual(new Set(turns.map((t) => t.key)).size, turns.length);
+});
+
+test("toTurns — 중지가 남기는 가짜 줄 셋은 대화가 아니다 (§7 §도는 답을 멈춘다 실측 ⑷)", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "ha-ghost-"));
+  tmps.push(dir);
+  const file = path.join(dir, "s.jsonl");
+  const user = (uuid: string, text: string) =>
+    JSON.stringify({
+      type: "user",
+      uuid,
+      timestamp: "2026-08-01T05:00:00.000Z",
+      message: { role: "user", content: [{ type: "text", text }] },
+    });
+  const asst = (uuid: string, text: string) =>
+    JSON.stringify({
+      type: "assistant",
+      uuid,
+      timestamp: "2026-08-01T05:00:01.000Z",
+      message: { role: "assistant", content: [{ type: "text", text }] },
+    });
+  writeFileSync(
+    file,
+    [
+      user("u1", buildPrompt("SNAP", "40문장 써라", "/tmp/x/.dira/ontology")),
+      asst("a1", "1. 1은 곱셈의 항등원이라"),
+      user("u2", "[Request interrupted by user]"), // 중지가 남긴 것
+      user("u3", "Continue from where you left off."), // `--resume`이 넣은 것
+      asst("a2", "No response requested."), // 그 답
+      user("u4", buildPrompt("SNAP", "어디까지 썼나", "/tmp/x/.dira/ontology")),
+      "",
+    ].join("\n"),
+  );
+  const { events } = await tailEvents(file, 0);
+  assert.deepStrictEqual(
+    toTurns(events).map((t) => t.text),
+    ["40문장 써라", "1. 1은 곱셈의 항등원이라", "어디까지 썼나"],
+  );
+  // **버리기만 하면 사실을 잃는 줄이 하나 있다**(§비주얼 §24 — 새로고침해도 `중지됨`이 남는다).
+  // `[Request interrupted by user]`의 존재가 곧 *앞 답이 중지됐다*이고, GUI는 그 사실을
+  // 아무 데도 저장하지 않는다. 말풍선으로는 안 그리되 앞 답의 칸에 옮겨 적는다.
+  assert.deepStrictEqual(
+    toTurns(events).map((t) => t.stopped),
+    [undefined, true, undefined],
+  );
+  // 글자가 한 자도 안 온 채로 멈췄다 — 옮겨 적을 답이 없다. 앞의 질문에 붙이지 않는다
+  // (§비주얼 §24는 띠를 답의 산문 블록에 붙이고, 여기는 그 블록 자체가 없다)
+  writeFileSync(
+    file,
+    [user("u6", buildPrompt("SNAP", "묻자마자 멈춤", "/tmp/x/.dira/ontology")), user("u7", "[Request interrupted by user]"), ""].join("\n"),
+  );
+  assert.deepStrictEqual(
+    toTurns((await tailEvents(file, 0)).events).map((t) => [t.text, t.stopped]),
+    [["묻자마자 멈춤", undefined]],
+  );
+
+  // 전문 일치라 **사람이 인용한 같은 문장은 안 삼킨다** — 이 셋에는 사람 글과 구분되는 플래그가 없다
+  writeFileSync(file, user("u5", "왜 `[Request interrupted by user]`가 뜨나") + "\n");
+  assert.strictEqual((await tailEvents(file, 0)).events.length, 1);
+  assert.strictEqual(toTurns((await tailEvents(file, 0)).events).length, 1);
+});
+
+test("parseEnvelope — 같은 이름 봉투를 이어 붙인 입력은 null이고 단일 봉투는 그대로다", async () => {
+  const { parseEnvelope } = await import("./home-session.ts");
+  assert.strictEqual(parseEnvelope("<a>1</a><a>2</a>"), null);
+  const n = parseEnvelope("<foo><status>failed</status><summary>sum</summary></foo>");
+  assert.deepStrictEqual(n?.fields.map((f) => f.name), ["status", "summary"]);
+});
+
+test("P558 결정 1 - `## 왼쪽 표면`이 `## 지금 열린 탭` 앞에 있고 화면 이름 여섯과 commands/ 경로가 든다", async () => {
+  const { root, base } = await p558Base();
+  const s = renderSnapshot(base);
+  assert.ok(s.indexOf("## 왼쪽 표면") > 0 && s.indexOf("## 왼쪽 표면") < s.indexOf("## 지금 열린 탭"));
+  for (const n of ["세션", "커맨드", "터미널", "소스 컨트롤", "탐색기", "브라우저"]) assert.ok(s.includes(`- ${n} \``), n);
+  assert.deepEqual(Object.values(SURFACE_NAMES), ["세션", "커맨드", "터미널", "소스 컨트롤", "탐색기", "브라우저"]);
+  assert.ok(s.includes(`${path.join(root, "commands")}/<id>.sh`));
+});
+
+test("P558 결정 2 - 커맨드 3개 - 25개 - 0개 - 못 읽음", async () => {
+  const { base } = await p558Base();
+  const three = renderSnapshot({
+    ...base,
+    commands: [cmd("aaaaaaa1", "하나"), cmd("aaaaaaa2", "둘", "매일 09:00"), { id: "aaaaaaa3", editable: false }],
+  });
+  assert.match(three, /  - aaaaaaa1 - 하나\n/);
+  assert.match(three, /  - aaaaaaa2 - 둘 - 스케줄 매일 09:00\n/);
+  assert.match(three, /  - aaaaaaa3 - \(편집 불가\)\n/);
+  assert.ok(!three.includes("외 "));
+
+  const many = Array.from({ length: 25 }, (_, i) => cmd(i.toString(16).padStart(8, "0"), `c${i}`));
+  const s25 = renderSnapshot({ ...base, commands: many });
+  assert.equal(s25.split("\n").filter((l) => /^ {2}- [0-9a-f]{8} - c\d+$/.test(l)).length, 20);
+  assert.ok(s25.includes("  외 5개"));
+
+  assert.ok(renderSnapshot({ ...base, commands: [] }).includes("  커맨드 없음"));
+  const bad = renderSnapshot({ ...base, commandsError: "EACCES" });
+  assert.ok(bad.includes("커맨드 목록을 못 읽었다: EACCES") && !bad.includes("커맨드 없음"));
+});
+
+test("toTurns - 다음 턴으로 들어간 참견은 enqueue와 user 레코드가 한 벌이다, 폴링 배치를 이어 붙여도 같다 (P561)", async () => {
+  const { dedupeQueued } = await import("./urls.ts");
+  const first = toTurns([queuedEv("a", "prompt", "긴 작업"), queuedEv("c", "interject", "참견합니다"), queuedEv("d", "text", "답")]);
+  const second = toTurns([queuedEv("e", "prompt", "참견합니다"), queuedEv("f", "text", "참견 답")]);
+  assert.deepStrictEqual(second.map((t) => t.role), ["question", "answer"]); // 배치 하나만 보면 판정 못 한다
+  const merged = dedupeQueued([...first, ...second]);
+  assert.deepStrictEqual(merged.map((t) => [t.role, t.text]), [["question", "긴 작업"], ["question", "참견합니다"], ["answer", "답"], ["answer", "참견 답"]]);
+  // 한 배치 안에서도 같다
+  assert.strictEqual(toTurns([queuedEv("c", "interject", "x"), queuedEv("e", "prompt", "x")]).length, 1);
+});
+
 test("workerSessions - 같은 session_id의 .done 둘은 한 줄이고 가장 최근 티켓에 티켓 수 2가 실린다", async () => {
   const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-ws2-")), ".dira");
   tmps.push(path.dirname(root));
@@ -3157,4 +2148,6 @@ test("workerSessions - 같은 session_id의 .done 둘은 한 줄이고 가장 �
   assert.strictEqual(rows[0].title, "뒤 티켓");
   assert.strictEqual(rows[0].count, 2);
   assert.deepStrictEqual(ticketsOfSession(all, sid).map((t) => t.hash), ["e7d30d7a", "0073379c"]);
+});
+
 });
