@@ -9001,6 +9001,61 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P641. 공개 MCP 중계 주소가 인증 없는 요청에 큐 데이터를 돌려주지 않는다 - 게이트를 허용 목록 방식으로 바꾼다 (요구 `cb703f84`, 왕복 0회)
+
+사람 요구(2026-12-22): 홈 대화의 MCP 점검에서 드러난 결함과 수정 방향을 듣고 *"올려주세요"*.
+
+#### 현재 - 2026-12-22 실측
+
+- 공개 주소 `https://dira.im/t/<id>/mcp`에 토큰 없이 보낸 `resources/list`가 프로젝트 이름과 큐 절대경로를, `resources/read dira://projects`가
+  프로젝트 설정을, `resources/read dira://ticket/<해시>?root=...`가 티켓 본문 전체를 돌려줬다(23:54 KST).
+- 원인: `tunnel.py` `gate()`는 MCP 대상에서 헤더와 `key`가 없는 요청 중 JSON-RPC `method`가 `tools/call`인 것만 401로 거절하고 나머지는
+  통과시킨다(거부 목록). `mcp_server.py`는 `resources/list` - `resources/templates/list` - `resources/read` - `tasks/get` - `tasks/update` -
+  `tasks/cancel`에서도 큐 데이터를 읽거나 바꾼다. 인증 없는 `initialize` - `tools/list`의 근거(`§P606`, 게이트 표 `필요할 때 로그인` 줄)는
+  있지만 `resources/*` - `tasks/*`를 통과시킨다는 근거는 없다. `test_tunnel.py`는 `tools/call`이 막히는지만 본다.
+- 인증 없는 `GET /mcp`는 로컬 MCP가 405로 끝내므로 새는 것이 없다.
+
+#### 결정
+
+1. **MCP 대상의 인증 없는 요청(헤더 없음, `key` 없음)은 허용 목록으로 판정한다.** 본문의 JSON-RPC 메시지(단일 또는 배치) 중 `method`가 있는
+   것이 하나라도 아래 목록 밖이면 401과 `WWW-Authenticate`(`resource_metadata`)로 거절한다. 목록은 `initialize` - `ping` - `tools/list` -
+   `notifications/`로 시작하는 메서드 - `subscriptions/listen`이고, `tunnel.py` 안의 상수 하나로 둔다. `subscriptions/listen`은 지금처럼
+   중계가 직접 `-32601`로 답하고 로컬로 넘기지 않으므로 목록에 넣는다(인증 없는 클라이언트가 이 요청 때문에 로그인으로 밀려나지 않게).
+2. **`method`가 없는 메시지(클라이언트가 보낸 JSON-RPC 응답)와 JSON이 아닌 본문은 지금처럼 통과시킨다.** 로컬 MCP가 파싱 오류나 405로 끝내며
+   큐 데이터를 돌려주지 않는다.
+3. **거절 응답과 로그.** `error_description`은 지금 `tools/call` 거절 문구(`sign in, or use the URL with ?key= from dira settings`)를 모든
+   메서드에 쓴다. `tunnel.log` 줄은 `tunnel mcp: 401 no auth <메서드>`이고, `<메서드>`는 처음 걸린 메서드다. 메서드 문자열이
+   `[A-Za-z0-9/_.-]`로만 된 64자 이하가 아니면 `other`로 적는다(클라이언트가 보낸 문자열을 그대로 로그에 쓰지 않는다).
+4. **헤더 토큰 - `?key=` - OAuth 경로는 바뀌지 않는다.** 맞는 자격이면 모든 메서드가 통과하고, 틀리면 지금처럼 메서드와 무관하게 401이다.
+   `/a2a` 규칙(`§P627`)도 그대로다.
+5. 엔진의 `tick.sh` - `tickets.py`는 바뀌지 않는다. 새 의존성은 없다. `mcp_server.py`와 `apps/teams` 코드는 바뀌지 않는다.
+
+주도성 5 판단: `tunnel.py`는 엔진 파일이지만, 사람이 홈 대화에서 허용 목록 방식의 수정 방향을 듣고 "올려주세요"로 승인한 것으로 판단했다.
+주도성 5 판단: 허용 목록에 `subscriptions/listen`을 넣었다. 중계가 로컬로 넘기지 않고 직접 거절하는 메서드라 새는 것이 없고, 빼면 인증 없이 붙은 클라이언트가 401을 받아 원치 않는 로그인 화면으로 넘어갈 수 있다.
+주도성 5 판단: `resources/templates/list`도 막는다. 응답에 큐 경로가 들어갈 수 있고, 인증 없이 열어 둘 근거가 없다.
+주도성 5 판단: 수정이 배포되기 전까지 중계를 끄는 조치는 이 절에서 하지 않는다. 사람이 아직 정하지 않았고, 끄면 지금 연결된 Claude 커넥터가 끊긴다.
+
+#### 안 하는 것
+
+- 릴리스. 설치본의 `~/.config/dira/bin/engines/tunnel.py`에 반영되려면 다음 릴리스가 필요하고, 그것은 이 절의 티켓 범위 밖이다.
+- 중계 끄기, `tunnel.log`의 `tunnel mcp: listen not relayed` 줄 양 줄이기. 둘 다 따로 정한다.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P641-1 | `tunnel.py` `gate()` 허용 목록 판정과 로그 줄(결정 1 - 3), `test_tunnel.py` 시험 추가와 기존 로그 단언 유지 | developer | - | 미발행 |
+| P641-2 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P641-1 | 미발행 |
+
+P641-2는 판정할 코드가 P641-1에서 생겨서 앞 티켓에 걸린다. 에픽을 안 연다.
+
+#### 수용조건
+
+- [ ] `python3 test_tunnel.py`가 통과한다.
+- [ ] `test_tunnel.py`에 헤더와 `key` 없이 `resources/list` - `resources/read` - `resources/templates/list` - `tasks/get`을 보내면 각각 401이고 `WWW-Authenticate`가 붙는 시험이 있다. 배치 `[{"method":"tools/list"},{"method":"resources/read"}]`도 401이다.
+- [ ] 같은 시험 파일에서 헤더와 `key` 없는 `initialize` - `ping` - `tools/list` - `notifications/initialized`는 통과한다(`gate`가 None).
+- [ ] 맞는 Bearer 또는 맞는 `?key=`를 붙인 `resources/read`는 통과하고, 틀린 Bearer - 틀린 `key`는 401이다.
+- [ ] 인증 없는 `resources/read`를 거절하면 `tunnel.log`에 `tunnel mcp: 401 no auth resources/read`가 남고, 메서드가 `a b\nc`이면 `tunnel mcp: 401 no auth other`가 남는다.
+- [ ] P641 커밋들의 `git show --stat`에 `tick.sh` - `tickets.py` - `mcp_server.py` - `apps/teams/`가 없다.
+
 ### P640. 홈에서 워커 세션을 열면 드로어 맨 위에 그 티켓 카드를 고정하고, 그 티켓 파일의 편집 대신 계획 단계를 기록에 보인다 (요구 `5f430ee5`, 왕복 0회)
 
 사람 요구(2026-12-22): *"홈 대화에서 대화 자체가 티켓인 경우 드로어에서 어떻게 표시하는게 좋을지 고민해서 적용해주세요"*.
@@ -12821,7 +12876,7 @@ PC에서 명령으로 도는 위험은 **승인 화면에 명시**하고 격리�
 | OAuth - 토큰 | `POST <issuer>/oauth/token` - `authorization_code`(코드 1회용 - 먼저 사용 처리, `redirect_uri` - `client_id` - PKCE verifier 일치)와 `refresh_token`(쓸 때마다 회전, 이전 것은 즉시 무효). 액세스 `dto_` + 32바이트 base64url, 3600초. 리프레시 `dtr_` + 32바이트 base64url, 30일. `Cache-Control: no-store` |
 | OAuth - 저장 | `~/.config/dira/tunnel/oauth.json`(0600) - `clients[]`(`client_id` - `client_name` - `redirect_uris` - `secret_hash?` - `kind`) - `grants[]`(`grant_id` - `client_id` - `access_hash` - `access_expires_at` - `refresh_hash` - `refresh_expires_at` - `created_at` - `last_used_at`). 토큰 원문은 어디에도 안 남는다(SHA-256 해시만). 비교는 `hmac.compare_digest`. 쓰기는 임시 파일 뒤 rename |
 | OAuth - 게이트 | (가) `Authorization: Bearer dto_...` - 해시가 맞고 만료 전이면 통과 (나) `Authorization: Bearer <정적 토큰>` - `~/.config/dira/tunnel/static-token`(0600, 설정에서 만든다)과 같으면 통과 (다) 범용 터널의 브라우저 - 쿠키 `dira_tunnel`(HttpOnly - Secure - SameSite=Lax - Path=`/t/<id>/`, 값은 액세스 토큰과 같은 규칙, 12시간). 쿠키가 없는 `GET` + `Accept: text/html`은 `<issuer>/login`으로 보내 같은 승인 흐름을 거친다 (라) 그 밖은 401. 메타데이터 - `/oauth/*` - `/login`은 게이트 앞이다 |
-| OAuth - 필요할 때 로그인 | MCP 대상에서 헤더가 아예 없는 요청은 JSON-RPC 본문의 `method`가 `tools/call`일 때만 401이고 `initialize` - `tools/list` - `ping`은 통과한다(quiry `gate`와 같다). 헤더가 있으면 틀린 토큰은 언제나 401이다. 범용 터널에는 이 예외가 없다 |
+| OAuth - 필요할 때 로그인 | MCP 대상에서 헤더와 `key`가 없는 요청은 허용 목록으로 판정한다. JSON-RPC 본문의 `method`가 `initialize` - `ping` - `tools/list` - `notifications/*` - `subscriptions/listen` 밖이면 401이다(`§P641`, 처음에는 `tools/call`만 막는 거부 목록이었다). 헤더가 있으면 틀린 토큰은 언제나 401이다. 범용 터널에는 이 예외가 없다 |
 | OAuth - 폐기 | `POST <issuer>/oauth/revoke`(RFC 7009)와 설정의 `연결 끊기`. 끊으면 그 `grant`가 지워져 액세스 - 리프레시가 같이 죽는다 |
 | 화면 - MCP 절 | 설정 `MCP` 절 아래 `외부 접속` 스위치(ko `외부 접속` / en `Remote access`). 켜면 `dira tunnel mcp`를 한 번 띄우고 상주로 넘긴다. 켜짐이면 공개 MCP URL과 복사 버튼, 그리고 복사 버튼이 붙은 연결 방법 둘 - Claude 커넥터 `URL만 넣으세요`, Claude Code `claude mcp add --transport http dira <공개 MCP URL>`. 그 아래 접기 `헤더 토큰으로 연결`(정적 토큰 만들기 - 다시 만들기, 값은 만들 때 한 번만 보인다) |
 | 화면 - 승인 | `pending/`에 파일이 생기면 시스템 알림 `MCP 연결 요청 - <클라이언트 이름> (<확인 문자>)`과 설정 `MCP` 절 맨 위 카드(클라이언트 이름 - `redirect_uri`의 호스트 - 확인 문자 - `승인` - `거절`). 알림을 누르면 설정 `MCP` 절이 열린다 |
