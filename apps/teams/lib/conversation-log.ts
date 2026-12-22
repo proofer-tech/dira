@@ -47,6 +47,7 @@ export type LogOpts = {
   root: string;
   ontology: string;
   model?: string | null;
+  followers?: { hash: string; state: TicketState; ts: string }[]; // P644 결정 4: self의 후속 큐 티켓. 사건이 없어도 `tickets`에만 더한다(`items`에는 안 만든다)
   titles?: { hash: string; title: string }[]; // P644 결정 3(c): 셸 변수 해시를 제목 일치로 푸는 큐 티켓 목록
   self?: { hash: string; stem: string; plan?: PlanItem[] }[]; // P640 결정 8: 이 대화의 티켓 전부와 각 본문의 `## 진행 계획`(planOf)
 };
@@ -268,6 +269,9 @@ export function conversationLog(events: StreamEvent[], opts: LogOpts): Conversat
   const live = new Map<string, LogTicket>();
   const hashes = new Set(lastState.keys()); // 삭제만 있는 해시는 lastState에 없다
   for (const h of hashes) live.set(h, { hash: h, lastTs: lastTs.get(h)!, state: lastState.get(h)!, mentions: [], mentionTs: [] });
+  for (const f of opts.followers ?? []) {
+    if (!live.has(f.hash) && !isSelf(f.hash)) live.set(f.hash, { hash: f.hash, lastTs: f.ts, state: f.state, mentions: [], mentionTs: [] });
+  }
   for (const e of events) {
     const prose = !e.sidechain && (e.kind === "prompt" || e.kind === "text" || (e.kind === "interject" && !e.label));
     if (!prose && e.kind !== "tool_use") continue;

@@ -3019,6 +3019,20 @@ export async function readConversation(
   return { turns, partial: running ? (entry?.live.partial ?? "") : "", running, known: true, failed };
 }
 
+/** P644 결정 4 - self 티켓을 `req:` - `archives:`로 가리키거나 `## 결과`의 `-> <해시>`가 가리키는 큐 티켓 */
+function followersOf(all: Ticket[], mine: Ticket[]) {
+  const ids = new Set(mine.flatMap((t) => [t.hash, t.stem]));
+  const out = new Set<string>();
+  for (const m of mine) {
+    const r = m.body.indexOf("## 결과");
+    for (const x of r < 0 ? [] : m.body.slice(r).matchAll(/->\s*([0-9a-f]{8})\b/g)) out.add(x[1]);
+  }
+  return all
+    .filter((t) => !ids.has(t.hash) && !ids.has(t.stem))
+    .filter((t) => out.has(t.hash) || [t.fm.req, t.fm.archives].some((v) => (v?.match(/[0-9a-f]{8}/g) ?? []).some((h) => ids.has(h))))
+    .map((t) => ({ hash: t.hash, state: t.state === "open" ? "todo" as const : t.state, ts: new Date(t.mtime).toISOString() }));
+}
+
 /** P631 - 홈 대화 드로어의 기록. 대화 몸통과 같은 트랜스크립트를 읽어 `conversationLog`로 뽑는다.
  *  모를 대화 - 트랜스크립트가 아직 없는 대화는 빈 기록이다. */
 export async function readConversationLog(projectId: string, sessionId: string): Promise<ConversationLog> {
@@ -3040,6 +3054,7 @@ export async function readConversationLog(projectId: string, sessionId: string):
   const mine = ticketsOfSession(all, sessionId);
   return conversationLog(events, {
     ...base,
+    followers: followersOf(all, mine),
     titles: all.map((t) => ({ hash: t.hash, title: t.title })),
     self: mine.map((t) => ({ hash: t.hash, stem: t.stem, plan: planOf(t.body) })),
   });

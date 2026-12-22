@@ -204,3 +204,16 @@ test("P644 (6) 큐 밖 리다이렉트는 무시하고 tee는 읽는다", () => 
   assert.equal(sh("ls 2>/dev/null; echo hi >&2; make &>/tmp/log; foo > /tmp/a").items.length, 0);
   assert.deepEqual(sh("echo x | tee -a .dira/tickets/a1b2c3d4.md").items.map((i) => i.badge), ["edit"]);
 });
+
+test("P644 결정 4 - followers는 tickets에만 들어가고 items에는 없다", () => {
+  const f = [
+    { hash: "f0000001", state: "todo" as const, ts: "2026-12-20T07:00:00Z" },
+    { hash: "11964f97", state: "wip" as const, ts: "2026-12-20T07:00:00Z" }, // self는 제외
+  ];
+  const self = [{ hash: T, stem: T }];
+  const log = conversationLog([prompt("f0000001 확인")], { ...opts, self, followers: f });
+  assert.deepEqual(log.tickets.map((t) => [t.hash, t.state, t.mentions.length]), [["f0000001", "todo", 1]]);
+  assert.equal(log.items.filter((i) => i.kind === "ticket").length, 0);
+  // self가 없으면 followers를 안 넘기므로 결과가 같다
+  assert.deepEqual(conversationLog([prompt("x")], opts).tickets, []);
+});
