@@ -131,18 +131,21 @@ export function ConversationDrawer({
     if (live.current === sessionId) setMeta(m);
   }, [project, sessionId]);
   // 도는 중 2초, 멈추면 한 번(결정 2). 닫힌 동안은 읽지 않는다.
+  // 워커 세션은 `running`이 항상 false다(앱 프로세스의 답변 항목만 본다) - 티켓 파일의 계획 체크가 늘어나는 것을
+  // 따라가야 하므로 `log.self`가 있으면 계속 읽는다(P640-4).
+  const polling = running || log.self !== null;
   useEffect(() => {
     if (!st.open || !sessionId) return;
     let live = true;
     const go = () => live && void load();
     go();
-    if (!running) return () => void (live = false);
+    if (!polling) return () => void (live = false);
     const timer = setInterval(go, 2000);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [st.open, sessionId, running, load]);
+  }, [st.open, sessionId, polling, load]);
   useEffect(() => {
     if (!st.open || !running) return;
     const timer = setInterval(() => setNow(Date.now()), 60000);
