@@ -124,10 +124,10 @@ class Tools(Base, unittest.TestCase):
         """6시간 지난 점검이 sync의 timeout 20 안에서 하트비트를 막지 않고, 결과는 health.json에 남는다."""
         self.connect()
         d = os.path.join(self.home, ".config", "dira", "bin", "engines")
-        for n in ("claude", "codex"):  # 점검 한 번이 timeout 20을 넘기는 도구(실측 166초)
+        for n in ("claude", "codex"):  # 점검 한 번이 timeout 20을 넘기는 도구(실측 166초, 여기서는 6초로 줄여 흉내낸다)
             open(os.path.join(d, n), "w").write(
                 '#!/bin/bash\n[ "$1" = --version ] && { echo "%s 1.2.3"; exit 0; }\n'
-                'sleep 12; echo "$0" >> "%s/logins.log"; exit 0\n' % (n, self.home))
+                'sleep 6; echo "$0" >> "%s/logins.log"; exit 0\n' % (n, self.home))
         hp = self.m.health_path("ws1")
         st = json.load(open(hp))
         for v in st["tools"].values():
@@ -142,7 +142,7 @@ class Tools(Base, unittest.TestCase):
         r = subprocess.run(to + [sys.executable, os.path.join(HERE, "remote.py"), "sync-all"],
                            capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertLess(time.time() - t0, 10)
+        self.assertLess(time.time() - t0, 5)
         self.assertEqual({t["health"] for t in self.hb()["tools"]}, {"ok"})  # 직전 값으로 보냈다
         os.utime(os.path.join(os.path.dirname(self.cred()), "last-sync"), (1, 1))
         os.utime(os.path.join(self.home, ".config", "dira", "remote", "ws1", "last-heartbeat"), (1, 1))
@@ -209,9 +209,9 @@ class Tools(Base, unittest.TestCase):
         self.read_setup([{"read_id": "r1", "op": "object", "args": {"name": "o1"}, "project": "proj"},
                          {"read_id": "r2", "op": "object", "args": {"name": "o1"}, "project": "nope"},
                          {"read_id": "r3", "op": "bogus", "args": {}}])
-        r, dt = self.sync_all_deadline(20)
+        r, dt = self.sync_all_deadline(6)  # 감시 스레드가 마감까지 돈다 - 응답 셋이 나가기에 충분한 최소로 둔다
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertLess(dt, 28)
+        self.assertLess(dt, 14)
         self.assertEqual(self.answers["r1"]["result"]["object"]["name"], "o1")
         self.assertNotIn("errors", self.answers["r1"])
         self.assertEqual(self.answers["r2"], {"error": "unknown project"})  # 모르는 프로젝트
@@ -224,7 +224,7 @@ class Tools(Base, unittest.TestCase):
     def test_reads_404_does_not_wait(self):
         self.ont_setup()
         self.fake.routes[("POST", "runtimes/rt1/heartbeat")] = (200, {"ok": True})
-        r, dt = self.sync_all_deadline(20)
+        r, dt = self.sync_all_deadline(5)
         self.assertEqual(r.returncode, 0, r.stderr)
         # P497: 감시 스레드는 마감까지 돌므로 시간은 재지 않고, 읽기 요청을 되풀이하지 않는지만 본다
         self.assertEqual(len([c for c in self.fake.calls if c[0] == "GET" and c[1].startswith("reads?")]), 1)

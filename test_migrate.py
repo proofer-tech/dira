@@ -323,7 +323,8 @@ def git(proj, *a):
 
 
 class Proj02:
-    def __init__(self, bad_skill=False):
+    def __init__(self, bad_skill=False, writer=False):
+        """writer: 마켓에서 받은 뒤 고친 페르소나까지 둔다. 페르소나 하나당 적용마다 dryrun이 넷 도므로 마켓을 보는 테스트만 켠다."""
         self.tmp = os.path.realpath(tempfile.mkdtemp())
         self.proj = os.path.join(self.tmp, "proj")
         self.root = os.path.join(self.proj, ".dira")
@@ -343,9 +344,10 @@ class Proj02:
         w(P + "/dev/skills.md", "## 스킬\n\n- `x` - 로컬 스킬\n- `ghost` - 없는 스킬\n")
         w(P + "/dev/memory/note.md", "메모\n")
         w(P + "/dev/engine", "claude\n")
-        w(P + "/writer/PROFILE.md", "# writer\n마켓에서 받은 뒤 고친 프로필\n")
-        w(P + "/writer/skills.md", "- `x` - 같은 스킬\n")
-        w(self.root + "/squads/default/members", "dev\nwriter\n")
+        if writer:
+            w(P + "/writer/PROFILE.md", "# writer\n마켓에서 받은 뒤 고친 프로필\n")
+            w(P + "/writer/skills.md", "- `x` - 같은 스킬\n")
+        w(self.root + "/squads/default/members", "dev\nwriter\n" if writer else "dev\n")
         w(self.root + "/squads/default/rules", "# 규칙\n")
         w(self.root + "/protocols/AGENTS.md", "# 협업 프로토콜\n프로젝트 고유\n")
         w(self.root + "/protocols/only-here.md", "이 프로젝트만의 문서\n")
@@ -362,7 +364,7 @@ class Proj02:
         git(self.proj, "commit", "-q", "-m", "init")
         w(os.path.join(self.local, "gui-projects.json"), json.dumps({"projects": [
             {"id": "dira", "name": "p", "root": self.root,
-             "market": {"personas": {"writer": {"owner": "dira", "name": "writer", "v": 3}}, "squads": {}}},
+             **({"market": {"personas": {"writer": {"owner": "dira", "name": "writer", "v": 3}}, "squads": {}}} if writer else {})},
             {"id": "other", "name": "o", "root": os.path.join(self.tmp, "other/.dira")}]}))
         self.env = dict(os.environ, TICKET_LOCAL=self.local, DIRA_MIGRATIONS_DIR=self.mig, DIRA_APM_BIN=fake,
                         TICKET_SKILLS_HOME=self.skills, DIRA_MIGRATE_POLL_S="0.2",
@@ -390,7 +392,7 @@ class Proj02:
 
 
 def test_apply_idempotent_and_layout():
-    t = Proj02()
+    t = Proj02(writer=True)
     try:
         mem = os.path.join(t.root, "personas/dev/memory/note.md")
         os.utime(mem, (1000000000, 1000000000))

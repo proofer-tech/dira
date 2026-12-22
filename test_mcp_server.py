@@ -20,10 +20,28 @@ env = dict(os.environ, TICKET_LOCAL=os.path.join(tmp, "local"))
 env.pop("TICKET_ROOT", None)
 
 
+_srvs = {}  # env 스냅샷 -> 살아 있는 서버. 호출마다 새 프로세스를 띄우는 비용(170회)을 한 번으로 줄인다.
+
+
+def _server():
+    key = (SERVER, *sorted(env.items()))
+    if key not in _srvs:
+        sp = subprocess.Popen([sys.executable, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=dict(env))
+        _srvs[key] = sp
+    return _srvs[key]
+
+
 def rpc(lines):
-    p = subprocess.run([sys.executable, SERVER], input="\n".join(json.dumps(x) for x in lines) + "\n",
-                       capture_output=True, text=True, env=env, timeout=120)
-    return [json.loads(x) for x in p.stdout.splitlines()]
+    """줄마다 응답이 하나인 요청(id가 있는 것)만 보낸다. 알림은 응답이 없으므로 센 수에서 뺀다."""
+    sp = _server()
+    sp.stdin.write("\n".join(json.dumps(x) for x in lines) + "\n")
+    sp.stdin.flush()
+    want = sum(1 for x in lines if isinstance(x, dict) and "id" in x)
+    return [json.loads(sp.stdout.readline()) for _ in range(want)]
+
+
+import atexit
+atexit.register(lambda: [sp.kill() for sp in _srvs.values()])
 
 
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
