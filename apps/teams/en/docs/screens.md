@@ -854,6 +854,15 @@ ticket file's state shows as a `to in progress`, `to done`, or `to to-do` badge,
 slot then shows the hash instead of the title. Files that were only read and searches are not
 recorded.
 
+The same entries appear when the session writes a ticket file with a shell command rather than the
+`Write` tool. The queue rules have tickets made like `cat > tickets/$H.md <<EOF`, so this is usually
+how a pm session hands out work tickets. A file written with `>` or `tee` is `Created` the first
+time and `Edited` after that, and a file appended to with `>>` or `tee -a` is `Edited`. If the hash
+in the file name is a shell variable such as `$H`, the drawer looks in turn for an `H=...`
+assignment in the same command, a `ticket:` line in the body, and a queue ticket whose title equals
+the body's `title:`, and shows that ticket's title. If all three fail, the entry has no hash and the
+summary is just the body's `title:`.
+
 Hover an entry and a card appears. A ticket entry gets the same ticket card that appears over a
 ticket hash or P number; the others show the kind name and the summary. A ticket that has already
 been deleted shows only the hash and `Deleted`, and that entry, like an entry for a deleted ontology
@@ -948,6 +957,13 @@ of the conversation.
 What remains in a worker session's `Board` tab is the other tickets that session made or edited,
 which covers tickets issued as a handoff, continuation tickets, and archive tickets. The heads of
 the three groups show even when empty, as with a home conversation.
+
+A worker session's `Board` tab also gets the follow-up tickets that came out of this conversation's
+ticket: tickets whose frontmatter `req:` or `archives:` points at this conversation's ticket, and
+tickets written as `-> <hash>` in the `## 결과` of this conversation's ticket. They come to the
+`Board` tab even when no record of this conversation creating them is found, but they get no entry
+in the `Log` tab. A follow-up ticket this conversation never touched takes its place within its
+group by the time its ticket file was last changed.
 
 While the worker session is still running, the pinned card and the `Plan` entries are re-read every
 2 seconds together with the log. When the session checks off a plan step, the numbers in `Plan n/m`
