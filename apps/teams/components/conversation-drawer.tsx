@@ -88,7 +88,9 @@ export function ConversationDrawer({
   // 첫 `refreshRefs` 응답 전의 빈 `refs`는 "파일 없음"이 아니다(P640 결정 9)
   const [refsReady, setRefsReady] = useState(false);
   const live = useRef(sessionId);
-  live.current = sessionId;
+  useEffect(() => {
+    live.current = sessionId;
+  }, [sessionId]);
   const [meta, setMeta] = useState<Record<string, { priority: number; kind: string }>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
