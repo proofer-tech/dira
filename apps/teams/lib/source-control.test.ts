@@ -1,9 +1,9 @@
 /** `lib/source-control.ts` — 진짜 git으로 돌린다(`workers.test.ts`의 `makeRepo`와 같은 근거:
  *  파싱·스테이지·업스트림 판정이 전부 git 자신의 출력이 정본이라 모킹하면 검증할 게 안 남는다). */
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -27,18 +27,29 @@ import {
 const tmps: string[] = [];
 process.on("exit", () => tmps.forEach((p) => rmSync(p, { recursive: true, force: true })));
 
-function makeRepo(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "scm-repo-"));
-  tmps.push(dir);
-  const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+// 읽기만 하는 기준 저장소를 한 번 만들고 테스트마다 통째로 복사한다(git init·config·commit 여섯 번을 건너뛴다).
+// 복사본은 절대경로를 안 들고 있어서(origin·worktree 없음) 이동해도 그대로 쓸 수 있다.
+const tplDir = mkdtempSync(path.join(tmpdir(), "scm-tpl-"));
+tmps.push(tplDir);
+{
+  const git = (...args: string[]) => execFileSync("git", ["-C", tplDir, ...args], { encoding: "utf8" });
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "t");
-  writeFileSync(path.join(dir, "a.txt"), "one\n");
+  writeFileSync(path.join(tplDir, "a.txt"), "one\n");
   git("add", "-A");
   git("commit", "-qm", "init");
+}
+
+function makeRepo(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "scm-repo-"));
+  tmps.push(dir);
+  cpSync(tplDir, dir, { recursive: true });
   return dir;
 }
+
+// 테스트마다 임시 저장소가 따로라 서로 안 겹친다 - 파일 안에서 병렬로 돈다.
+describe("source-control", { concurrency: true }, () => {
 
 // ── parseStatus ──────────────────────────────────────────────────────────────
 
@@ -446,20 +457,29 @@ test("pushCheckout - non-ff가 아닌 헬퍼 실패는 재시도하지 않는다
 // ── 일반 동기화 (§0-25 결정 10) ──────────────────────────────────────────────
 
 /** bare 원격 + 복제본 둘(a, b). 둘 다 main이 origin/main을 추적한다. */
-function makeTrio() {
-  const base = mkdtempSync(path.join(tmpdir(), "scm-trio-"));
+const trioTpl = (() => {
+  const base = mkdtempSync(path.join(tmpdir(), "scm-trio-tpl-"));
   tmps.push(base);
-  const seed = makeRepo();
   const bare = path.join(base, "bare.git");
-  execFileSync("git", ["clone", "-q", "--bare", seed, bare]);
-  const clone = (n: string) => {
+  execFileSync("git", ["clone", "-q", "--bare", tplDir, bare]);
+  for (const n of ["a", "b"]) {
     const d = path.join(base, n);
     execFileSync("git", ["clone", "-q", bare, d]);
     G(d, "config", "user.email", "t@example.com");
     G(d, "config", "user.name", "t");
-    return d;
+  }
+  return base;
+})();
+function makeTrio() {
+  const base = mkdtempSync(path.join(tmpdir(), "scm-trio-"));
+  tmps.push(base);
+  cpSync(trioTpl, base, { recursive: true });
+  const bare = path.join(base, "bare.git");
+  const fix = (n: string) => {
+    G(path.join(base, n), "remote", "set-url", "origin", bare); // 복사본의 origin을 새 bare로
+    return path.join(base, n);
   };
-  return { bare, a: clone("a"), b: clone("b") };
+  return { bare, a: fix("a"), b: fix("b") };
 }
 const commitFile = (dir: string, name: string) => {
   writeFileSync(path.join(dir, name), name + "\n");
@@ -612,4 +632,6 @@ test("동기화 — 같은 체크아웃의 동시 호출은 겹치지 않고 순
   const rs = await Promise.all([pullCheckout(a), pullCheckout(a), pushCheckout(rootOf(a))]);
   assert.ok(rs.every((r) => r.ok), JSON.stringify(rs));
   assert.strictEqual(G(a, "rev-parse", "HEAD"), G(a, "rev-parse", "origin/main"));
+});
+
 });
