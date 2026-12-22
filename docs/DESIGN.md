@@ -9001,6 +9001,78 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P642. 그림 미리보기를 어두운 전체 화면 뷰어로 바꾸고, 머리 줄에 파일 정보와 확대-축소-복사-저장 도구를 둔다 (요구 `422f2925`, 왕복 0회)
+
+사람 요구(2026-12-23): *"이미지 미리보기 레퍼런스를 검토해서 구현해주세요"*. 첨부한 레퍼런스는 다른 제품의 그림
+뷰어 화면 한 장이다. 화면 전체가 거의 검은 배경이고, 그림은 가운데에 놓인다. 머리 줄 왼쪽에 그림 아이콘 칸 -
+파일명 - `PNG · 1006 × 455 · 78 KB` 한 줄이 있다. 오른쪽에는 `- 100% +` 확대 묶음, 맞춤 - 전체 화면, 댓글 -
+링크 - 새 탭 - 복사 - 다운로드, 격자 - 옆 패널, 닫기 X가 세로 구분선으로 나뉘어 놓여 있다.
+
+#### 현재 - 2026-12-23 코드 실측
+
+- 축소판과 다이얼로그는 `apps/teams/components/attachment-preview.tsx`의 `AttachmentImage` 하나가 그린다(P507).
+  쓰는 곳은 첨부 축소판(`AttachmentPreview`)과 진행 기록의 도구 결과 그림(`TranscriptImages`, P539) 두 갈래다.
+- 지금 다이얼로그는 밝은 기본 `DialogContent`(화면의 95%)에 파일명과 `새 탭에서 열기` 링크만 있고, 그림은 고유 크기
+  1:1로 고정이라 큰 그림은 스크롤해야 전체가 보인다. 확대 - 축소, 크기 - 용량 표시, 복사, 저장이 없다.
+- `/api/attachment`는 `Content-Type`만 주고 `Content-Length`는 주지 않는다. 토스트 라이브러리는 없다.
+
+#### 결정
+
+1. **P507 결정 2와 4 일부를 뒤집는다.** 처음 열 때 크기는 "화면에 맞춤, 단 100%를 넘겨 키우지 않음"이다. 1:1은
+   버튼 하나(또는 `0` 키)로 간다. "확대 - 축소 손잡이 0"도 이 요구가 뒤집는다. 라이브러리 금지, 갤러리 0, 모션 0은
+   그대로다.
+2. **레퍼런스의 도구 중 dira에 대응물이 있는 것만 옮긴다.** 댓글(첨부에 댓글 체계가 없다), 링크 복사(주소가
+   `localhost`의 API 경로라 남에게 줄 수 없다), 격자 - 옆 패널(갤러리 0)은 넣지 않는다.
+3. **두 갈래 모두 같은 뷰어다.** 첨부 축소판과 도구 결과 그림이 `AttachmentImage` 하나를 공유하니 한 번에 바뀐다.
+4. 자리 - 축소판 모양 - 칩 갈래(`svg` 포함 새 탭) - API 라우트와 신뢰 경계는 그대로다.
+
+#### 값 - 구현자가 그대로 옮겨 적는다
+
+| 자리 | 값 |
+|---|---|
+| 틀 | shadcn `Dialog`를 계속 쓴다(포커스 가둠 - `Esc` - 포커스 복귀). `DialogContent`를 `fixed inset-0 max-w-none sm:max-w-none w-screen h-screen rounded-none border-0 p-0 bg-neutral-950 text-neutral-100 flex flex-col`로 덮고 기본 닫기 X는 감춘다(`showCloseButton={false}` 또는 같은 효과). 오버레이도 같은 검정 |
+| 머리 줄 | `h-14 px-4 flex items-center gap-3 shrink-0`. 왼쪽: `size-9 rounded-md bg-white/10` 칸 안의 lucide `Image` 아이콘, 그 오른쪽 두 줄 - `DialogTitle` 파일명(`text-sm font-medium truncate`), 메타(`text-xs text-neutral-400`) |
+| 메타 줄 | `<형식> · <W> × <H> · <용량>`. 형식은 확장자 대문자, 확장자가 없으면(도구 결과 `image 1`) blob의 MIME 하위형 대문자. W x H는 `naturalWidth` - `naturalHeight`. 용량은 `fetch(href)`로 받은 blob의 `size`를 1024 진법으로 `B` `KB` `MB`, KB 이상은 정수로 반올림(78 KB, 1.2 MB는 소수 한 자리). 모르는 칸은 빼고 남은 것만 ` · `로 잇는다 |
+| 그림 받기 | 열릴 때 `fetch(href)` 한 번으로 blob을 받고 `URL.createObjectURL`로 `<img src>`와 다운로드에 같이 쓴다. 닫히면 `revokeObjectURL`. 실패하면 `src={href}`로 되돌아가고 용량만 뺀다 |
+| 도구 줄 | 머리 줄 오른쪽, `ml-auto flex items-center gap-1`. 버튼은 `Button variant="ghost" size="icon"` + `text-neutral-300 hover:bg-white/10`, 모두 `aria-label`과 `Tooltip`. 묶음 사이 `Separator orientation="vertical" className="mx-2 h-5 bg-white/15"` |
+| 묶음 1 | `ZoomOut` - 배율 글자(`text-xs tabular-nums w-12 text-center`, 누르면 100%) - `ZoomIn` - 맞춤 전환 `Scan`(맞춤 <-> 100%) - 전체 화면 `Maximize`/`Minimize`(`document.fullscreenEnabled`가 거짓이면 감춘다, 대상은 뷰어 요소) |
+| 묶음 2 | 새 탭 `ExternalLink`(`<a href target="_blank" rel="noreferrer">`, 원래 `href`) - 이미지 복사 `Copy` - 다운로드 `Download`(`<a href={blobUrl} download={파일명}>`) |
+| 묶음 3 | 닫기 `X`(`DialogClose`) |
+| 복사 | `navigator.clipboard.write([new ClipboardItem({"image/png": ...})])`. PNG가 아니면 캔버스로 PNG로 바꿔 넣는다. 결과는 버튼 아이콘을 1.5초 동안 `Check`(성공) 또는 `X`(실패)로 바꿔 보이고 aria-live 문구를 낸다. 토스트 라이브러리를 들이지 않는다 |
+| 배율 | 단계 `25 50 75 100 150 200 300 400`(%). 맞춤 배율 = min(1, 그림 칸 너비/W, 그림 칸 높이/H), 그림 칸은 머리 줄 아래 영역에서 사방 `p-6`을 뺀 크기. 확대 - 축소는 지금 배율 다음 단계로 간다(맞춤 배율이 단계 사이면 그 위 - 아래 단계). 끝 단계에서 그쪽 버튼은 `disabled` |
+| 그림 칸 | `flex-1 overflow-auto`, 그림이 칸보다 작으면 가운데, 크면 스크롤로 끝까지 본다. `<img>`는 `width = W x 배율`, `height = H x 배율`을 style로 준다. 이미지 바깥(빈 검은 영역)을 누르면 닫힌다. 그림 자체를 눌러도 닫히지 않는다 |
+| 키 | `+` `=` 확대, `-` 축소, `0` 100%, `Esc` 닫기(전체 화면이면 브라우저가 먼저 전체 화면만 푼다). 티켓 상세의 `Esc` 충돌 규칙은 P507 그대로 - 뷰어만 닫는다 |
+| 문구 | i18n 새 키 - `attachment.zoomIn` `attachment.zoomOut` `attachment.zoomReset`(100%로) `attachment.fit`(화면에 맞춤) `attachment.actualSize`(원본 크기) `attachment.fullscreen` `attachment.exitFullscreen` `attachment.copyImage` `attachment.copied` `attachment.copyFailed` `attachment.download` `attachment.close`. 기존 `openPreview` `openInNewTab` 유지. ko - en 둘 다 |
+| 경계 | 파일은 `attachment-preview.tsx` 그대로, 필요하면 같은 폴더에 `image-viewer.tsx`(`"use client"`)로 떼어낸다. 서버 컴포넌트 `page.tsx`가 import하는 경계는 바꾸지 않는다 - 그러면 `pnpm build`는 안 돌려도 된다(결정 14) |
+
+#### 안 하는 것
+
+- 댓글, 링크 복사, 격자 보기, 옆 패널, 여러 장 넘기기, 휠 - 핀치 확대, 끌어서 옮기기(스크롤로 대신한다), 모션.
+- 본문 마크다운 안의 `![](...)` 그림, `svg` 미리보기.
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P642-1 | 앱 - 위 값 표 전부를 `AttachmentImage`에 구현하고 단위 테스트(메타 줄 서식, 배율 단계 - 맞춤 계산)를 더한다 | developer | - | 발행 예정 |
+| P642-2 | 매뉴얼 - `barge-in.md`(ko - en)의 "원본 크기 그대로 열립니다 - 확대 - 저장은 새 탭" 문단을 새 뷰어(맞춤으로 열림, 확대 - 복사 - 다운로드 버튼)로 고친다 | writer | - | 발행 예정 |
+| P642-3 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P642-1 | 발행 예정 |
+
+**세 장이다.** 매뉴얼은 위 결정이 글감 전부라 구현을 기다리지 않는다. designer 0장 - 모양은 레퍼런스와 위 표가
+정했다. 에픽을 열지 않는다(티켓 셋, 파일 한두 개).
+
+#### 수용조건
+
+| # | 조건 |
+|---|---|
+| 1 | 1006x455 PNG 첨부가 붙은 티켓 상세에서 축소판을 누르면 화면 전체를 덮는 검은 뷰어가 열리고, 머리 줄에 파일명과 `PNG · 1006 × 455 · <용량> KB`가 보인다. 용량은 `curl -s '<첨부 URL>' \| wc -c`를 1024로 나눠 반올림한 값과 같다 |
+| 2 | 창보다 큰 그림(예: 2326x2024)을 열면 처음 배율 글자가 100% 미만이고 그림 전체가 스크롤 없이 보인다. 창보다 작은 그림은 100%로 열리고 렌더 크기가 `naturalWidth` - `naturalHeight`와 같다 |
+| 3 | `+`를 누르면 배율이 다음 단계로 오르고, `0`을 누르면 100%가 되며, 400%에서 확대 버튼이 비활성이다. 100% 이상에서 큰 그림은 그림 칸 안 스크롤로 오른쪽 아래 끝까지 볼 수 있다 |
+| 4 | 다운로드 버튼을 누르면 원래 파일명으로 저장되고 바이트가 첨부 원본과 같다(`cmp`) |
+| 5 | 이미지 복사 버튼을 누르면 아이콘이 잠시 체크로 바뀌고, 다른 곳에 붙여 넣으면 같은 그림이 들어간다 |
+| 6 | 전체 화면 버튼은 뷰어를 전체 화면으로 바꾸고 다시 누르면 돌아온다. 새 탭 버튼은 원본을 새 탭에서 연다 |
+| 7 | `Esc`, X 버튼, 그림 바깥 검은 영역 클릭 모두 뷰어를 닫고 포커스가 축소판으로 돌아간다. 티켓 상세에서 `Esc`로 뷰어를 닫아도 보드로 나가지 않는다. 그림 자체를 누르면 닫히지 않는다 |
+| 8 | 진행 기록의 도구 결과 그림을 눌러도 같은 뷰어가 열리고, 메타 줄 형식 칸이 MIME에서 온 값(예: `PNG`)이다 |
+| 9 | 칩(`svg` - 그 밖 파일)은 지금처럼 새 탭에서 열린다 |
+
 ### P641. 공개 MCP 중계 주소가 인증 없는 요청에 큐 데이터를 돌려주지 않는다 - 게이트를 허용 목록 방식으로 바꾼다 (요구 `cb703f84`, 왕복 0회)
 
 사람 요구(2026-12-22): 홈 대화의 MCP 점검에서 드러난 결함과 수정 방향을 듣고 *"올려주세요"*.
