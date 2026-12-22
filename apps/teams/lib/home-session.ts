@@ -665,6 +665,8 @@ export type WorkerSession = {
   /** 티켓 fm `persona:`(`t.persona` - `queue.ts`가 이미 `PERSONA_RE`로 걸러 둔 값). 없으면
    *  **빈 문자열**이다(`worker`와 같은 선 - 기본값으로 메우지 않는다. §7-4 결정 5) */
   persona: string;
+  /** P640 결정 8: 같은 `session_id`를 쓴 티켓 수(큐 전체). 줄은 가장 최근 티켓이고 2 이상이면 해시 옆에 `+n-1`을 단다 */
+  count: number;
 };
 
 /** §7: 끝난 세션은 **최근 10개**(대화 20과 같은 자리에 두는 수다 — 세지 않으면 티켓 수백 장이
@@ -676,6 +678,11 @@ const WORKER_SESSION_LIMIT = 10;
  *  열린 티켓은 안 든다: 상태 셋 중 세션이 붙은 것은 `.wip`(도는 중)과 `.done`(끝난 기록)이다.
  *  `reap`이 되돌린 티켓의 `session_id`는 그 세션이 실패한 기록이라 목록에 세우지 않는다. */
 export function workerSessions(tickets: Ticket[]): WorkerSession[] {
+  const counts = new Map<string, number>();
+  for (const t of tickets) {
+    const id = t.state === "wip" || t.state === "done" ? sessionIdOf(t.fm) : null;
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
   const rows = (state: Ticket["state"]) =>
     tickets
       .filter((t) => t.state === state)
@@ -692,10 +699,20 @@ export function workerSessions(tickets: Ticket[]): WorkerSession[] {
             hash: t.hash,
             running: state === "wip",
             persona: t.persona,
+            count: counts.get(id) ?? 1,
           },
         ];
       });
-  return [...rows("wip"), ...rows("done").slice(0, WORKER_SESSION_LIMIT)];
+  // P640 결정 8: 같은 id는 한 줄이다. 도는 것이 먼저, 그다음 최신순이라 첫 등장이 가장 최근 티켓이다
+  const seen = new Set<string>();
+  return [...rows("wip"), ...rows("done")]
+    .filter((r) => !seen.has(r.id) && !!seen.add(r.id))
+    .filter((r, i, all) => r.running || all.slice(0, i + 1).filter((x) => !x.running).length <= WORKER_SESSION_LIMIT);
+}
+
+/** P640 결정 8: 이 세션 id를 fm `session_id`로 가진 `.wip` - `.done` 티켓 전부, 최신 티켓이 앞. 상한 10과 무관하다. */
+export function ticketsOfSession(tickets: Ticket[], id: string): Ticket[] {
+  return tickets.filter((t) => (t.state === "wip" || t.state === "done") && sessionIdOf(t.fm) === id).sort((a, b) => b.mtime - a.mtime);
 }
 
 /** 한 프로젝트의 워커 세션 목록. **못 읽으면 빈 목록이다** — 패널 전용 실패를 만들지 않는다
@@ -3019,10 +3036,9 @@ export async function readConversationLog(projectId: string, sessionId: string):
   const cfg = await resolveConfig(project);
   const base = { root: project.root, ontology: cfg.ontology, model: row?.model ?? null };
   if (!workerRow) return conversationLog(events, base);
-  const mine = (await listTickets(project.root, cfg)).find((t) => t.stem === workerRow.stem);
+  const mine = ticketsOfSession(await listTickets(project.root, cfg), sessionId);
   return conversationLog(events, {
     ...base,
-    self: { hash: workerRow.hash, stem: workerRow.stem },
-    plan: mine ? planOf(mine.body) : [],
+    self: mine.map((t) => ({ hash: t.hash, stem: t.stem, plan: planOf(t.body) })),
   });
 }

@@ -37,8 +37,8 @@ export type ConversationLog = {
   questions: number;
   context: { used: number; window: number } | null;
   items: LogItem[]; // 최신순
-  plan: PlanItem[]; // self 티켓의 계획 전부(진행도 계산용). self가 없으면 빈 배열
-  self: { hash: string; stem: string } | null; // 워커 세션이 수행하는 티켓. 홈 대화는 null
+  plan: Record<string, PlanItem[]>; // self 티켓별 계획 전부(진행도 계산용, 키는 hash). self가 없으면 빈 객체
+  self: { hash: string; stem: string }[]; // 워커 세션이 수행한 티켓 전부(최신이 앞, P640 결정 8). 홈 대화는 빈 배열
   tickets: LogTicket[]; // 마지막으로 다룬 시각이 최신인 순
   order: string[]; // 모든 사건 키(오래된 순) - 시각 클릭이 앞의 가장 가까운 줄을 찾는 기준
 };
@@ -47,8 +47,7 @@ export type LogOpts = {
   root: string;
   ontology: string;
   model?: string | null;
-  self?: { hash: string; stem: string } | null; // P640: 이 대화의 티켓
-  plan?: PlanItem[]; // self 티켓 본문의 `## 진행 계획`(planOf)
+  self?: { hash: string; stem: string; plan?: PlanItem[] }[]; // P640 결정 8: 이 대화의 티켓 전부와 각 본문의 `## 진행 계획`(planOf)
 };
 
 const TICKET_FILE = /^([0-9a-f]{8})(\.wip|\.done)?\.md$/;
@@ -112,8 +111,8 @@ function commitTitle(cmd: string): string {
 
 export function conversationLog(events: StreamEvent[], opts: LogOpts): ConversationLog {
   const chrono: LogItem[] = [];
-  const self = opts.self ?? null;
-  const isSelf = (h: string) => !!self && (h === self.stem || h === self.hash);
+  const self = opts.self ?? [];
+  const isSelf = (h: string) => self.some((s) => h === s.stem || h === s.hash);
   const seen = new Set<string>(); // 티켓은 해시, 온톨로지는 경로 - 이 대화에서 이미 나온 것
   const useById = new Map<string, StreamEvent>();
   const lastTs = new Map<string, string>();
@@ -228,22 +227,22 @@ export function conversationLog(events: StreamEvent[], opts: LogOpts): Conversat
   }
 
   // P640 결정 4: 계획 단계를 시각순으로 섞는다. 사건 키는 ts가 그 시각 이하인 마지막 사건(없으면 첫 사건).
-  if (self && opts.plan) {
-    const ms = (t: string) => Date.parse(t);
-    for (const p of opts.plan) {
+  const ms = (t: string) => Date.parse(t);
+  for (const sf of self) {
+    for (const p of sf.plan ?? []) {
       if (p.state === "cancelled") continue;
       const ts = p.end ?? p.start;
       if (!ts || Number.isNaN(ms(ts))) continue;
       let key = events[0]?.key ?? "";
       for (const e of events) if (ms(e.ts) <= ms(ts)) key = e.key;
-      chrono.push({ kind: "plan", ts, key, keys: [key], count: 1, summary: p.text, badge: p.end ? "done" : "doing", hash: self.hash, span: { start: p.start, end: p.end } });
+      chrono.push({ kind: "plan", ts, key, keys: [key], count: 1, summary: p.text, badge: p.end ? "done" : "doing", hash: sf.hash, span: { start: p.start, end: p.end } });
     }
-    chrono.sort((a, b) => ms(a.ts) - ms(b.ts)); // 안정 정렬: 같은 시각이면 기존 순서
   }
+  if (self.some((s) => s.plan?.length)) chrono.sort((a, b) => ms(a.ts) - ms(b.ts)); // 안정 정렬: 같은 시각이면 기존 순서
 
   return {
-    self,
-    plan: self ? (opts.plan ?? []) : [],
+    self: self.map(({ hash, stem }) => ({ hash, stem })),
+    plan: Object.fromEntries(self.map((s) => [s.hash, s.plan ?? []])),
     startedAt: events[0]?.ts ?? null,
     questions: chrono.filter((i) => i.kind === "question").length,
     context,

@@ -23,7 +23,7 @@ const DRAWER_W = 340;
 const OVERLAY_BELOW = 760;
 type Tab = "log" | "board";
 const storeKey = (id: string) => `dira-drawer:${id}`;
-const EMPTY: ConversationLog = { startedAt: null, questions: 0, context: null, items: [], self: null, plan: [], tickets: [], order: [] };
+const EMPTY: ConversationLog = { startedAt: null, questions: 0, context: null, items: [], self: [], plan: {}, tickets: [], order: [] };
 
 /** P638 결정 4: 저장값이 없거나 깨졌으면 열림이다. 겹침 모드(760 px 미만)에서는 닫힘이다. */
 function readStore(id: string, narrow: boolean): { open: boolean; tab: Tab } {
@@ -121,19 +121,19 @@ export function ConversationDrawer({
     const l = await readConversationLogAction(project, sessionId);
     if (live.current !== sessionId) return;
     setLog(l);
-    const hashes = [...new Set([...(l.self ? [l.self.hash] : []), ...l.items.flatMap((i) => (i.hash ? [i.hash] : [])), ...l.tickets.map((x) => x.hash)])];
+    const hashes = [...new Set([...l.self.map((x) => x.hash), ...l.items.flatMap((i) => (i.hash ? [i.hash] : [])), ...l.tickets.map((x) => x.hash)])];
     const r = hashes.length ? await refreshRefs(project, { tickets: hashes, epics: [] }) : { tickets: {}, epics: {} };
     if (live.current !== sessionId) return;
     setRefs(r);
     setRefsReady(true);
-    const mh = [...(l.self ? [l.self.hash] : []), ...l.tickets.map((x) => x.hash)];
+    const mh = [...l.self.map((x) => x.hash), ...l.tickets.map((x) => x.hash)];
     const m = mh.length ? await readBoardCardMeta(project, mh) : {};
     if (live.current === sessionId) setMeta(m);
   }, [project, sessionId]);
   // 도는 중 2초, 멈추면 한 번(결정 2). 닫힌 동안은 읽지 않는다.
   // 워커 세션은 `running`이 항상 false다(앱 프로세스의 답변 항목만 본다) - 티켓 파일의 계획 체크가 늘어나는 것을
   // 따라가야 하므로 `log.self`가 있으면 계속 읽는다(P640-4).
-  const polling = running || log.self !== null;
+  const polling = running || log.self.length > 0;
   useEffect(() => {
     if (!st.open || !sessionId) return;
     let live = true;
@@ -314,18 +314,16 @@ export function ConversationDrawer({
   }));
 
   /** P640 결정 2: 워커 세션이면 탭 줄 위에 이 대화의 티켓 한 장. 파일이 없으면 해시와 `지워짐`만 보인다(결정 6). */
-  const selfCard = (() => {
-    if (!log.self) return null;
-    const { hash } = log.self;
+  const selfCardOf = (hash: string) => {
+    const plan = log.plan[hash] ?? [];
     const ref = refs.tickets[hash];
     const m = meta[hash];
     // `planProgress`와 같은 판정(취소 제외, 전부 취소면 줄 없음) - queue.ts는 node:fs라 클라이언트에서 못 부른다
-    const total = log.plan.filter((p) => p.state !== "cancelled").length;
-    const pr = total ? { done: log.plan.filter((p) => p.state === "done").length, total } : null;
+    const total = plan.filter((p) => p.state !== "cancelled").length;
+    const pr = total ? { done: plan.filter((p) => p.state === "done").length, total } : null;
     const state = ref ? (ref.state === "open" ? "todo" : ref.state) : null;
     return (
-      <div data-self-ticket className="shrink-0 border-b px-3 py-2">
-        <p className="mb-1 text-xs text-muted-foreground">{t("home.drawer.selfHead")}</p>
+      <div key={hash} data-self-ticket>
         {ref ? (
           <BoardCard
             stem={ref.stem}
@@ -364,7 +362,14 @@ export function ConversationDrawer({
         )}
       </div>
     );
-  })();
+  };
+  /** P640 결정 8: 티켓이 여럿이면 카드가 최신순으로 쌓이고 머리글은 하나다. 둘을 넘으면 이 영역 안에서 스크롤한다. */
+  const selfCard = log.self.length ? (
+    <div className={cn("shrink-0 border-b px-3 py-2", log.self.length > 1 && "max-h-[22rem] overflow-y-auto")}>
+      <p className="mb-1 text-xs text-muted-foreground">{t("home.drawer.selfHead")}</p>
+      <div className="flex flex-col gap-2">{log.self.map((x) => selfCardOf(x.hash))}</div>
+    </div>
+  ) : null;
 
   const drawer = (
     <aside

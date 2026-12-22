@@ -4328,6 +4328,7 @@ function SidePanel({
                 <div className="flex items-center gap-2 text-xs">
                   <span className="font-mono text-muted-foreground group-hover/menu-button:text-foreground">
                     {[w.worker, w.hash].filter(Boolean).join(" · ")}
+                    {w.count > 1 && <span className="ml-1">+{w.count - 1}</span>}
                   </span>
                   {/* 값이 둘뿐인 것은 이 절의 선택이 아니라 **목록의 성질**이다(출처가 `.wip` +
                       `.done`이라 나머지 넷은 파일 상태로 이미 빠진다). 모든 줄에 붙인다 —

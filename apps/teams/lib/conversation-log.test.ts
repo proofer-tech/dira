@@ -101,7 +101,7 @@ test("P640 self: 수정 제외, 계획 항목, tickets 제외, self 없으면 �
     { text: "대기", state: "todo" as const, start: null, end: null },
     { text: "취소", state: "cancelled" as const, start: "2026-12-20T06:01:00Z", end: null },
   ];
-  const log = conversationLog(events, { ...opts, self, plan });
+  const log = conversationLog(events, { ...opts, self: [{ ...self, plan }] });
   assert.equal(log.items.filter((i) => i.kind === "ticket" && i.hash === T && i.badge === "edit").length, 0);
   assert.equal(log.items.filter((i) => i.badge === "status" && i.hash === T && i.state === "done").length, 1);
   const plans = log.items.filter((i) => i.kind === "plan");
@@ -112,14 +112,40 @@ test("P640 self: 수정 제외, 계획 항목, tickets 제외, self 없으면 �
   assert.deepEqual(log.items.map((i) => i.ts), [...log.items.map((i) => i.ts)].sort().reverse());
   assert.ok(!log.tickets.some((x) => x.hash === T));
   assert.ok(log.tickets.some((x) => x.hash === "bbbbbbbb"));
-  assert.deepEqual(log.self, self);
+  assert.deepEqual(log.self, [self]);
   // 시각이 첫 사건보다 이르면 첫 사건
-  const early = conversationLog(events, { ...opts, self, plan: [{ text: "x", state: "done", start: null, end: "2000-01-01T00:00:00Z" }] });
+  const early = conversationLog(events, { ...opts, self: [{ ...self, plan: [{ text: "x", state: "done", start: null, end: "2000-01-01T00:00:00Z" }] }] });
   assert.equal(early.items.find((i) => i.kind === "plan")!.key, events[0].key);
   // self 없으면 고치기 전과 같다
   const a = conversationLog(mk(), opts);
-  assert.equal(a.self, null);
+  assert.deepEqual(a.self, []);
   assert.equal(a.items.filter((i) => i.kind === "plan").length, 0);
   assert.equal(a.items.filter((i) => i.badge === "edit" && i.hash === T).length > 0, true);
   assert.ok(a.tickets.some((x) => x.hash === T));
+});
+
+test("P640 결정 8: self 두 장이면 두 티켓 모두 수정 제외, 계획 항목 둘, tickets에 없음", () => {
+  const T2 = "cccccccc";
+  const f2 = (st: string) => `${ROOT}/tickets/${T2}${st}.md`;
+  const events = [
+    ev({ kind: "prompt", body: "시작" }),
+    tool("Edit", { file_path: tf(".wip") }),
+    tool("Edit", { file_path: f2(".wip") }),
+    tool("Edit", { file_path: ".dira/tickets/bbbbbbbb.md" }),
+  ];
+  const mkPlan = (text: string, ts: string) => [{ text, state: "done" as const, start: null, end: ts }];
+  const log = conversationLog(events, {
+    ...opts,
+    self: [
+      { hash: T2, stem: T2, plan: mkPlan("둘째", events[2].ts) },
+      { hash: T, stem: T, plan: mkPlan("첫째", events[1].ts) },
+    ],
+  });
+  assert.equal(log.items.filter((i) => i.kind === "ticket" && (i.hash === T || i.hash === T2)).length, 0);
+  const plans = log.items.filter((i) => i.kind === "plan");
+  assert.deepEqual(plans.map((i) => [i.summary, i.hash]), [["둘째", T2], ["첫째", T]]);
+  assert.ok(!log.tickets.some((x) => x.hash === T || x.hash === T2));
+  assert.ok(log.tickets.some((x) => x.hash === "bbbbbbbb"));
+  assert.deepEqual(log.self.map((s) => s.hash), [T2, T]);
+  assert.deepEqual(Object.keys(log.plan).sort(), [T, T2].sort());
 });

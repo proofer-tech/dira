@@ -44,6 +44,7 @@ const {
   createSchedule,
   deleteSchedule,
   workerSessions,
+  ticketsOfSession,
   toolFlags,
   homeEnv,
   personaBlock,
@@ -383,7 +384,7 @@ test("workerSessions — `.wip` 전부가 먼저, `.done`은 최근 10개. sessi
   // 도는 것 둘 — 하나는 `session_id`가 없다(디스패치 직전에 사람이 손으로 만든 `.wip`)
   put(
     "wip00001.wip.md",
-    `ticket: wip00001\ntitle: 도는 티켓\npersona: developer\nsession_id: ${sid(1)}\nowner: developer / w1-deadbeef\n`,
+    `ticket: wip00001\ntitle: 도는 티켓\npersona: developer\nsession_id: ${sid(15)}\nowner: developer / w1-deadbeef\n`,
     30,
   );
   put("wip00002.wip.md", "ticket: wip00002\ntitle: 세션 없는 wip\nowner: developer / w2-deadbeef\n", 40);
@@ -403,13 +404,14 @@ test("workerSessions — `.wip` 전부가 먼저, `.done`은 최근 10개. sessi
     [true, ...Array(10).fill(false)],
   );
   assert.deepStrictEqual(rows[0], {
-    id: sid(1),
+    id: sid(15),
     worker: "w1",
     title: "도는 티켓",
     stem: "wip00001",
     hash: "wip00001", // 링크는 `stem` · 화면 글자는 `hash`다(§식별자). 이 픽스처에서는 같다
     running: true,
     persona: "developer", // fm `persona:`가 그대로 담긴다(§7-4 결정 5)
+    count: 1,
   });
   // ③ `.done`은 mtime 내림차순이고 잘리는 것은 **오래된 쪽**이다 (11 … 2 · 0·1이 빠진다)
   assert.deepStrictEqual(
@@ -2231,7 +2233,7 @@ test("도는 워커 세션은 스레드에서도 돈다 — 활동은 트랜스�
 test("폴링을 끊는 근거는 `running`이 아니라 **답이 왔다**다 (§7 §폴링은 서버가 잊어도 안 끊긴다)", () => {
   const answer = { key: "1", role: "answer" as const, text: "답" };
   const workerRow = (running: boolean) => [
-    { id: "w", worker: "w1", title: "제목", stem: "s", hash: "h", running, persona: "" },
+    { id: "w", worker: "w1", title: "제목", stem: "s", hash: "h", running, persona: "", count: 1 },
   ];
   const chunk = (c: Partial<Parameters<typeof pollDone>[0]>) =>
     pollDone({ running: false, turns: [], answered: false, sessionId: null, workers: [], ...c });
@@ -3132,4 +3134,27 @@ test("옛 # schedule: 파일도 박동에서 발화하고 cards는 종료 코드
   }
   assert.strictEqual(last?.code, 1);
   assert.deepStrictEqual(last?.cards, ["success", "fail", "skip"]);
+});
+
+test("workerSessions - 같은 session_id의 .done 둘은 한 줄이고 가장 최근 티켓에 티켓 수 2가 실린다", async () => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-ws2-")), ".dira");
+  tmps.push(path.dirname(root));
+  const tickets = path.join(root, "tickets");
+  mkdirSync(tickets, { recursive: true });
+  const sid = "3b4906a3-1111-2222-3333-444444444444";
+  const put = (hash: string, title: string, min: number) => {
+    const p = path.join(tickets, `${hash}.done.md`);
+    writeFileSync(p, `---\nticket: ${hash}\ntitle: ${title}\nsession_id: ${sid}\nowner: developer / w1-deadbeef\n---\n\n본문\n`);
+    const t = new Date(2026, 7, 1, 12, min);
+    utimesSync(p, t, t);
+  };
+  put("0073379c", "앞 티켓", 1);
+  put("e7d30d7a", "뒤 티켓", 2);
+  const all = await listTickets(root, await resolveConfig({ root }));
+  const rows = workerSessions(all);
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].hash, "e7d30d7a");
+  assert.strictEqual(rows[0].title, "뒤 티켓");
+  assert.strictEqual(rows[0].count, 2);
+  assert.deepStrictEqual(ticketsOfSession(all, sid).map((t) => t.hash), ["e7d30d7a", "0073379c"]);
 });
