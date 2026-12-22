@@ -9048,10 +9048,10 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P644-1 | `lib/conversation-log.ts` 결정 1 - 2 - 3 판정 + `LogOpts.titles` + `lib/conversation-log.test.ts` 시험 | developer | - | 발행 |
-| P644-2 | 결정 4 - `readConversationLog`가 `self`의 후속 티켓을 넘기고 `보드` 탭 목록에 더함 + 시험 | developer | P644-1 | 발행 |
-| P644-3 | 매뉴얼 `apps/teams/docs/screens.md` 드로어 절(영문판이 있으면 같이) 티켓 항목 설명에 셸로 만든 티켓 - 후속 티켓 | writer | P644-2 | 발행 |
-| P644-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P644-2 | 발행 |
+| P644-1 | `lib/conversation-log.ts` 결정 1 - 2 - 3 판정 + `LogOpts.titles` + `lib/conversation-log.test.ts` 시험 | developer | - | 발행 `b5a6bde8` |
+| P644-2 | 결정 4 - `readConversationLog`가 `self`의 후속 티켓을 넘기고 `보드` 탭 목록에 더함 + 시험 | developer | P644-1 | 발행 `394b7392` |
+| P644-3 | 매뉴얼 `apps/teams/docs/screens.md` 드로어 절(영문판이 있으면 같이) 티켓 항목 설명에 셸로 만든 티켓 - 후속 티켓 | writer | P644-2 | 발행 `9d01a28d` |
+| P644-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P644-2 | 발행 `57a3089a` |
 
 P644-2는 같은 파일 `conversation-log.ts`의 반환 모양을 P644-1과 함께 고치므로 뒤에 선다. P644-3 - P644-4는 판정할 화면이 P644-2
 에서 완성된다. designer 0장 - 새 그릇이 없다. 에픽을 안 연다 - 요구 하나의 후속이라 `req: 7d05aecc`로 묶는다(§에픽 결정 20).
