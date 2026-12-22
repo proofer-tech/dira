@@ -9060,14 +9060,14 @@ P607은 파일을 어느 순서로 배정하고 몇 개를 동시에 띄울지�
 
 | ID | 무엇 | 페르소나 | deps | 상태 |
 |---|---|---|---|---|
-| P643-1 | `apps/teams` - `lib/tunnel-relay.test.ts`의 새는 폴 루프(기법 4, 2)와 `next.config.test.ts` | developer | - | 발행 전 |
-| P643-2 | `apps/teams` - `lib/home-session.test.ts` - `lib/engine.test.ts`(기법 1, 3, 5) | developer | - | 발행 전 |
-| P643-3 | `apps/teams` - `lib/source-control.test.ts` - `lib/ops/ops.test.ts`(기법 3, 5) | developer | - | 발행 전 |
-| P643-4 | 엔진 - `test_cooldown` - `test_limit` - `test_bg_grace`(기법 1, 6) | developer | - | 발행 전 |
-| P643-5 | 엔진 - `test_mcp_server` - `test_remote_tools` - `test_migrate`(기법 1, 3) | developer | - | 발행 전 |
-| P643-6 | 엔진 - `test_reuse` - `test_polling` - `test_remote_workspace` - `test_remote_resident`(기법 1, 3, 6) | developer | - | 발행 전 |
-| P643-7 | 규칙 문서 - `apps/teams/AGENTS.md` 테스트 절과 `testkit.py` 머리 주석(결정 6) | developer | - | 발행 전 |
-| P643-8 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P643-1 P643-2 P643-3 P643-4 P643-5 P643-6 P643-7 | 발행 전 |
+| P643-1 | `apps/teams` - `lib/tunnel-relay.test.ts`의 새는 폴 루프(기법 4, 2)와 `next.config.test.ts` | developer | - | 발행 `a6f83dac` |
+| P643-2 | `apps/teams` - `lib/home-session.test.ts` - `lib/engine.test.ts`(기법 1, 3, 5) | developer | - | 발행 `603ba007` |
+| P643-3 | `apps/teams` - `lib/source-control.test.ts` - `lib/ops/ops.test.ts`(기법 3, 5) | developer | - | 발행 `ff5836b7` |
+| P643-4 | 엔진 - `test_cooldown` - `test_limit` - `test_bg_grace`(기법 1, 6) | developer | - | 발행 `e3c1066f` |
+| P643-5 | 엔진 - `test_mcp_server` - `test_remote_tools` - `test_migrate`(기법 1, 3) | developer | - | 발행 `52e2e9b3` |
+| P643-6 | 엔진 - `test_reuse` - `test_polling` - `test_remote_workspace` - `test_remote_resident`(기법 1, 3, 6) | developer | - | 발행 `9999947a` |
+| P643-7 | 규칙 문서 - `apps/teams/AGENTS.md` 테스트 절과 `testkit.py` 머리 주석(결정 6) | developer | - | 발행 `7ce6987a` |
+| P643-8 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P643-1 P643-2 P643-3 P643-4 P643-5 P643-6 P643-7 | 발행 `eed0a607` |
 
 P643-1부터 P643-7은 서로 다른 파일만 건드리므로 동시에 진행한다. `testkit.py`는 P643-4 - P643-5 - P643-6이 `EST`의 서로 다른 줄을,
 P643-7이 머리 주석을 고친다.
