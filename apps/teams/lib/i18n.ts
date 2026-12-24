@@ -263,7 +263,7 @@ export const ko: Record<string, string> = {
   // §0-6 액션 표 8줄의 이름(`lib/keymap.ts`의 `DEFAULT_KEYMAP`). 목록 · 검색 인덱스 · 충돌 사유가
   // 전부 이 여덟 키를 통해 그 이름을 얻는다 — `keymap.ts`가 리터럴을 안 들고 여기서 가져온다.
   "settings.keymap.action.project.search": "프로젝트 검색",
-  "settings.keymap.action.settings.open": "{engine} 설정 열기",
+  "settings.keymap.action.settings.open": "설정 열기",
   "settings.keymap.action.board.search": "검색",
   "settings.keymap.action.board.new": "티켓 발행",
   "settings.keymap.action.board.request": "요구 접수",

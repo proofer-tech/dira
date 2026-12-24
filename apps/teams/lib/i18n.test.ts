@@ -1478,3 +1478,9 @@ test("랜딩-only 사이트 클라이언트가 쓰는 키는 모두 사이트 �
   }
   assert.deepStrictEqual(missing, []);
 });
+
+test("단축키 동작 이름은 {engine} 자리표시자를 갖지 않는다 (keymap.ts는 치환하지 않는다)", () => {
+  for (const d of [ko, en]) assert.ok(!d["settings.keymap.action.settings.open"].includes("{engine}"));
+  assert.strictEqual(ko["settings.keymap.action.settings.open"], "설정 열기");
+  assert.ok(ko["statusbar.engine.openSettings"].includes("{engine}"));
+});
