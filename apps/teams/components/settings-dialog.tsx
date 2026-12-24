@@ -206,6 +206,25 @@ type SettingsNode =
 const OPEN_WORKERS_NODE_EVENT = "dira:settings-open-workers";
 /** 시스템 알림 `MCP 연결 요청`을 누르면 데스크톱 main이 이 이벤트를 보내 설정 `MCP` 절을 연다(P584-5). */
 const OPEN_MCP_NODE_EVENT = "dira:settings-open-mcp";
+/** 하단 바의 엔진 이름이 이 다이얼로그를 그 엔진 노드로 연다(P645). 듣는 쪽 기준은 위 이벤트와 같다. */
+const OPEN_ENGINE_NODE_EVENT = "dira:settings-open-engine";
+export function openEngineSettingsNode(engine: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_ENGINE_NODE_EVENT, { detail: { engine } }));
+}
+/** 하단 바 엔진 칸의 이름 버튼. 글자 모양은 서버의 `<code>`와 같고 hover 밑줄만 더한다. */
+export function EngineNameButton({ engine, label }: { engine: string; label: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={engine}
+      onClick={() => openEngineSettingsNode(engine)}
+      className="max-w-32 shrink-0 cursor-pointer truncate font-mono text-xs hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      {engine}
+    </button>
+  );
+}
 export function openWorkerSettingsNode(opts?: { advanced?: boolean }) {
   window.dispatchEvent(new CustomEvent(OPEN_WORKERS_NODE_EVENT, { detail: { advanced: !!opts?.advanced } }));
 }
@@ -3025,6 +3044,19 @@ export function SettingsDialog({
     window.addEventListener(OPEN_WORKERS_NODE_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_WORKERS_NODE_EVENT, onOpen);
   }, [trigger, needsAuth]);
+
+  // `openEngineSettingsNode` — 하단 바 엔진 이름. `needsAuth`여도 claude 노드로 연다(그 노드가 인증 자리).
+  useEffect(() => {
+    if (trigger !== "icon") return;
+    const onOpen = (e: Event) => {
+      const engine = (e as CustomEvent<{ engine?: string }>).detail?.engine;
+      if (engine !== "claude" && !auth.otherEngines.some((o) => o.engine === engine)) return;
+      setOpen(true);
+      setActiveNode(engine as SettingsNode);
+    };
+    window.addEventListener(OPEN_ENGINE_NODE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_ENGINE_NODE_EVENT, onOpen);
+  }, [trigger, auth.otherEngines]);
 
   useEffect(() => {
     if (trigger !== "icon" && trigger !== "text") return;

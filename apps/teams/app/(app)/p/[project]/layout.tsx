@@ -43,7 +43,7 @@ import {
   ShellHeaderRight,
   ShellMain,
 } from "@/components/project-switcher";
-import { SettingsDialog, type AuthView } from "@/components/settings-dialog";
+import { EngineNameButton, SettingsDialog, type AuthView } from "@/components/settings-dialog";
 import { StatusBadge, daysSince, statusLabel } from "@/components/status-badge";
 import { RequestDialog, UnassignButton } from "@/components/ticket-ui";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -68,6 +68,7 @@ import type { DueAlert } from "@/lib/queue";
 import { engineLimits, formatTokens, listUsage, parseLogName, usageRates, type EngineLimit } from "@/lib/usage";
 import {
   archivedRows,
+  ENGINES,
   engineName,
   readAlerts,
   unarchivedFailures,
@@ -432,7 +433,7 @@ export default async function ProjectLayout({
               <EngineCell key={e} engine={e} locale={locale} />
             ))}
           >
-            <EngineCells root={root} workers={current.engines} engines={engines} locale={locale} />
+            <EngineCells root={root} workers={current.engines} engines={engines} canOpenSettings={shell.settings} locale={locale} />
           </Suspense>
           {/* idle 워커 풀 — 바의 마지막 자식 · `ml-auto`로 오른쪽 끝(§비주얼 §38 §자리).
               **그릇을 안 갖는다**: 이 바에 그릇이 하나도 없어서 얹으면 유일하게 누를 것처럼
@@ -934,11 +935,13 @@ async function EngineCells({
   root,
   workers,
   engines,
+  canOpenSettings,
   locale,
 }: {
   root: string;
   workers: { worker: string; engine: string }[];
   engines: string[];
+  canOpenSettings: boolean;
   locale: Locale;
 }) {
   // 소모 속도는 트랜스크립트 스캔(30초 TTL)이고 한도는 외부 GET이라 **따로 도착한다**(§26 ⑧).
@@ -1008,6 +1011,7 @@ async function EngineCells({
           // claude · codex만 계정 목록이 있다(§0-13, 2c62af00 계약 5) — 다른 엔진 칸은 이 슬롯을 안 얻는다
           accountLabel={e === "claude" ? activeAccount : e === "codex" ? activeCodex : undefined}
           activeLabel={t(locale, "settings.tokens.active")}
+          canOpenSettings={canOpenSettings && ENGINES.some((x) => x.id === e)}
           locale={locale}
         />
       ))}
@@ -1027,9 +1031,12 @@ function EngineCell({
   rate,
   accountLabel,
   activeLabel,
+  canOpenSettings = false,
   locale = DEFAULT_LOCALE,
 }: {
   engine: string;
+  /** 이름을 버튼으로 그린다(P645). 설정 있는 셸 + 설정 트리에 노드가 있는 엔진만 — 스켈레톤은 안 넘긴다 */
+  canOpenSettings?: boolean;
   limit?: EngineLimit;
   tokens?: number;
   rate?: number;
@@ -1061,9 +1068,13 @@ function EngineCell({
   return (
     <div className="flex items-center gap-2">
       {/* §23의 `엔진` 열과 같은 서체·같은 자르기다. 전문은 `title`에 남는다 */}
-      <code className="max-w-32 shrink-0 truncate font-mono text-xs" title={engine}>
-        {engine}
-      </code>
+      {canOpenSettings ? (
+        <EngineNameButton engine={engine} label={t(locale, "statusbar.engine.openSettings").replace("{engine}", engine)} />
+      ) : (
+        <code className="max-w-32 shrink-0 truncate font-mono text-xs" title={engine}>
+          {engine}
+        </code>
+      )}
       {/* 자리는 엔진 이름 바로 다음 · `·` 사슬 밖(§26 §활성 계정 슬롯) — 머리에 들고 절이 아니다.
           잉크가 `--muted-foreground`인 것은 이 라벨이 소비량의 주어가 아니기 때문이다
           (§0-8 §개정 ③ — "이 라벨은 소비량의 주어가 아니다"). 활성 항목이 0개면 이 슬롯만 빠진다.

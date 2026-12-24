@@ -15,3 +15,13 @@ test("NotificationPopover는 window의 dira:bell-open을 받으면 열린다", (
 test("dira:settings-open-mcp 리스너는 남아 있다", () => {
   assert.match(readFileSync("components/settings-dialog.tsx", "utf8"), /dira:settings-open-mcp/);
 });
+
+test("dira:settings-open-engine: 대화상자가 받고 하단 바 버튼이 보낸다", () => {
+  const d = readFileSync("components/settings-dialog.tsx", "utf8");
+  assert.match(d, /OPEN_ENGINE_NODE_EVENT = "dira:settings-open-engine"/);
+  assert.match(d, /window\.addEventListener\(OPEN_ENGINE_NODE_EVENT, onOpen\)/);
+  assert.match(d, /onClick=\{\(\) => openEngineSettingsNode\(engine\)\}/);
+  const l = readFileSync("app/(app)/p/[project]/layout.tsx", "utf8");
+  assert.match(l, /canOpenSettings=\{shell\.settings\}/);
+  assert.match(l, /<EngineNameButton engine=\{engine\}/);
+});

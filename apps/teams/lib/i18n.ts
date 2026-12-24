@@ -263,7 +263,7 @@ export const ko: Record<string, string> = {
   // §0-6 액션 표 8줄의 이름(`lib/keymap.ts`의 `DEFAULT_KEYMAP`). 목록 · 검색 인덱스 · 충돌 사유가
   // 전부 이 여덟 키를 통해 그 이름을 얻는다 — `keymap.ts`가 리터럴을 안 들고 여기서 가져온다.
   "settings.keymap.action.project.search": "프로젝트 검색",
-  "settings.keymap.action.settings.open": "설정 열기",
+  "settings.keymap.action.settings.open": "{engine} 설정 열기",
   "settings.keymap.action.board.search": "검색",
   "settings.keymap.action.board.new": "티켓 발행",
   "settings.keymap.action.board.request": "요구 접수",
@@ -665,6 +665,7 @@ export const ko: Record<string, string> = {
   "stall.notWaking.todo": "워커 화면에서 결함 표시(cron 줄 없음 - 실행 비트 없음)를 확인합니다",
   "stall.unknown.line": "알 수 없는 이유 - 원문: {raw}",
   "stall.unknown.todo": "원문을 홈 대화에 붙여 물어봅니다",
+  "statusbar.engine.openSettings": "{engine} 설정 열기",
   "statusbar.rate.title": "최근 10분 · 이 프로젝트의 워커 세션",
   "statusbar.rate.suffix": "토큰/분",
   "statusbar.usage.suffix": "사용",
@@ -3964,6 +3965,7 @@ export const en: Record<string, string> = {
   "stall.notWaking.todo": "Check the defect marks on the Workers screen (no cron line - no exec bit)",
   "stall.unknown.line": "Unknown reason - raw: {raw}",
   "stall.unknown.todo": "Paste the raw line into the home chat and ask",
+  "statusbar.engine.openSettings": "Open {engine} settings",
   "statusbar.rate.title": "Last 10 minutes · worker sessions in this project",
   "statusbar.rate.suffix": "tokens/min",
   "statusbar.usage.suffix": "used",
