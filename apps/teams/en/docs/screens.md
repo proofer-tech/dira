@@ -1145,6 +1145,13 @@ of a dead session is only on the Mac that started it.
 The thin line at the very bottom of the screen carries one cell per engine this project's workers
 use. Keeping you from leaving the app to check how many tokens are left is all this line does.
 
+- **Press the engine name at the front of a cell to open settings.** Press `claude` and the
+  `Settings` dialog opens with the `claude` line picked in the tree, so the panel where you put in
+  accounts and tokens is right there. Other engine names such as `codex` go to the line of the same
+  name. The name gets an underline when the mouse is on it; from the keyboard, Tab to it and press
+  Enter. The engine name is the only thing on this line you can press. The account name, the `%`,
+  the rate and the reset time do nothing when pressed. On a screen opened as a guest the engine
+  name cannot be pressed either, because a guest has no settings.
 - What a cell says depends on whether that engine reports its own remaining quota. When it does, you
   get `n% used`, which window that number covers, the burn rate over the last 10 minutes, and the
   reset time.
