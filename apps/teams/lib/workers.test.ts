@@ -106,6 +106,7 @@ const {
   dispatchRoundsForHash,
   stallLogs,
 } = await import("./workers.ts");
+const { splitModel, versionedModel } = await import("./urls.ts");
 
 const SFX = { inProgress: ".wip", done: ".done" };
 
@@ -3477,6 +3478,29 @@ test("renderEngineBlock ↔ parseEngineValue — 카탈로그 전 조합이 왕�
   assert.strictEqual(parseEngineValue("fake-engine {prompt}"), null);
   // 모델 자리에 셸 메타문자를 넣은 손편집도 카탈로그가 아니다(= 화면이 값으로 표시하지 않는다)
   assert.strictEqual(parseEngineValue(renderEngineBlock("codex").replace("--json", "$(x)")), null);
+});
+
+test("모델 버전 (§P646) - 표의 이름은 저장과 역파싱에서 같고, 표시는 별칭 + 버전이다", () => {
+  const claude = ENGINES.find((e) => e.id === "claude")!;
+  assert.deepStrictEqual(Object.keys(claude.versions!), claude.models.slice(1));
+  for (const [alias, list] of Object.entries(claude.versions!)) {
+    for (const v of list) {
+      const model = versionedModel(alias, v);
+      const line = engineArgv("claude", model).join(" ");
+      assert.deepStrictEqual(parseEngineValue(line), { engineId: "claude", model, effort: "" });
+      assert.deepStrictEqual(splitModel(model, claude.versions), { alias, version: v });
+      assert.strictEqual(engineCell(line).label, `claude · ${alias} ${v}`);
+    }
+  }
+  const label = (model: string, effort = "") => engineCell(engineArgv("claude", model, effort).join(" ")).label;
+  assert.strictEqual(versionedModel("opus", "4.8"), "claude-opus-4-8");
+  assert.strictEqual(versionedModel("sonnet", "5"), "claude-sonnet-5");
+  assert.strictEqual(label("claude-opus-5-5", "medium"), "claude · opus 5.5 · effort medium");
+  assert.strictEqual(label("claude-opus-9-9"), "claude · claude-opus-9-9");
+  assert.strictEqual(splitModel("claude-opus-9-9", claude.versions), null);
+  assert.strictEqual(label("opus"), "claude · opus");
+  // agy 목록의 `claude-sonnet-4-6`은 그 엔진의 모델 이름이라 나누지 않는다
+  assert.strictEqual(engineCell(engineArgv("agy", "claude-sonnet-4-6").join(" ")).label, "agy · claude-sonnet-4-6");
 });
 
 test("engineCell — 엔진 열에 빈칸이 되는 경우가 없다 (§비주얼 §23 ① 표시 4종)", () => {

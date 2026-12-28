@@ -128,7 +128,18 @@ import type { MarketRecord } from "@/lib/market";
 import { skillUploadError } from "@/lib/skill-upload-limit";
 import type { Memory, Skill } from "@/lib/skills";
 import { applyLeaderOverride, orderedSquadMembers, sameSquadMembers } from "@/lib/squads";
-import { agoLabel, dateTimeLabel, decodeHash, engineMissing, PERSONA_COLORS, personaDotClass } from "@/lib/urls";
+import {
+  agoLabel,
+  dateTimeLabel,
+  decodeHash,
+  engineLabel,
+  engineMissing,
+  PERSONA_COLORS,
+  personaDotClass,
+  splitModel,
+  versionedModel,
+  type ModelVersions,
+} from "@/lib/urls";
 import { daysSince, kindLabel } from "@/components/status-badge";
 import type {
   PersonaActivity,
@@ -2809,7 +2820,12 @@ function LimitField({
  *  `node:fs`를 물어 클라이언트가 import할 수 없고, 목록을 여기 다시 적으면 화면이 파일에
  *  안 들어가는 이름을 그리게 된다(두 벌은 반드시 갈린다). §23 ①이 워커 행에 쓰던 것과 같은
  *  카탈로그를 이 화면이 옮겨 받는다(대상만 워커 파일 → `personas/<이름>/engine`으로 갈린다). */
-export type EngineCatalog = readonly { id: string; models: readonly string[]; efforts?: readonly string[] }[];
+export type EngineCatalog = readonly {
+  id: string;
+  models: readonly string[];
+  versions?: ModelVersions;
+  efforts?: readonly string[];
+}[];
 
 /** 고른 값. `모델 지정 안 함`은 **빈 문자열**이고(`NO_MODEL`) 라벨은 화면이 붙인다(§23 ③).
  *  `custom`이면 `model`은 사람이 친 글자다 — 목록 값과 같은 자리를 쓴다. `engine`이 빈 문자열이면
@@ -2845,6 +2861,10 @@ function EngineFields({
   const CUSTOM = t("persona.engine.customOption");
   const models = engines.find((e) => e.id === value.engine)?.models ?? [];
   const efforts = engines.find((e) => e.id === value.engine)?.efforts;
+  // 저장되는 값은 모델 문자열 하나다. 버전 표의 이름이면 모델 칸과 버전 칸으로 나눠 보인다(P646).
+  const versions = engines.find((e) => e.id === value.engine)?.versions;
+  const split = value.custom ? null : splitModel(value.model, versions);
+  const model = split?.alias ?? value.model;
   // 고른 엔진에 **없는** 기능들(§4-3 · §23 ⑤ 예고 줄). 판정도 이름도 `lib/urls.ts` 한 자리다.
   const missing = engineMissing(value.engine, locale);
   // 빈 칸은 아직 거절이 아니다 — `직접 입력…`을 고르자마자 빨간 줄이 뜨면 사람이 무엇을
@@ -2875,7 +2895,7 @@ function EngineFields({
       <div className="space-y-2">
         <Label htmlFor={`${idPrefix}-model`}>{t("persona.engine.modelLabel")}</Label>
         <Select
-          value={value.custom ? CUSTOM : value.model}
+          value={value.custom ? CUSTOM : model}
           onValueChange={(v) =>
             onChange(
               String(v) === CUSTOM
@@ -2888,7 +2908,7 @@ function EngineFields({
               문장이라 sans다(§23 ③). */}
           <SelectTrigger
             id={`${idPrefix}-model`}
-            className={cn("w-full", value.model && !value.custom && "font-mono")}
+            className={cn("w-full", model && !value.custom && "font-mono")}
           >
             {/* **라벨은 화면이 붙인다**(§23 ③). `모델 지정 안 함`의 값은 빈 문자열이라
                 Select에 맡기면 트리거에 **빈 줄 하나**가 뜬다(실측 — 항목 라벨은 팝업이
@@ -2933,6 +2953,33 @@ function EngineFields({
           </>
         )}
       </div>
+
+      {split && versions && (
+        <div className="space-y-2">
+          <Label htmlFor={`${idPrefix}-version`}>{t("persona.engine.versionLabel")}</Label>
+          <Select
+            value={split.version}
+            onValueChange={(v) => onChange({ ...value, model: versionedModel(split.alias, String(v)) })}
+          >
+            <SelectTrigger
+              id={`${idPrefix}-version`}
+              className={cn("w-full", split.version && "font-mono")}
+            >
+              <SelectValue>{(v) => (v ? String(v) : t("persona.engine.latestVersion"))}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {["", ...versions[split.alias]].map((x) => (
+                <SelectItem key={x} value={x} className={x ? "font-mono" : undefined}>
+                  {x || t("persona.engine.latestVersion")}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {!split.version && (
+            <p className="text-xs text-muted-foreground">{t("persona.engine.latestVersionHint")}</p>
+          )}
+        </div>
+      )}
 
       {/* effort는 모델처럼 따로 고른다. claude에만 있고 엔진을 바꾸면 사라진다(P467). 값은 argv
           토큰이라 mono, `지정 안 함`은 문장이라 sans다. 빈 문자열이 지정 안 함이다. */}
@@ -3010,11 +3057,7 @@ function EngineField({
   const ready = pick.engine !== "" && enginePickOk(pick, modelPattern) && !pending;
   const labelId = `persona-engine-${name}-label`;
   const triggerId = `persona-engine-${name}-value`;
-  const display = catalog
-    ? [catalog.engineId, catalog.model, catalog.effort && `effort ${catalog.effort}`]
-        .filter(Boolean)
-        .join(" · ")
-    : (custom ?? t("persona.engine.unset"));
+  const display = catalog ? engineLabel(catalog, engines) : (custom ?? t("persona.engine.unset"));
 
   const save = (id: string | null, model: string, effort: string, force = false) =>
     start(async () => {

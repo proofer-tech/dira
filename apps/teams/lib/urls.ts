@@ -13,6 +13,37 @@ import type { OptionGroup, PlanItem } from "./queue.ts";
 // 두 사전까지 공개 랜딩 첫 로드에 실린다.
 export { slugify } from "./slug.ts";
 
+/** 모델 별칭별 버전 목록(P646). 목록 자체는 `workers.ts` `ENGINES`의 claude 항목에만 있고, 이 모듈은
+ *  그 값을 받아서 읽기만 한다(클라이언트는 `engines` prop으로 받는다). */
+export type ModelVersions = Readonly<Record<string, readonly string[]>>;
+
+/** `("opus", "4.8")` -> `claude-opus-4-8`. 버전이 빈 문자열(최신)이면 별칭 그대로다. */
+export function versionedModel(alias: string, version: string): string {
+  return version ? `claude-${alias}-${version.replace(/\./g, "-")}` : alias;
+}
+
+/** 모델 문자열 -> 별칭과 버전. 별칭이면 버전이 `""`다. 표에 없는 이름은 `null`(이름 그대로 보인다). */
+export function splitModel(
+  model: string,
+  versions: ModelVersions | undefined,
+): { alias: string; version: string } | null {
+  for (const [alias, list] of Object.entries(versions ?? {})) {
+    const version = ["", ...list].find((v) => versionedModel(alias, v) === model);
+    if (version !== undefined) return { alias, version };
+  }
+  return null;
+}
+
+/** 엔진 칸 표시(`claude · opus 5.5 · effort medium`). 서버의 `engineCell`과 페르소나 화면이 같이 쓴다. */
+export function engineLabel(
+  value: { engineId: string; model: string; effort?: string },
+  engines: readonly { id: string; versions?: ModelVersions }[],
+): string {
+  const split = splitModel(value.model, engines.find((e) => e.id === value.engineId)?.versions);
+  const model = split ? [split.alias, split.version].filter(Boolean).join(" ") : value.model;
+  return [value.engineId, model, value.effort && `effort ${value.effort}`].filter(Boolean).join(" · ");
+}
+
 /** 라우트 파라미터의 티켓 해시 → 실제 해시. Next는 세그먼트를 **퍼센트 인코딩된 원문으로**
  *  넘기므로(실측 16.2.12) 조회 전에 풀어야 한다 — 안 풀면 한글 해시가 전부 404다(a606dd0e).
  *

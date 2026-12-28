@@ -29,6 +29,7 @@ import { NAME_RE, expandHome, localDir, resolveWithin, shellPath, shellValue } f
 import type { Ticket } from "./queue.ts";
 import { isEligible, tokensPath, type TokenEntry, type TokensFile } from "./auth.ts";
 import { DEFAULT_LOCALE, t, type Locale } from "./i18n.ts";
+import { engineLabel, type ModelVersions } from "./urls.ts";
 import { EMERGENCY_REFUSAL, emergencyOn } from "./emergency-stop.ts";
 
 export type WorkerStatus = "running" | "idle" | "stopped" | "stale";
@@ -757,6 +758,8 @@ export const ENGINES: readonly {
   flag: string;
   /** 목록. 맨 앞은 항상 `NO_MODEL`이고, 여기 없는 이름은 화면의 `직접 입력`이 받는다 */
   models: readonly string[];
+  /** 별칭별로 고정할 수 있는 버전(위가 최신). claude만 있고, 없으면 화면에 버전 칸이 안 뜬다(P646) */
+  versions?: ModelVersions;
   /** effort 선택지. claude만 있고 없으면 화면에 effort 칸이 안 뜬다(P467) */
   efforts?: readonly string[];
   /** argv 토큰 **고정 문자열**. `{prompt}`·`{sid}`는 글자 그대로다(tick.sh:236이 치환한다) */
@@ -767,6 +770,16 @@ export const ENGINES: readonly {
     flag: "--model",
     // 별칭은 정의상 최신을 가리키는 고정 포인터라 풀네임과 달리 안 낡는다(§4-3 근거 2).
     models: [NO_MODEL, "opus", "sonnet", "fable", "haiku"],
+    // 갱신: `claude -p --model claude-<별칭>-<버전의 점을 -로> --output-format json`을 돌려
+    // `modelUsage`의 키가 요청한 이름과 같은 것만 올린다. 다른 모델로 바뀌어 돌거나(`claude-opus-4-1`)
+    // 거절당하면(`claude-sonnet-4-5`) 뺀다. 목록에 없는 새 버전은 화면의 `직접 입력`이 받는다.
+    // (2026-12-28 실측, claude 2.1.358)
+    versions: {
+      opus: ["5.6", "5.5", "5", "4.8", "4.7", "4.6", "4.5"],
+      sonnet: ["5.6", "5.5", "5", "4.6"],
+      fable: ["5.2", "5.1", "5"],
+      haiku: ["5.5", "4.5"],
+    },
     efforts: CLAUDE_EFFORTS,
     // 엔진 수정 27번째 계약 2·5: PATH의 이름이 아니라 고정 경로다 — 사람이 화면에서 한 번
     // 고르면 §24가 구운 하드링크를 되돌리던 회귀(GUI가 §24를 매번 되돌리고 있었다)를 막는다.
@@ -975,7 +988,7 @@ export function engineCell(engine: string | null): {
   const value = parseEngineValue(argv);
   if (!value) return { label: engineName(argv), badge: "custom", argv, value: null };
   return {
-    label: [value.engineId, value.model, value.effort && `effort ${value.effort}`].filter(Boolean).join(" · "),
+    label: engineLabel(value, ENGINES),
     badge: engine ? null : "assumed",
     argv,
     value,
