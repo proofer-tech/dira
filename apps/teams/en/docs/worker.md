@@ -218,10 +218,17 @@ Press the `Engine` value and you pick one of `claude` · `codex` · `grok` · `a
 within it. A model name not on the list goes in through `Type one in…`. Leave it at `Not set` and
 it uses the engine of whichever worker took the ticket.
 
-Pick `claude` and one more field, `effort`, appears right under the model. You pick one of
+Pick `opus`, `sonnet`, `fable`, or `haiku` under `claude` and a `Version` field appears right under
+the model. The default, `Latest (automatic)`, leaves it to claude to decide the latest version when
+the session starts. Pick a number and save, and the persona is pinned to that version and the engine
+value reads like `claude · opus 5.5`. Pick `Latest (automatic)` again and save to unpin it. For a
+version not on the list, pick `Type one in…` in the model field and enter the full name, like
+`claude-opus-5-5`.
+
+`claude` also has an `effort` field. You pick one of
 `Not set` · `low` · `medium` · `high` · `xhigh` · `max`. Other engines have no such field, and
 switching the engine removes it and empties what you picked. After you save, the engine value
-reads like `claude · sonnet · effort medium`: engine, model, effort, in that order, with
+reads like `claude · sonnet · effort medium`: engine, model, version, effort, in that order, with
 whatever you left unset dropped.
 
 `Limit` in the same section is how many in-progress tickets that persona may hold at once. Add

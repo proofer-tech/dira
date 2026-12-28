@@ -251,11 +251,28 @@ under the value tells you what the workers are using now. Pick here and whicheve
 it up, this persona runs on that engine and that model. Press `Clear` and it goes back to the
 worker's side.
 
-Only when the engine is `claude` is there an `effort` field under the model. It sets how hard
+When the engine is `claude` and the model is `opus`, `sonnet`, `fable`, or `haiku`, a `Version`
+field appears right under the model. The default is `Latest (automatic)`. Leave it there and
+claude decides the latest version of that model each time a session starts, so the version this
+persona runs on can change when claude is updated.
+
+To keep the version from changing, pick a number from the list and save. Pick `5.5` under `opus`
+and the engine value becomes `claude · opus 5.5`, and sessions from the next one on run on that
+version. To go back to automatic, pick `Latest (automatic)` in the same field and save. The
+engine value reads `claude · opus` again. Changing the model or the engine also resets the
+version to `Latest (automatic)`, so pick the version again if you want it pinned.
+
+If the version you want is not on the list, pick `Type one in…` in the model field and enter the
+full name with the version in it, like `claude-opus-5-5`. There is no `Version` field when the
+model is `No model` or `Type one in…`. codex, grok, and agy do not have one either, because
+their model names already include the version.
+
+The `effort` field is also there only when the engine is `claude`. It sets how hard
 the session thinks before it answers, and the default is `Not set`, which leaves it to claude's
 own default. Pick one of the five steps from `low` to `max` and the engine value turns into
 something like `claude · sonnet · effort medium`. With no model it reads `claude · effort medium`,
-and with no effort it reads `claude · sonnet`. codex, grok, and agy have no such field, and
+and with no effort it reads `claude · sonnet`. With a version picked too, the number follows the
+model name, as in `claude · opus 5.5 · effort medium`. codex, grok, and agy have no such field, and
 switching the engine to one of them empties the effort you picked.
 
 Both write the file the moment you save, but what they catch is **the next ticket selection
