@@ -9001,6 +9001,69 @@ pofol PM이 이 큐로 옮겼다. 원문에 어느 URL을 눌렀는지는 없지
 - [ ] 답이 돌지 않을 때 보낸 글에는 버튼이 없다.
 - [ ] `cd apps/teams && pnpm test`와 `pnpm exec tsc --noEmit`이 통과하고, `git diff --stat`에 `tick.sh` - `tickets.py`가 없다.
 
+### P647. 새 프로젝트의 기본 스쿼드가 마이그레이션 뒤에도 남고, 스쿼드를 찾지 못해도 화면이 멈추지 않는다 (요구 `8390ca58`, 왕복 0회)
+
+사람 보고(2026-12-30, 홈 대화): *"새로만든 프로젝트들 스쿼드 들어가면 이렇게뜹니다"*. 첨부 화면은
+`/p/<프로젝트>/personas`의 500 오류다. 이미 만들어진 프로젝트의 복구는 홈 대화가 처리했고, 이 절은 제품 수정만 다룬다.
+
+#### 현재 - 2026-12-30 실측
+
+- `scaffold.ts`의 `dirApmYml`은 `team/apm.yml`에 `dira-protocols`, `squad-default`, `./protocols`를 적는다.
+- 설치된 패키지에는 apm이 만든 `.apm-pin`이 있고, `materialize`가 이 파일을 `.dira/protocols/`로 복사한다. 표식은 `.md`에만
+  붙으므로 `0002_apm_packages.py`의 `_plan`은 `.apm-pin`을 옮길 원본으로 센다.
+- 임시 큐에서 `_plan`을 직접 불러 확인했다. `.apm-pin`이 있으면 `srcs`가 그 파일 하나이고, 지우면 `srcs`가 빈다. `srcs`가
+  비어 있지 않으면 `apply`가 `team/apm.yml`을 `dira-protocols` - `./protocols` 두 줄짜리로 새로 쓴다. 여기서
+  `squad-default`가 사라진다.
+- 그 뒤 `dira_apm.py resolve ... squad default`는 "패키지 없음"을 내지만, 앱의 `packageNames`는 `apm_modules`를 직접 훑어
+  `default`를 목록에 올린다. `overlaySquads`는 없는 디렉터리로 돌아가고 `resolveWithin`의 `realpath`가 `ENOENT`를 던진다.
+- 온톨로지 티켓 셋(`ops/ontology.ts`)과 홈 대화의 기본 페르소나는 `archive-manager`다. `squad-default`의 의존성에는 이
+  페르소나가 없어서 새 프로젝트의 온톨로지 티켓이 페르소나 없이 디스패치된다.
+
+#### 결정
+
+1. **마이그레이션 0002는 점으로 시작하는 파일을 프로토콜 원본으로 세지 않는다.** 이미 `.apm-pin`이 복사된 큐가 있으므로
+   0002에서 걸러야 한다. `materialize`도 점 파일을 복사하지 않는다. 이미 복사된 파일은 지우지 않는다.
+2. **마이그레이션 0002는 이미 있는 `team/apm.yml`의 의존성 줄을 지우거나 바꾸지 않는다.** 옮길 원본이 실제로 있으면
+   없는 로컬 의존성(`./personas/<이름>` 등)만 목록 끝에 더한다. `dira-protocols` 줄이 이미 있으면 그 고정값을 유지하고
+   두 번째 줄을 만들지 않는다. `team/apm.yml`이 없는 옛 큐의 결과는 지금과 바이트가 같다.
+3. **P520 결정 1의 "`0002_apm_packages.py`는 기록이므로 고치지 않는다"를 이 두 항목에 한해 개정한다.** 새로 만든
+   프로젝트마다 0002가 다시 돌기 때문에 기록이 아니라 실행 중인 코드다. 고정 태그 문자열은 그대로 둔다.
+4. **스쿼드 화면은 찾지 못한 스쿼드를 목록에서 뺀다.** `overlaySquads`는 `resolve`가 실패했고 돌아갈 디렉터리도 없는
+   이름을 건너뛴다. 멤버 0명짜리 `default`를 보이면 사람이 빈 스쿼드로 오해하고 저장할 수 있다. 나머지 스쿼드와 페르소나는
+   그대로 나온다. `resolveWithin`의 경로 방어는 바꾸지 않는다.
+5. **`squad-default`의 의존성에 `../persona-archive-manager`를 더하고 `members`는 바꾸지 않는다.** 페르소나는 설치되지만
+   스쿼드가 일을 넘기는 대상은 다섯 명 그대로다. 형제 경로이므로 같은 태그의 커밋에서 풀려 P612가 다룬 태그 충돌이 없다.
+6. **`pkg-tags.sh`는 `apm.yml`의 의존성 변경도 내용 변경으로 센다.** 지금은 `apm.yml` 전체를 비교에서 빼므로 결정 5만
+   넣으면 새 태그가 나오지 않는다. `version:` 줄만 다른 것은 변경으로 세지 않는다. 버전은 손으로 올리지 않는다.
+7. 결정 5는 릴리스가 새 태그를 단 뒤부터 새 프로젝트에 적용되고, 기존 큐에는 `sync`(P520 결정 3)가 적용한다.
+
+```autonomy
+주도성 5 판단: 엔진 수정(`dira_apm.py`의 materialize)을 추가 승인 없이 낸다. 사람이 제안한 수정을 티켓으로 올려 달라고 했고, 점 파일 하나를 복사하지 않는 변경이다.
+주도성 5 판단: 사람이 정하지 않은 archive-manager 항목은 결정 5로 처리한다. scaffold가 직접 의존성으로 적으면 지금 태그끼리 커밋이 달라 설치가 거절되므로 squad-default의 형제 의존성으로 넣는다.
+주도성 5 판단: 찾지 못한 스쿼드를 빈 스쿼드로 보이지 않고 목록에서 뺀다.
+주도성 5 판단: 매뉴얼과 designer 티켓은 내지 않는다. 사람이 할 일과 화면 구성이 바뀌지 않는다.
+```
+
+| ID | 무엇 | 페르소나 | deps | 상태 |
+|---|---|---|---|---|
+| P647-1 | 결정 1 - 3: `0002_apm_packages.py`와 `dira_apm.py` materialize, `test_migrate.py` - `test_dira_apm.py` | developer | - | 발행 `f1a0946d` |
+| P647-2 | 결정 4: `lib/apm.ts` `overlaySquads`와 시험 | developer | - | 발행 `a10fb7bb` |
+| P647-3 | 결정 5 - 6: `packages/squad-default/apm.yml`, `pkg-tags.sh`와 시험 | developer | - | 발행 `6a1de356` |
+| P647-4 | QA - 아래 수용조건을 `kind: tc`로 발행하고 한 줄씩 판정한다 | qa | P647-1, P647-2, P647-3 | 발행 `96185f08` |
+
+에픽을 안 연다 - 요구 하나의 후속이라 `req: 8390ca58`로 묶는다(§에픽 결정 20).
+
+#### 수용조건
+
+- [ ] `scaffold()`로 만든 임시 프로젝트에 마이그레이션을 전부 적용한 뒤 `team/apm.yml`의 바이트가 적용 전과 같고 `squad-default` 줄이 있다.
+- [ ] 그 프로젝트에서 `python3 dira_apm.py resolve <프로젝트> squad default`가 rc 0이고 `/p/<프로젝트>/personas`가 200이며 `default` 스쿼드가 보인다.
+- [ ] 점 파일이 든 패키지로 `materialize`를 돌리면 `.dira/protocols/`에 점 파일이 생기지 않는다.
+- [ ] `team/apm.yml`이 이미 있고 `.dira/personas/x/PROFILE.md`도 있는 큐에 0002를 적용하면 원래 의존성 줄이 모두 남고 `./personas/x`가 한 줄 늘며 `dira-protocols` 줄은 하나다.
+- [ ] `team/squads`가 없고 `resolve`가 실패하는 큐(`team/apm.yml`과 lock에서 `squad-default`를 뺀 것)에서 `/p/<프로젝트>/personas`가 200이고 `default`가 목록에 없다.
+- [ ] `packages/squad-default/apm.yml`의 의존성에 `../persona-archive-manager`가 있고 `members`는 다섯 줄 그대로다. 이 패키지를 로컬 경로로 의존하는 임시 큐에서 `install`과 `check`가 rc 0이고 `resolve <프로젝트> persona archive-manager`가 rc 0이다.
+- [ ] 임시 저장소에서 태그 뒤 `apm.yml`의 의존성 줄만 바꾸면 `pkg-tags.sh`가 새 태그를 내고, `version:` 줄만 다르면 내지 않는다.
+- [ ] `python3 test_migrate.py`, `python3 test_dira_apm.py`, `sh apps/tauri/scripts/pkg-tags.test.sh`, `cd apps/teams && pnpm test`, `pnpm exec tsc --noEmit`이 통과한다.
+
 ### P646. 페르소나 엔진 팝오버에서 claude 모델의 버전을 고른다 (요구 `a4589708`, 왕복 0회)
 
 사람 요구(2026-12-28): *"우리 모델 모델명까지만 정하는데 버전은 뭘로 되나요? 버전도 선택할 수 있게 해주세요"*.
@@ -17447,6 +17510,7 @@ P522-1과 P522-2는 결정 5의 규칙(`session` 파일 - `TICKET_PRE_MAX + 60`�
    `scaffold.ts`와 앞으로 낼 마이그레이션은 엔진의 `packages/<패키지>/apm.yml`을 읽어 의존성 줄을 만들고, 태그
    문자열을 코드에 적지 않는다. 기준선으로 `dira-protocols`는 `1.0.2`(`d2faecde`가 단 태그), `squad-default`는
    `1.0.1`로 맞춘다. 이미 실행이 끝난 `0002_apm_packages.py`는 기록이므로 고치지 않는다.
+   (개정: 새 프로젝트마다 다시 도는 문제가 확인되어 P647 결정 1 - 3이 이 파일을 고친다.)
 2. **릴리스가 패키지 태그를 단다 - `release.sh` 단계 2~3.** 앱 버전 커밋을 만들기 전에 `packages/*`를 하나씩 본다.
    - 태그 `<패키지>-v<version>`이 없으면 이번 릴리스 커밋에 그 태그를 단다.
    - 태그가 있고 `git diff --quiet <태그> HEAD -- packages/<패키지> ':!packages/<패키지>/apm.yml'`이 실패하면(내용이
