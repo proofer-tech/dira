@@ -129,6 +129,8 @@ class T(unittest.TestCase):
         w(self.team / "protocols/apm.yml", "name: local-protocols\nversion: 1.0.0\n")
         w(self.team / "protocols/tickets.md", "로컬 티켓\n")
         w(self.team / "protocols/AGENTS.md", "에이전트\n")
+        w(self.team / "apm_modules/a/p/.apm-pin", "pin")
+        w(self.team / "protocols/.hidden", "x")
         out = self.root / ".dira/protocols"
         w(out / "qa-scratch-1.md", "큐 전용")
         self.assertEqual(run("materialize", self.root)[0], 0)
@@ -139,6 +141,7 @@ class T(unittest.TestCase):
         self.assertTrue((out / "AGENTS.md").exists())
         self.assertEqual((out / "qa-scratch-1.md").read_text(), "큐 전용")
         self.assertFalse((out / "apm.yml").exists())
+        self.assertEqual([p.name for p in out.glob(".*")], [])
 
     def test_team_dir(self):  # P509 결정 3
         q = self.root / ".dira/team"

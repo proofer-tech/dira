@@ -446,6 +446,46 @@ def test_apply_idempotent_and_layout():
         t.done()
 
 
+SCAFFOLD_YML = ("name: project-team\nversion: 1.0.0\ntargets: [claude]\ndependencies:\n  apm:\n"
+                "    - proofer-tech/dira/packages/dira-protocols#dira-protocols-v9.9.9\n"
+                "    - proofer-tech/dira/packages/squad-default#squad-default-v9.9.9\n"
+                "    - ./protocols\n")
+
+
+def _scaffolded():
+    """scaffold 직후 모양의 큐: team/ 이 이미 있고 .dira/protocols/ 에는 materialize 가 복사한 파일과 .apm-pin."""
+    t = Proj02()
+    shutil.rmtree(t.root + "/personas")
+    shutil.rmtree(t.root + "/squads")
+    shutil.rmtree(t.root + "/protocols")
+    shutil.rmtree(t.proj + "/packages")
+    w(t.root + "/team/apm.yml", SCAFFOLD_YML)
+    w(t.root + "/team/protocols/apm.yml", "name: project-protocols\nversion: 1.0.0\n")
+    w(t.root + "/protocols/.apm-pin", "pin\n")
+    return t
+
+
+def test_0002_keeps_scaffold_team_yml():
+    t = _scaffolded()
+    try:
+        r = t.migrate("apply")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert readu(t.root + "/team/apm.yml") == SCAFFOLD_YML
+    finally:
+        t.done()
+
+
+def test_0002_appends_only_missing_deps():
+    t = _scaffolded()
+    try:
+        w(t.root + "/personas/x/PROFILE.md", "# x\n")
+        r = t.migrate("apply")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert readu(t.root + "/team/apm.yml") == SCAFFOLD_YML + "    - ./personas/x\n"
+    finally:
+        t.done()
+
+
 def test_dryrun_mismatch_fails_and_restores():
     t = Proj02()
     try:

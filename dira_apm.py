@@ -275,7 +275,7 @@ def materialize(root):
         if not src or not Path(src).is_dir():
             continue
         for f in sorted(Path(src).iterdir()):
-            if not f.is_file() or f.name in ("apm.yml", "AGENTS.template.md"):
+            if not f.is_file() or f.name.startswith(".") or f.name in ("apm.yml", "AGENTS.template.md"):
                 continue
             data = f.read_bytes()
             if f.suffix == ".md" and not data.startswith(MARK.encode()):

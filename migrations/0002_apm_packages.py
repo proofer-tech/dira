@@ -160,7 +160,7 @@ def _plan(ctx):
     local = []
     for f in sorted(os.listdir(qp)) if os.path.isdir(qp) else []:
         p = os.path.join(qp, f)
-        if not os.path.isfile(p) or f == "apm.yml":
+        if not os.path.isfile(p) or f == "apm.yml" or f.startswith("."):  # .apm-pin 등은 원본이 아니다
             continue
         data = _read(p)
         if data.startswith(b"<!-- dira_apm materialize"):  # materialize 가 쓴 파일은 원본이 아니다
@@ -195,6 +195,33 @@ def _plan(ctx):
 def _team_yml(deps):
     return ("name: dira-team\nversion: 1.0.0\ntargets: [claude]\ndependencies:\n  apm:\n"
             + "".join("    - %s\n" % d for d in deps)).encode()
+
+
+def _merge_team_yml(path, deps):
+    """이미 있는 team/apm.yml 은 그대로 두고 없는 의존성 줄만 apm 목록 끝에 더한다(P647 결정 2)."""
+    lines = _read(path).decode("utf-8").splitlines(keepends=True)
+    have, last, indent, at = set(), None, "    ", None
+    for i, line in enumerate(lines):
+        if re.match(r"^  apm:\s*(#.*)?$", line):
+            at = last = i
+        elif at is not None:
+            m = re.match(r"^(\s+)-\s+([^\s#]+(?:#[^\s#]+)?)", line)
+            if m:
+                indent, last = m.group(1), i
+                have.add(m.group(2).strip("'\""))
+            elif line.strip() and not line.lstrip().startswith("#"):
+                at = None
+    pinned = any(re.search(r"(^|/)dira-protocols(#|$)", d) for d in have)
+    add = [d for d in deps if d not in have and not (pinned and re.search(r"(^|/)dira-protocols(#|$)", d))]
+    if not add:
+        return _read(path)
+    new = ["%s- %s\n" % (indent, d) for d in add]
+    if last is None:  # apm 목록이 아예 없는 파일
+        new, last = ["dependencies:\n", "  apm:\n"] + new, len(lines) - 1
+    if lines and not lines[last].endswith("\n"):
+        lines[last] += "\n"
+    lines[last + 1:last + 1] = new
+    return "".join(lines).encode("utf-8")
 
 
 def _dev_skills(ctx):
@@ -268,7 +295,7 @@ def apply(ctx):
             if isinstance(v, tuple) and v[0] == "copy":
                 _put(path, _read(v[1]))
             elif isinstance(v, tuple) and v[0] == "team":
-                _put(path, _team_yml(v[1]))
+                _put(path, _merge_team_yml(path, v[1]) if os.path.isfile(path) else _team_yml(v[1]))
             else:
                 _put(path, v)
         _market_backup(ctx, _market(ctx))
