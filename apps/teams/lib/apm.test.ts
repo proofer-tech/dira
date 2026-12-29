@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { copyToLocal, personaChoices, overlayPersonas, resolveHome, teamOf } from "./apm.ts";
+import { copyToLocal, personaChoices, overlayPersonas, overlaySquads, resolveHome, teamOf } from "./apm.ts";
 import { savePersona } from "./projects.ts";
 
 const w = (p: string, text: string) => {
@@ -104,4 +104,16 @@ test("personaChoices - 패키지에만 있는 마켓 페르소나가 들어오�
     { name: "noprofile", file: path.join(b, "noprofile/PROFILE.md"), body: null, refs: { open: 0, wip: 0, total: 1 } },
   ];
   assert.deepEqual(await personaChoices(bare, b, list, []), ["a"]);
+});
+
+test("overlaySquads - apm_modules에만 남고 lock에 없는 스쿼드는 빼고 나머지는 돌려준다 (P647)", async () => {
+  const { queue } = project();
+  for (const n of ["default", "ok"]) {
+    const dir = path.join(queue, `team/apm_modules/o/r/squad-${n}`);
+    w(path.join(dir, "apm.yml"), `name: squad-${n}\nversion: 1.0.0\n`);
+    w(path.join(dir, "members"), "dev\n");
+  }
+  w(path.join(queue, "team/apm.lock.yaml"), "dependencies:\n- repo_url: o/r/squad-ok\n  name: squad-ok\n");
+  const squads = await overlaySquads(queue, path.join(queue, "squads"), []);
+  assert.deepEqual(squads.map((s) => [s.name, s.members.map((m) => m.name)]), [["ok", ["dev"]]]);
 });

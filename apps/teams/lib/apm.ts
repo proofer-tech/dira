@@ -196,14 +196,16 @@ export async function personaChoices(queueRoot: string, base: string, personas: 
   return all.filter((p) => p.body !== null).map((p) => p.name);
 }
 
-/** 스쿼드 members - rules 를 `resolve` 위치에서 읽는다. 패키지로만 있는 스쿼드도 더한다. */
+/** 스쿼드 members - rules 를 `resolve` 위치에서 읽는다. 패키지로만 있는 스쿼드도 더한다.
+ *  `resolve`에 실패했고 돌아갈 디렉터리도 없는 이름은 뺀다(P647 결정 4). */
 export async function overlaySquads(queueRoot: string, base: string, squads: Squad[]): Promise<SquadView[]> {
   if (!hasTeam(queueRoot)) return squads.map((s) => ({ ...s, shared: false }));
   const have = new Set(squads.map((s) => s.name));
   const names = [...have, ...(await packageNames(queueRoot, "squad")).filter((n) => !have.has(n))].sort();
-  return Promise.all(
+  const views = await Promise.all(
     names.map(async (name) => {
       const home = await resolveHome(queueRoot, "squad", name, base);
+      if (!existsSync(path.join(home.base, home.name))) return null;
       return {
         name,
         members: await readSquadMembers(home.base, home.name),
@@ -212,4 +214,5 @@ export async function overlaySquads(queueRoot: string, base: string, squads: Squ
       };
     }),
   );
+  return views.filter((v) => v !== null);
 }
