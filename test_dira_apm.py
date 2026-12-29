@@ -67,6 +67,13 @@ class T(unittest.TestCase):
         rc, out, _ = run("check", self.root)
         self.assertNotIn("스킬 이름 충돌", out)
 
+    def test_lock_counts_transitive_local(self):  # P647-3
+        pkg(self.team / "apm_modules/_local/0a1b2c/persona-pm", "persona-pm")
+        w(self.team / "apm.lock.yaml", "dependencies:\n- repo_url: _local/persona-pm\n  name: persona-pm\n"
+          "  source: local\n  local_path: ../persona-pm\n  declaring_parent: ../squad-default\n")
+        rc, out, _ = run("resolve", self.root, "persona", "pm")
+        self.assertEqual((rc, out), (0, str(self.team / "apm_modules/_local/0a1b2c/persona-pm")))
+
     def test_no_lock_counts_all(self):  # P576
         self._orphan(False)
         self.assertEqual(run("resolve", self.root, "persona", "pm")[0], 1)

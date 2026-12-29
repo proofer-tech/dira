@@ -25,5 +25,14 @@ grep -q '^version: 1.0.0$' packages/fresh/apm.yml || { echo "FAIL fresh version"
 # 다시 돌리면 아무것도 안 낸다(멱등)
 [ -z "$(sh "$here/pkg-tags.sh")" ] || { echo "FAIL rerun"; exit 1; }
 git status --porcelain | grep -q . && { echo "FAIL dirty after rerun"; exit 1; }
-# 태그 뒤 아무것도 안 바뀐 저장소는 0줄이고 apm.yml도 그대로다
+# apm.yml의 version: 줄만 다르면 안 낸다 (P647 결정 6)
+sed -i.bak 's/^version:.*/version: 9.0.0/' packages/same/apm.yml && rm packages/same/apm.yml.bak
+git tag -a same-v9.0.0 -m x
+git commit -qam version-only
+[ -z "$(sh "$here/pkg-tags.sh")" ] || { echo "FAIL version-only"; exit 1; }
+# apm.yml의 의존성 줄만 바뀌어도 낸다
+printf 'dependencies:\n  apm:\n    - ../fresh\n' >> packages/same/apm.yml
+git commit -qam deps-only
+out=$(sh "$here/pkg-tags.sh")
+echo "$out" | grep -qx 'same-v9.0.1' || { echo "FAIL deps-only: $out"; exit 1; }
 echo "pkg-tags OK"

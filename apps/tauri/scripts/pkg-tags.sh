@@ -7,6 +7,8 @@
 
 set -u
 ver_of() { sed -n 's/^version:[[:space:]]*\([0-9][0-9.]*\)[[:space:]]*$/\1/p' "$1" | head -1; }
+# apm.yml은 version: 줄을 뺀 나머지(의존성 등)가 다르면 내용 변경이다 (DESIGN.md P647 결정 6).
+rest_of() { git show "$1" 2>/dev/null | grep -v '^version:'; }
 # 1차: 태그를 낼 패키지가 하나라도 있는지만 본다(파일을 안 고친다).
 any=0
 for dir in packages/*/; do
@@ -15,7 +17,8 @@ for dir in packages/*/; do
   ver=$(ver_of "$yml")
   [ -n "$ver" ] || { echo "$yml에 version이 없다" >&2; exit 1; }
   if ! git rev-parse -q --verify "refs/tags/$pkg-v$ver" >/dev/null ||
-     ! git diff --quiet "$pkg-v$ver" HEAD -- "packages/$pkg" ":!packages/$pkg/apm.yml"; then any=1; fi
+     ! git diff --quiet "$pkg-v$ver" HEAD -- "packages/$pkg" ":!$yml" ||
+     [ "$(rest_of "$pkg-v$ver:$yml")" != "$(rest_of "HEAD:$yml")" ]; then any=1; fi
 done
 [ "$any" = 1 ] || exit 0
 # 2차: 태그가 없으면 지금 version 그대로, 있으면 patch를 올린다.

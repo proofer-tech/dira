@@ -94,7 +94,7 @@ def lock_dirs(site):
         if line.startswith("- "):
             cur = {}
             out.append(cur)
-        m = re.match(r"^\s*-?\s*(repo_url|virtual_path):\s*(.+?)\s*$", line)
+        m = re.match(r"^\s*-?\s*(repo_url|virtual_path|declaring_parent):\s*(.+?)\s*$", line)
         if m and cur is not None:
             cur[m.group(1)] = m.group(2).strip("'\"")
     base = site / "apm_modules"
@@ -104,6 +104,9 @@ def lock_dirs(site):
             res.add(base / c["repo_url"])
             if c.get("virtual_path"):
                 res.add(base / c["repo_url"] / c["virtual_path"])
+            # 로컬 패키지의 형제 의존성은 lock에는 _local/<이름>인데 설치 자리는 _local/<해시>/<이름>이다 (apm 0.33.0).
+            if c.get("declaring_parent") and c["repo_url"].startswith("_local/"):
+                res.update(base.glob("_local/*/" + c["repo_url"][len("_local/"):]))
     return res
 
 

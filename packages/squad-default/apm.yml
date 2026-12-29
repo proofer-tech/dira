@@ -8,3 +8,4 @@ dependencies:
     - ../persona-qa
     - ../persona-designer
     - ../persona-writer
+    - ../persona-archive-manager
