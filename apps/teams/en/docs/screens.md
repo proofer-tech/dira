@@ -391,7 +391,7 @@ Three doors open this record.
   there is nothing to press.
 - The `Stream` button at the right of a row on the workers screen. It only works on a row that is
   running and whose ticket we know. On the other rows the button just holds its place.
-- `Expand`, at the far right of the `Progress record` heading line on the ticket page. It reopens
+- `Expand`, on the right of the `Progress record` heading line on the ticket page. It reopens
   the very record the box above is reading, as a dialog.
 
 The three read one file, but the screen splits two ways. **The axis is the container.** A box
@@ -435,6 +435,11 @@ Two more things attach below. Whether the session is alive comes up as one word,
 `Done`, with `Elapsed 12m 30s` beside it. For a live session that is measured from the first event
 to now, and for a finished one from the first event to the last.
 
+If you came in by `Expand`, `View in session` sits at the right end of this line. Press it and the
+dialog goes away and that session's conversation opens on the project home. It is the same button as
+the one on the ticket page's heading line, and it is missing in the same cases
+(see [Opening the session on the project home](#opening-the-session-on-the-project-home)).
+
 The row of chips below counts what this session did and how often. A tool name and a count go in one
 chip, like `Bash 14`, and the most-called ones sit leftmost. The names are as the engine called
 them, so they are in English. It counts everything, including what is folded away, so this row is
@@ -466,9 +471,9 @@ Pressing this chip never does.
 **The chip is only on the dialog you opened with `Expand`, and only on a ticket that has a plan.**
 With nothing grouped there is nothing to ungroup. The one you open with `Stream` from the workers
 screen does not read the ticket body, so it knows nothing about steps. Two doors open the same
-dialog, as written above, and this chip is the one place they part. Without it the search field,
-the four filters and the record count are all still there. The picture above was opened with
-`Stream`, which is why there is no chip in it.
+dialog, as written above; what differs is the title on the top line, this chip, and the
+`View in session` button. Without the chip the search field, the four filters and the record count
+are all still there. The picture above was opened with `Stream`, which is why there is no chip in it.
 
 When search and filters leave nothing, one line remains in the list: `No matching records`. The head
 and the chip row stay as they were. What you filtered is the list, not the work the session did.
@@ -674,6 +679,32 @@ What that field does is decided by the ticket's state. The three are mutually ex
 
 A question with no answer yet sits at the very end. The field for writing that answer is right below
 it, so question and answer are next to each other.
+
+### Opening the session on the project home
+
+Press `View in session`, to the right of `Expand` on the `Progress record` heading line, and you go
+to [the project home](#the-project-home), where the conversation of the session that held this
+ticket opens in a tab. If the session has finished, you can ask on from there. A session that is
+still running opens too, but you cannot talk to it from the home, so if you have something to say,
+use the input field on the ticket page. What the right-hand drawer shows there is covered in
+[When you have opened a worker session](#when-you-have-opened-a-worker-session).
+
+If the ticket ran more than once, the session of the last round opens. If one session carried out
+several tickets one after another, the whole conversation opens, and it does not scroll to the part
+about this ticket.
+
+**No button means the ticket has no session the home can open.** Nothing is broken. It is one of
+these:
+
+- The ticket is neither in progress nor done. A ticket that went back to the queue because its
+  session could not finish has no button, even if the box still shows the earlier record.
+- The ticket's frontmatter has no `session_id`.
+- The session's record file is not on this machine. A session that ran on another machine is like
+  this.
+- You came in through a guest link. [Guests](/docs/collaborate) cannot use the home.
+
+If you press the button and `Could not open this session on Home` comes up, the screen does not
+move and you stay on the ticket page.
 
 ### The token figure on the heading — how much of the limit this ticket burned
 
@@ -897,8 +928,9 @@ unfold.
 
 #### When you have opened a worker session
 
-Pick a session in the `Worker sessions` group of the left panel and the drawer changes in three
-places. A worker session's conversation is the record of that session carrying out its ticket, so
+Pick a session in the `Worker sessions` group of the left panel, or press
+[`View in session`](#opening-the-session-on-the-project-home) on a ticket page,
+and the drawer changes in three places. A worker session's conversation is the record of that session carrying out its ticket, so
 the drawer also puts that ticket at its center. Below, "this conversation's ticket" means the ticket
 the session took on. Usually that is one ticket, but if a session carried out several tickets one
 after another, all of them are this conversation's tickets. If you pick a home conversation, none of
