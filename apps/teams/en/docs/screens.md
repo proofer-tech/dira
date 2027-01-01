@@ -64,6 +64,33 @@ has renamed the file. Each case is spelled out in
   anything, just drawing in batches. To take it all in at once, there is the table view
   (`?view=table`) and the filters.
 
+### Finding a session and opening it on the home
+
+The view buttons at the top right of the board are `Table`, `Kanban` and `Sessions`. Press
+`Sessions` and a table of worker sessions replaces the cards. Any search and filters you have set
+still apply. The `Worker sessions` group in the left panel of [the project home](#the-project-home)
+lists only the 10 most recent finished sessions, so look here for older work.
+
+**One row is one session.** The title and hash belong to the ticket that session held. If it carried
+out several tickets one after another, the row shows the most recent one, and the `+1` or `+2` beside
+the hash is how many others there are. With a search or filter on, only matching tickets are counted.
+Running sessions come first, then finished ones from newest to oldest. `Last activity` is when that
+ticket file was last changed.
+
+Press a row and you go to the home, where that session's conversation opens in a tab. From the
+keyboard, focus the row and press `Enter`. If the session has finished, you can ask on from there.
+You cannot talk to a running session from the home. Pressing the hash takes you to the ticket page
+instead.
+
+**A row with `No transcript` beside its title does not open.** The file that recorded the
+conversation was not found on this machine, so the home has nothing to show. Either the file is old
+enough to have been deleted, or the session ran on another machine. The ticket is still there, so
+press the hash to read its body and `## 결과`.
+
+If the work you want is missing even with the filters cleared, its ticket is neither in progress nor done, or its
+frontmatter has no `session_id`. Conversations you held on the home yourself are not listed either.
+[Guests](/docs/collaborate) cannot use the home, so they do not see the `Sessions` button.
+
 ## The ticket page
 
 ![A running ticket's page. Top left is the lock notice with an Unassign button; below it the progress record with four plan steps and the box for talking to the running session; below that the body's Goal and Done when checklist. The right column holds the frontmatter table, relations and the requirement.](/shots/04-ticket-running.png)
@@ -928,7 +955,8 @@ unfold.
 
 #### When you have opened a worker session
 
-Pick a session in the `Worker sessions` group of the left panel, or press
+Pick a session in the `Worker sessions` group of the left panel, press a row in
+[the board's `Sessions` view](#finding-a-session-and-opening-it-on-the-home), or press
 [`View in session`](#opening-the-session-on-the-project-home) on a ticket page,
 and the drawer changes in three places. A worker session's conversation is the record of that session carrying out its ticket, so
 the drawer also puts that ticket at its center. Below, "this conversation's ticket" means the ticket
