@@ -1,5 +1,5 @@
 name: persona-writer
-version: 1.0.2
+version: 1.0.3
 description: dira persona-writer package
 dependencies:
   apm:

@@ -1,5 +1,5 @@
 name: persona-qa
-version: 1.0.2
+version: 1.0.3
 description: dira persona-qa package
 dependencies:
   apm:
