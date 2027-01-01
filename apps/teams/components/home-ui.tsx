@@ -1101,6 +1101,8 @@ export function HomeUI({
     if (activeTab !== null && home.tabs.some((t) => t.id === activeTab)) return;
     if (activeTab === null && home.tabs.length === 0) return;
     if (activeTab === null && !firstRun) return;
+    // 주소가 표면을 지정한 첫 실행은 위 레이아웃 이펙트가 이미 골랐다 - 덮지 않는다(P535 결정 1).
+    if (firstRun && surfaceFromQuery(window.location.search) !== null) return;
     // 칸이 여럿이면 닫힌 탭의 이웃(초점 칸의 활성 탭)으로 간다 - 다른 칸으로 초점이 튀지 않는다.
     const focusActive = findPane(layout, layout.focus)?.active;
     // 첫 실행의 `activeTab`은 위 레이아웃 이펙트가 저장 탭을 복원하기 전 값(`null`)이다 - 저장 탭을 먼저 본다.

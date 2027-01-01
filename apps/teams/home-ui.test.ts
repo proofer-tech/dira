@@ -62,6 +62,11 @@ test("탭 이월 이펙트 — 첫 실행은 배치의 이전 활성 탭보다 �
   assert.ok(carryBody.includes("const landedId = stored ?? "), "저장 탭이 초점 칸의 활성 탭 - mostRecentTab보다 앞서야 한다");
 });
 
+test("탭 이월 이펙트 — 주소가 표면을 지정한 첫 실행은 덮지 않는다(P535 결정 1)", () => {
+  const guard = carryBody.indexOf("if (firstRun && surfaceFromQuery(window.location.search) !== null) return;");
+  assert.ok(guard >= 0 && guard < carryBody.indexOf("setSurface("), "?surface=commands로 들어온 첫 실행에서 표면을 바꾸면 안 된다");
+});
+
 test("탭 이월 이펙트 — 사람이 고른 빈 표면(activeTab === null, 두 번째 판 이후)은 안 덮는다", () => {
   assert.ok(carryBody.includes("if (activeTab === null && !firstRun) return;"), "landedOnceRef가 이미 섰는데도 activeTab === null을 이월하면 사람이 고른 빈 표면이 다음 폴링에 튕겨 나간다");
   const guardIdx = carryBody.indexOf("if (activeTab === null && !firstRun) return;");
