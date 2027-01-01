@@ -1061,11 +1061,9 @@ export function HomeUI({
    *  초기값은 서버와 맞추느라 항상 `null`·`"session"`으로 굳어 있다(위 상태 선언 주석). 서버는
    *  `sessionStorage`를 못 읽어 항상 그 값으로 그리므로, 클라이언트도 hydration이 비교하는 첫
    *  렌더까지는 같은 값을 들고 있어야 한다 — 저장된 활성 탭은 `useLayoutEffect`로 커밋 직후(아직
-   *  페인트 전)에 갈아 끼운다. `useLayoutEffect`를 쓰는 이유는 아래 탭 이월 이펙트(일반
-   *  `useEffect`, 이 마운트에도 함께 돈다)가 아직 갱신 전인 `activeTab === null`을 보고 엉뚱하게
-   *  `mostRecentTab`으로 이월해 버리는 것을 막기 위해서다 — 레이아웃 이펙트의 상태 갱신은
-   *  페인트 전에 동기로 한 번 더 렌더링을 밀어붙이므로, 그 뒤에 도는 일반 이펙트는 이미 갈아
-   *  끼운 값을 본다(QA `d1970adc` 결함 1, `suppressHydrationWarning` 없이 자연스럽게 처리). */
+   *  페인트 전)에 갈아 끼운다. 같은 마운트에 도는 아래 탭 이월 이펙트(일반
+   *  `useEffect`)는 갱신 전인 `activeTab === null`을 보므로, 저장 탭은 그쪽에서도 직접 읽는다
+   *  (`suppressHydrationWarning` 없이 처리). */
   useLayoutEffect(() => {
     // 옛 주소 `?surface=schedules`는 저장된 탭보다 먼저다(P535 결정 1). 표식은 `changeSurface`와 같이 옮긴다
     if (surfaceFromQuery(window.location.search) !== null) {
@@ -1105,7 +1103,9 @@ export function HomeUI({
     if (activeTab === null && !firstRun) return;
     // 칸이 여럿이면 닫힌 탭의 이웃(초점 칸의 활성 탭)으로 간다 - 다른 칸으로 초점이 튀지 않는다.
     const focusActive = findPane(layout, layout.focus)?.active;
-    const landedId = focusActive && home.tabs.some((t) => t.id === focusActive) ? focusActive : mostRecentTab(home.tabs);
+    // 첫 실행의 `activeTab`은 위 레이아웃 이펙트가 저장 탭을 복원하기 전 값(`null`)이다 - 저장 탭을 먼저 본다.
+    const stored = firstRun ? initialActiveTab(project, home.tabs) : null;
+    const landedId = stored ?? (focusActive && home.tabs.some((t) => t.id === focusActive) ? focusActive : mostRecentTab(home.tabs));
     const landed = home.tabs.find((t) => t.id === landedId) ?? null;
     setActiveTab(landedId);
     setSurface(surfaceForTab(landed));
