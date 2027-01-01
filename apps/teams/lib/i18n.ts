@@ -2447,7 +2447,6 @@ export const ko: Record<string, string> = {
   "boardPage.sessions.unit": "개",
   "boardPage.sessions.noRecord": "기록 없음",
   "boardPage.sessions.empty": "아직 세션이 없습니다",
-  "boardPage.sessions.openFailed": "세션을 열지 못했습니다",
   // 표 컬럼 라벨 8개 — 스윔레인·표뷰의 필터 라벨과 같은 글자라(§에픽 결정 7 §표뷰) 그 자리도
   // 이 키를 그대로 재사용한다(중복 값 0). 9번째(에픽)는 `board.column.epic`을 그대로 쓴다.
   "boardPage.column.status": "상태",
@@ -5290,7 +5289,6 @@ export const en: Record<string, string> = {
   "boardPage.sessions.unit": "",
   "boardPage.sessions.noRecord": "No transcript",
   "boardPage.sessions.empty": "No sessions yet",
-  "boardPage.sessions.openFailed": "Couldn't open the session",
   // 표 컬럼 라벨 8개 — 필터 팝오버 라벨 · 필터 칩 · 정렬 헤더가 같은 키를 재사용한다.
   "boardPage.column.status": "Status",
   "boardPage.column.hash": "Hash",
