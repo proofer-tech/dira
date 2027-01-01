@@ -542,7 +542,7 @@ export async function switchConversation(projectId: string, sessionId: string): 
       // 그 `session_id`가 된다). 아직 한 번도 안 돈 스케줄은 `session_id`가 빈 문자열이라 여기
       // 걸리지 않는다 — 그 줄을 고르는 것은 화면이 로컬로 처리한다(§비주얼 §62 (6)).
       home.schedules.some((s) => s.session_id === sessionId) ||
-      (await workerSessionsById(projectId)).some((w) => w.id === sessionId);
+      (await workerSessionsById(projectId, [sessionId])).some((w) => w.id === sessionId);
     if (!known) return false;
     const now = new Date().toISOString();
     await writeHome(projectId, {
@@ -677,7 +677,7 @@ const WORKER_SESSION_LIMIT = 10;
  *
  *  열린 티켓은 안 든다: 상태 셋 중 세션이 붙은 것은 `.wip`(도는 중)과 `.done`(끝난 기록)이다.
  *  `reap`이 되돌린 티켓의 `session_id`는 그 세션이 실패한 기록이라 목록에 세우지 않는다. */
-export function workerSessions(tickets: Ticket[]): WorkerSession[] {
+export function workerSessions(tickets: Ticket[], keep: string[] = []): WorkerSession[] {
   const counts = new Map<string, number>();
   for (const t of tickets) {
     const id = t.state === "wip" || t.state === "done" ? sessionIdOf(t.fm) : null;
@@ -707,7 +707,8 @@ export function workerSessions(tickets: Ticket[]): WorkerSession[] {
   const seen = new Set<string>();
   return [...rows("wip"), ...rows("done")]
     .filter((r) => !seen.has(r.id) && !!seen.add(r.id))
-    .filter((r, i, all) => r.running || all.slice(0, i + 1).filter((x) => !x.running).length <= WORKER_SESSION_LIMIT);
+    // §P648 결정 6: 지금 보고 있거나 탭으로 열린 세션(`keep`)은 상한 밖이어도 남긴다
+    .filter((r, i, all) => r.running || keep.includes(r.id) || all.slice(0, i + 1).filter((x) => !x.running).length <= WORKER_SESSION_LIMIT);
 }
 
 /** P640 결정 8: 이 세션 id를 fm `session_id`로 가진 `.wip` - `.done` 티켓 전부, 최신 티켓이 앞. 상한 10과 무관하다. */
@@ -726,18 +727,18 @@ export function ticketsOfSession(tickets: Ticket[], id: string): Ticket[] {
  *  `ticketsCached`(요청 하나당 한 번, `08a94bc3`)를 쓴다 — 첫 GET에서는 `/p/[project]`
  *  페이지의 `listTickets`·`layout.tsx`의 `readSummary`와 같은 스캔을 나눠 쓰고, 500ms 폴링
  *  (별도 서버 액션 호출)에서는 매번 새로 스캔한다 — 위 ponytail 주석이 말하는 그 자리다. */
-async function listWorkerSessions(project: Pick<Project, "root">): Promise<WorkerSession[]> {
+async function listWorkerSessions(project: Pick<Project, "root">, keep?: string[]): Promise<WorkerSession[]> {
   try {
-    return workerSessions((await ticketsCached(project.root)).tickets);
+    return workerSessions((await ticketsCached(project.root)).tickets, keep);
   } catch {
     return [];
   }
 }
 
 /** 같은 것을 프로젝트 id로 — 등록이 풀렸으면 큐 루트를 모르므로 빈 목록이다. */
-async function workerSessionsById(projectId: string): Promise<WorkerSession[]> {
+async function workerSessionsById(projectId: string, keep: string[]): Promise<WorkerSession[]> {
   const project = await getProject(projectId);
-  return project ? listWorkerSessions(project) : [];
+  return project ? listWorkerSessions(project, keep) : [];
 }
 
 // ── 상태 스냅샷 (§7 표) ─────────────────────────────────────────────────────
@@ -2824,7 +2825,8 @@ export async function pollHome(
   const locale = await readLanguage();
   // 목록과 `current`를 **한 번에** 읽는다 — 화면이 둘 다 이 응답에서 받는다(위 `conversations`).
   const { conversations, current, schedules, tabs, layout } = await readHome(projectId);
-  const workers = await workerSessionsById(projectId);
+  const open = tabs.filter((t) => t.kind === "chat").map((t) => t.id);
+  const workers = await workerSessionsById(projectId, current ? [current, ...open] : open);
   const scheduleList = scheduleViews(schedules);
   // **`current`가 아무것도 안 가리킬 수 있다.** 보던 워커 세션의 티켓이 큐에서 사라지면 이름도
   // 줄도 없다 — 그때는 **대화 0건과 같다**(§7 §고르면 홈 대화 스레드에 열린다: 온보딩이 뜬다.
@@ -3001,7 +3003,7 @@ export async function readConversation(
 ): Promise<{ turns: Turn[]; partial: string; running: boolean; known: boolean; failed: Answer | null }> {
   const locale = await readLanguage();
   const { conversations, schedules } = await readHome(projectId);
-  const workers = await workerSessionsById(projectId);
+  const workers = await workerSessionsById(projectId, [sessionId]);
   const known =
     conversations.some((c) => c.id === sessionId) ||
     workers.some((w) => w.id === sessionId) ||
@@ -3040,7 +3042,7 @@ export async function readConversationLog(projectId: string, sessionId: string):
   const project = await getProject(projectId);
   if (!project) return empty;
   const { conversations } = await readHome(projectId);
-  const workers = await workerSessionsById(projectId);
+  const workers = await workerSessionsById(projectId, [sessionId]);
   const row = conversations.find((c) => c.id === sessionId);
   const workerRow = workers.find((w) => w.id === sessionId);
   if (!row && !workerRow) return empty;

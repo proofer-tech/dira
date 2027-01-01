@@ -1145,6 +1145,44 @@ test("폴링을 끊는 근거는 `running`이 아니라 **답이 왔다**다 (§
  *  위 단위 판정을 실행층 왕복에 걸어 둔다: 눈으로는 `pollDone`의 두 항이 다 그럴듯해서
  *  (`turns`도 끝의 증거이긴 하다) **어느 응답에 무엇이 들어 있는지**를 재야 갈린다. */
 
+/** §P648 결정 6: 왼쪽 패널의 상한 10 밖 세션도 연다. 여는 판정은 큐 전체이고, 목록에는 보고 있거나 탭인 것만 더한다. */
+test("switchConversation·pollHome — 최근 10개 밖의 워커 세션도 열고, 탭을 닫으면 끝난 줄은 다시 10개다", async () => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), "ha-old-")), ".dira");
+  tmps.push(path.dirname(root));
+  const tickets = path.join(root, "tickets");
+  mkdirSync(tickets, { recursive: true });
+  const sid = (n: number) => `6480000${n.toString(16)}-1111-2222-3333-444444444444`;
+  for (let i = 0; i < 13; i++) {
+    const p = path.join(tickets, `old000${p2(i)}.done.md`);
+    writeFileSync(p, `---\nticket: old000${p2(i)}\ntitle: 끝난 ${i}\nsession_id: ${sid(i)}\n---\n`);
+    const t = new Date(2026, 7, 1, 12, i);
+    utimesSync(p, t, t);
+  }
+  const id = "oldsess";
+  writeFileSync(registryPath(), JSON.stringify({ version: 1, projects: [{ id, name: "큐", root }] }));
+  const ids = async () => (await pollHome(id, null, 0)).workers.map((w) => w.id);
+  const recent = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map(sid);
+  assert.deepStrictEqual(await ids(), recent);
+
+  writeFileSync(path.join(TRANSCRIPTS, `${sid(0)}.jsonl`), JSON.stringify({ type: "user", uuid: "u1", timestamp: "2026-08-01T05:00:00.000Z", message: { role: "user", content: "옛 지시" } }) + "\n");
+  assert.strictEqual(await switchConversation(id, sid(99)), false); // 큐에 없는 id
+  assert.strictEqual(await switchConversation(id, sid(0)), true);
+  const chunk = await pollHome(id, null, 0);
+  assert.strictEqual(chunk.sessionId, sid(0));
+  assert.ok(chunk.turns.some((t) => t.text.includes("옛 지시")));
+  assert.deepStrictEqual(chunk.workers.map((w) => w.id), [...recent, sid(0)]);
+  assert.strictEqual((await readConversation(id, sid(0))).known, true);
+
+  // 다른 세션을 보는 동안에도 탭으로 열린 것은 남는다
+  assert.strictEqual(await switchConversation(id, sid(1)), true);
+  assert.deepStrictEqual(await ids(), [...recent, sid(1), sid(0)]);
+
+  await closeHomeTab(id, sid(0));
+  await closeHomeTab(id, sid(1));
+  assert.strictEqual(await switchConversation(id, sid(12)), true);
+  assert.deepStrictEqual(await ids(), recent);
+});
+
 /** `pollHome`의 계약 — 넘긴 `sessionId`는 offset 리셋 판단에만 쓰이고, 실제로 도는 대화는
  *  항상 서버의 지금 `current`다(§1159~1163). **화면의 유령 진행 표식 가드(`18bce04e`)가
  *  딛는 전제가 이것이다**: 대화 A를 향해 쐈던 왕복이 그 사이 `current`가 B로 넘어간 뒤에
