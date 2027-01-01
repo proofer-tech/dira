@@ -1,5 +1,5 @@
 name: persona-archive-manager
-version: 1.0.3
+version: 1.0.4
 description: dira persona-archive-manager package
 dependencies:
   apm:

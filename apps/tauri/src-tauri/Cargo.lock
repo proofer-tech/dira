@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "dira"
-version = "1.2.104"
+version = "1.2.105"
 dependencies = [
  "aes",
  "base64 0.22.1",

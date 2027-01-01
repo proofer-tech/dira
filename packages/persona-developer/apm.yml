@@ -1,5 +1,5 @@
 name: persona-developer
-version: 1.0.2
+version: 1.0.3
 description: dira persona-developer package
 dependencies:
   apm:
