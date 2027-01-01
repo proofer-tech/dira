@@ -12,6 +12,7 @@ import {
   grokCwd,
   lastActivity,
   nthInitOffset,
+  openableSession,
   roundStartOffset,
   recordToEvents,
   sessionIdOf,
@@ -1244,4 +1245,15 @@ test("P599 - 본문 없는 enqueue는 queued_command가 한 줄이고 task-notif
   );
   const r = await tailEvents(f, 0);
   assert.deepEqual(r.events.filter((e) => e.kind === "interject").map((e) => e.body), [P599_TXT]);
+});
+
+test("openableSession — `.wip`·`.done`이고 fm session_id가 유효하고 기록이 있고 손님이 아닐 때만 연다 (§P649 결정 4·5)", () => {
+  const fm = { session_id: UUID };
+  assert.strictEqual(openableSession({ state: "wip", fm }, true, false), UUID);
+  assert.strictEqual(openableSession({ state: "done", fm }, true, false), UUID);
+  assert.strictEqual(openableSession({ state: "open", fm }, true, false), null);
+  assert.strictEqual(openableSession({ state: "done", fm: {} }, true, false), null); // `runner.log` 폴백만 있는 티켓
+  assert.strictEqual(openableSession({ state: "done", fm: { session_id: "../x" } }, true, false), null);
+  assert.strictEqual(openableSession({ state: "done", fm }, false, false), null);
+  assert.strictEqual(openableSession({ state: "done", fm }, true, true), null);
 });

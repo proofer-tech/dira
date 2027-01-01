@@ -25,6 +25,7 @@
 import { createContext, Fragment, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { useTrackedRouter } from "@/lib/route-pending";
+import { useOpenSession } from "@/components/use-open-session";
 import {
   ArrowDown,
   ChevronRight,
@@ -214,6 +215,7 @@ export function SessionStream({
   rev,
   startOffset = 0,
   rounds = [],
+  openSessionId = null,
 }: {
   project: string;
   stem: string;
@@ -281,6 +283,9 @@ export function SessionStream({
    *  2 미만이면 카드를 안 세운다(개정 표 "회차가 1개 이하면") — 이 prop을 안 넘기는 워커
    *  다이얼로그는 기본값 `[]`이라 그 화면과 클래스 0 차이다. */
   rounds?: RoundHeader[];
+  /** `세션에서 보기`가 홈에 여는 세션 id(§P649 결정 3-4). 열 수 있는지는 서버(`openableSession`)가
+   *  판정한다 - `null`이면 버튼이 없다(워커 다이얼로그는 이 prop을 안 넘긴다). */
+  openSessionId?: string | null;
 }) {
   const [events, setEvents] = useState<StreamEvent[]>([]);
   // 폴링이 실어 오는 새 표식 값을 누적한다(§9 §클라이언트가 폴링하는 자리) — vault와 달리
@@ -303,6 +308,18 @@ export function SessionStream({
   // 다이얼로그(`variant === "worker"`)는 이 문을 다시 안 그린다(아래 렌더 갈래가 막는다).
   const [expanded, setExpanded] = useState(false);
   const t = useT();
+  const { open: openSession, pending: openingSession } = useOpenSession(project);
+  const openSessionButton = openSessionId && (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={variant === "worker" ? "ml-auto" : undefined}
+      disabled={openingSession}
+      onClick={() => void openSession(openSessionId)}
+    >
+      {t("sessionStream.viewInSession")}
+    </Button>
+  );
   // 진행중 계획의 창 끝(`planBlocks`의 `now`) — 렌더 본문은 `Date.now()`를 직접 못 부른다
   // (`react-hooks/purity`). 초기값은 마운트 시 한 번, 이후는 poll effect가 매 왕복마다 갱신한다.
   const [now, setNow] = useState(() => Date.now());
@@ -573,6 +590,7 @@ export function SessionStream({
                   {t("progress.stream.elapsed")} {formatElapsed(elapsedMs)}
                 </span>
               )}
+              {openSessionButton}
             </div>
             {toolChips.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
@@ -670,10 +688,13 @@ export function SessionStream({
               <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>
                 {t("progress.stream.expand")}
               </Button>
+              {openSessionButton}
             </div>
           )}
         </div>
       )}
+      {/* 스트림을 못 그리는 엔진이면 위 머리가 통째로 없다 - 다이얼로그의 버튼만 여기 남긴다 */}
+      {variant === "worker" && noStream && openSessionButton && <div className="flex h-8 items-center">{openSessionButton}</div>}
       {noStream && (
         /* §비주얼 §23 ⑤ 사후 — §9가 이미 세워 둔 `<EmptyState>`에 문구만 갈아 끼운다.
            `Alert`가 아니다: 사람이 할 일이 없고(원문도 다음 행동도 없다), §9가 스트림 부재를
@@ -879,6 +900,7 @@ export function SessionStream({
               refs={liveRefs}
               startOffset={startOffset}
               rounds={rounds}
+              openSessionId={openSessionId}
               variant="worker"
               rev={rev}
             />

@@ -2891,6 +2891,8 @@ export const ko: Record<string, string> = {
   "sessionStream.heading": "진행 기록",
   "sessionStream.browserActive": "브라우저에서 작업중",
   "sessionStream.openInHomeTab": "홈 탭에서 열기",
+  "sessionStream.viewInSession": "세션에서 보기",
+  "boardPage.sessions.openFailed": "홈에서 이 세션을 열 수 없습니다",
   // `이 워커의 엔진은 ${engine}입니다` · `${engine}는 트랜스크립트를 남기지 않습니다` ·
   // `이 워커의 엔진은 ${engine}입니다 — 참견은 claude 엔진에서만 됩니다` — 엔진 이름이 중간에
   // 공백 없이 낀다.
@@ -6204,6 +6206,8 @@ export const en: Record<string, string> = {
   "sessionStream.heading": "Progress record",
   "sessionStream.browserActive": "Working in browser",
   "sessionStream.openInHomeTab": "Open in home tab",
+  "sessionStream.viewInSession": "View in session",
+  "boardPage.sessions.openFailed": "Could not open this session on Home",
   // 엔진 이름이 접두와 접미 사이에 낀다. 한국어는 `<엔진>입니다`로 끝나지만 영어는 이름이
   // 명사구 가운데로 들어가서, 접미가 `engine`을 들고 문장을 닫는다
   // (`This worker runs the codex engine`). 이름 앞 공백은 JSX가 주고 뒤 공백은 접미가 든다.

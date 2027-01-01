@@ -200,6 +200,17 @@ export async function findStream(
   return cx ? { file: cx, grok: false, fmt: "codex" } : null;
 }
 
+/** §P649 결정 4-5: 티켓 상세의 `세션에서 보기`가 열 세션 id. 홈이 받는 것은 `.wip` - `.done` 티켓의
+ *  fm `session_id`뿐이라 `runner.log` 폴백 값은 안 받는다. `null`이면 버튼이 없다. */
+export function openableSession(
+  ticket: { state: string; fm: Record<string, string> },
+  hasTranscript: boolean,
+  guest: boolean,
+): string | null {
+  if (guest || !hasTranscript || (ticket.state !== "wip" && ticket.state !== "done")) return null;
+  return sessionIdOf(ticket.fm);
+}
+
 /** 기록 형식. `false`는 claude, `true`는 grok, `"codex"`는 codex rollout이다 */
 export type StreamFormat = boolean | "codex";
 
