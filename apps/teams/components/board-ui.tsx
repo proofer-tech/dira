@@ -12,12 +12,15 @@ import { Children, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTrackedRouter } from "@/lib/route-pending";
 import { Check, ChevronsUpDown, ListFilter, Search, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
+import { switchHome } from "@/app/(app)/p/[project]/home/actions";
 import { dropTicketToWip, fixTicketFilesAction } from "@/app/(app)/p/[project]/board/actions";
 import { setTicketEpic, unassignTicket } from "@/app/(app)/p/[project]/tickets/[hash]/actions";
 import { EarlyRefreshPolling } from "@/components/early-refresh";
 import { useHotkey } from "@/components/keymap-provider";
 import { useT } from "@/components/language-provider";
 import { PersonaDot } from "@/components/persona-badge";
+import { TableRow } from "@/components/ui/table";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -42,6 +45,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { doneLimit, DONE_LANE_LIMIT, relationPath, rowLimit, ROW_PAGE, type Anchor } from "@/lib/urls";
 import type { RelationEdge } from "@/lib/queue";
+import { writeStoredActiveTab } from "@/lib/tabs";
 
 /** 필터·검색은 히스토리를 남기지 않는다(`replace`) — 글자마다 한 칸씩 쌓이면 뒤로가기로
  *  보드에서 나갈 수 없다. 정렬·필터 해제는 `<Link>`(push)라 뒤로가기가 정상 동작한다. */
@@ -319,6 +323,53 @@ export function BoardRows({ more, children }: { more: boolean; children: React.R
         </tr>
       )}
     </>
+  );
+}
+
+/** `세션` 보기의 한 줄(§P648 결정 5 - 7). 누르면 홈에 그 세션을 연다: 탭 만들기 - 활성 탭 적기 - 이동.
+ *  줄 안의 링크(해시)는 제 목적지로 가고, 기록 없는 줄은 눌리지 않는다. */
+export function SessionRow({
+  project,
+  sessionId,
+  recorded,
+  children,
+}: {
+  project: string;
+  sessionId: string;
+  recorded: boolean;
+  children: React.ReactNode;
+}) {
+  const t = useT();
+  const router = useTrackedRouter();
+  const [pending, start] = useTransition();
+  if (!recorded) return <TableRow className="h-9 hover:bg-transparent">{children}</TableRow>;
+
+  const open = () => {
+    if (pending) return;
+    start(async () => {
+      const chunk = await switchHome(project, sessionId).catch(() => null);
+      if (chunk?.sessionId !== sessionId) {
+        toast(t("boardPage.sessions.openFailed"));
+        return;
+      }
+      writeStoredActiveTab(project, sessionId);
+      router.push(`/p/${project}`);
+    });
+  };
+  return (
+    <TableRow
+      tabIndex={0}
+      aria-busy={pending}
+      className="h-9 cursor-pointer focus-visible:bg-muted/50"
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest("a")) open();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) open();
+      }}
+    >
+      {children}
+    </TableRow>
   );
 }
 

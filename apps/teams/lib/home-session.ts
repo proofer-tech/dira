@@ -711,6 +711,24 @@ export function workerSessions(tickets: Ticket[], keep: string[] = []): WorkerSe
     .filter((r, i, all) => r.running || keep.includes(r.id) || all.slice(0, i + 1).filter((x) => !x.running).length <= WORKER_SESSION_LIMIT);
 }
 
+/** §P648 결정 2 - 3: 보드 `세션` 보기의 줄. 넘겨받은(검색 - 필터를 지난) 티켓을 세션 id로 묶는다.
+ *  대표 티켓은 `workerSessions`와 같은 판정(도는 것 먼저, 그다음 최신 `mtime`)이고 `more`는 통과한 나머지 수다.
+ *  줄 순서도 같다. 상한은 없다. */
+export function sessionRows(tickets: Ticket[]): { id: string; ticket: Ticket; more: number }[] {
+  const rows = new Map<string, { id: string; ticket: Ticket; more: number }>();
+  const ordered = tickets
+    .filter((t) => t.state === "wip" || t.state === "done")
+    .sort((a, b) => Number(b.state === "wip") - Number(a.state === "wip") || b.mtime - a.mtime);
+  for (const ticket of ordered) {
+    const id = sessionIdOf(ticket.fm);
+    if (!id) continue;
+    const row = rows.get(id);
+    if (row) row.more++;
+    else rows.set(id, { id, ticket, more: 0 });
+  }
+  return [...rows.values()];
+}
+
 /** P640 결정 8: 이 세션 id를 fm `session_id`로 가진 `.wip` - `.done` 티켓 전부, 최신 티켓이 앞. 상한 10과 무관하다. */
 export function ticketsOfSession(tickets: Ticket[], id: string): Ticket[] {
   return tickets.filter((t) => (t.state === "wip" || t.state === "done") && sessionIdOf(t.fm) === id).sort((a, b) => b.mtime - a.mtime);

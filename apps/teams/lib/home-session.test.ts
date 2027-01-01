@@ -43,6 +43,7 @@ const {
   setHomeLayout,
   createSchedule,
   deleteSchedule,
+  sessionRows,
   workerSessions,
   ticketsOfSession,
   toolFlags,
@@ -1144,6 +1145,26 @@ test("폴링을 끊는 근거는 `running`이 아니라 **답이 왔다**다 (§
  *
  *  위 단위 판정을 실행층 왕복에 걸어 둔다: 눈으로는 `pollDone`의 두 항이 다 그럴듯해서
  *  (`turns`도 끝의 증거이긴 하다) **어느 응답에 무엇이 들어 있는지**를 재야 갈린다. */
+
+test("sessionRows — §P648 결정 2 - 3: 세션 하나가 한 줄이고, 도는 것이 먼저, 그다음 최신순이다", () => {
+  const sid = (n: number) => `6482000${n}-1111-2222-3333-444444444444`;
+  const t = (stem: string, state: string, mtime: number, session_id?: string) =>
+    ({ stem, state, mtime, fm: session_id ? { session_id } : {} }) as unknown as Parameters<typeof sessionRows>[0][number];
+  const rows = sessionRows([
+    t("old", "done", 1, sid(1)),
+    t("new", "done", 5, sid(1)),
+    t("mid", "done", 3, sid(2)),
+    t("run", "wip", 2, sid(3)),
+    t("ran", "done", 9, sid(3)),
+    t("nosid", "done", 9),
+    t("bad", "done", 9, "../x"),
+    t("open", "open", 9, sid(4)),
+  ]);
+  assert.deepStrictEqual(
+    rows.map((r) => [r.id, r.ticket.stem, r.more]),
+    [[sid(3), "run", 1], [sid(1), "new", 1], [sid(2), "mid", 0]],
+  );
+});
 
 /** §P648 결정 6: 왼쪽 패널의 상한 10 밖 세션도 연다. 여는 판정은 큐 전체이고, 목록에는 보고 있거나 탭인 것만 더한다. */
 test("switchConversation·pollHome — 최근 10개 밖의 워커 세션도 열고, 탭을 닫으면 끝난 줄은 다시 10개다", async () => {
