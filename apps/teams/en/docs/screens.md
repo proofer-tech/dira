@@ -64,32 +64,9 @@ has renamed the file. Each case is spelled out in
   anything, just drawing in batches. To take it all in at once, there is the table view
   (`?view=table`) and the filters.
 
-### Finding a session and opening it on the home
-
-The view buttons at the top right of the board are `Table`, `Kanban` and `Sessions`. Press
-`Sessions` and a table of worker sessions replaces the cards. Any search and filters you have set
-still apply. The `Worker sessions` group in the left panel of [the project home](#the-project-home)
-lists only the 10 most recent finished sessions, so look here for older work.
-
-**One row is one session.** The title and hash belong to the ticket that session held. If it carried
-out several tickets one after another, the row shows the most recent one, and the `+1` or `+2` beside
-the hash is how many others there are. With a search or filter on, only matching tickets are counted.
-Running sessions come first, then finished ones from newest to oldest. `Last activity` is when that
-ticket file was last changed.
-
-Press a row and you go to the home, where that session's conversation opens in a tab. From the
-keyboard, focus the row and press `Enter`. If the session has finished, you can ask on from there.
-You cannot talk to a running session from the home. Pressing the hash takes you to the ticket page
-instead.
-
-**A row with `No transcript` beside its title does not open.** The file that recorded the
-conversation was not found on this machine, so the home has nothing to show. Either the file is old
-enough to have been deleted, or the session ran on another machine. The ticket is still there, so
-press the hash to read its body and `## 결과`.
-
-If the work you want is missing even with the filters cleared, its ticket is neither in progress nor done, or its
-frontmatter has no `session_id`. Conversations you held on the home yourself are not listed either.
-[Guests](/docs/collaborate) cannot use the home, so they do not see the `Sessions` button.
+Switch views with the `Table` and `Kanban` buttons at the top right of the board. It opens on
+`Kanban`, the view in the picture above. Press `Table` and the tickets become a table, one per row;
+press a column name to sort by it. Any search and filters you have set stay on when you switch.
 
 ## The ticket page
 
@@ -418,7 +395,7 @@ Three doors open this record.
   there is nothing to press.
 - The `Stream` button at the right of a row on the workers screen. It only works on a row that is
   running and whose ticket we know. On the other rows the button just holds its place.
-- `Expand`, on the right of the `Progress record` heading line on the ticket page. It reopens
+- `Expand`, at the far right of the `Progress record` heading line on the ticket page. It reopens
   the very record the box above is reading, as a dialog.
 
 The three read one file, but the screen splits two ways. **The axis is the container.** A box
@@ -462,11 +439,6 @@ Two more things attach below. Whether the session is alive comes up as one word,
 `Done`, with `Elapsed 12m 30s` beside it. For a live session that is measured from the first event
 to now, and for a finished one from the first event to the last.
 
-If you came in by `Expand`, `View in session` sits at the right end of this line. Press it and the
-dialog goes away and that session's conversation opens on the project home. It is the same button as
-the one on the ticket page's heading line, and it is missing in the same cases
-(see [Opening the session on the project home](#opening-the-session-on-the-project-home)).
-
 The row of chips below counts what this session did and how often. A tool name and a count go in one
 chip, like `Bash 14`, and the most-called ones sit leftmost. The names are as the engine called
 them, so they are in English. It counts everything, including what is folded away, so this row is
@@ -498,9 +470,9 @@ Pressing this chip never does.
 **The chip is only on the dialog you opened with `Expand`, and only on a ticket that has a plan.**
 With nothing grouped there is nothing to ungroup. The one you open with `Stream` from the workers
 screen does not read the ticket body, so it knows nothing about steps. Two doors open the same
-dialog, as written above; what differs is the title on the top line, this chip, and the
-`View in session` button. Without the chip the search field, the four filters and the record count
-are all still there. The picture above was opened with `Stream`, which is why there is no chip in it.
+dialog, as written above; what differs is the title on the top line and this chip. Without the chip
+the search field, the four filters and the record count are all still there. The picture above was
+opened with `Stream`, which is why there is no chip in it.
 
 When search and filters leave nothing, one line remains in the list: `No matching records`. The head
 and the chip row stay as they were. What you filtered is the list, not the work the session did.
@@ -706,32 +678,6 @@ What that field does is decided by the ticket's state. The three are mutually ex
 
 A question with no answer yet sits at the very end. The field for writing that answer is right below
 it, so question and answer are next to each other.
-
-### Opening the session on the project home
-
-Press `View in session`, to the right of `Expand` on the `Progress record` heading line, and you go
-to [the project home](#the-project-home), where the conversation of the session that held this
-ticket opens in a tab. If the session has finished, you can ask on from there. A session that is
-still running opens too, but you cannot talk to it from the home, so if you have something to say,
-use the input field on the ticket page. What the right-hand drawer shows there is covered in
-[When you have opened a worker session](#when-you-have-opened-a-worker-session).
-
-If the ticket ran more than once, the session of the last round opens. If one session carried out
-several tickets one after another, the whole conversation opens, and it does not scroll to the part
-about this ticket.
-
-**No button means the ticket has no session the home can open.** Nothing is broken. It is one of
-these:
-
-- The ticket is neither in progress nor done. A ticket that went back to the queue because its
-  session could not finish has no button, even if the box still shows the earlier record.
-- The ticket's frontmatter has no `session_id`.
-- The session's record file is not on this machine. A session that ran on another machine is like
-  this.
-- You came in through a guest link. [Guests](/docs/collaborate) cannot use the home.
-
-If you press the button and `Could not open this session on Home` comes up, the screen does not
-move and you stay on the ticket page.
 
 ### The token figure on the heading — how much of the limit this ticket burned
 
@@ -955,10 +901,8 @@ unfold.
 
 #### When you have opened a worker session
 
-Pick a session in the `Worker sessions` group of the left panel, press a row in
-[the board's `Sessions` view](#finding-a-session-and-opening-it-on-the-home), or press
-[`View in session`](#opening-the-session-on-the-project-home) on a ticket page,
-and the drawer changes in three places. A worker session's conversation is the record of that session carrying out its ticket, so
+Pick a session in the `Worker sessions` group of the left panel and the drawer changes in three
+places. A worker session's conversation is the record of that session carrying out its ticket, so
 the drawer also puts that ticket at its center. Below, "this conversation's ticket" means the ticket
 the session took on. Usually that is one ticket, but if a session carried out several tickets one
 after another, all of them are this conversation's tickets. If you pick a home conversation, none of
