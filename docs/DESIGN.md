@@ -17689,6 +17689,11 @@ P522-1과 P522-2는 결정 5의 규칙(`session` 파일 - `TICKET_PRE_MAX + 60`�
    - 실패하면 `apm.yml`과 `apm.lock.yaml`을 시작 전 바이트로 되돌리고 `SKIP apm-sync <요약>` 한 줄을 남긴다.
      `.dira/team/.apm-sync-fail`에 V와 시각을 적고, 같은 V는 30분 동안 다시 시도하지 않는다. 실패해도 rc 0이다 -
      옛 고정값과 lock이 그대로라 뒤의 `gate`가 통과하고 디스패치는 멎지 않는다.
+   - **프로젝트 루트의 `apm.lock.yaml`은 성공해도 실패해도 시작 전 바이트로 남긴다(개정 2027-01-02, `bc3f1a15`).** `sync`가
+     바꾸는 것은 `.dira/team/`뿐인데 `install`은 루트에서도 `apm install`을 부르고, apm은 로컬 경로 의존성의 `version` 줄을 지금
+     버전으로 다시 쓴다(`--frozen`이어도 같다). 그러면 추적되는 파일이 바뀌어 통합 게이트가 사람 편집으로 판정하고 디스패치를
+     멈춘다. `install --frozen`도 같은 이유로 루트 lock을 바꾸지 않는다. `--frozen` 없는 `install`과 lock이 없는 첫 설치는
+     지금처럼 lock을 쓴다. 옛 `version`이 남은 lock으로도 `apm audit --ci`는 rc 0이다(실측). 구현은 `812aaa67`다.
    - 같은 큐의 tick 여러 개가 같은 분에 뜨므로 `.dira/team/.apm-sync.lock`을 mkdir 락으로 잡는다(pid 기록, `kill -0`
      스테일 회수). 못 잡으면 기다리지 않고 건너뛴다.
    - 옛 배치(`team` rc 3)이거나 `DIRA_APM_NO_INSTALL=1`이면 아무것도 안 한다. 고칠 줄이 없으면 네트워크를 쓰지 않고
@@ -17721,6 +17726,7 @@ P522-1과 P522-2는 결정 5의 규칙(`session` 파일 - `TICKET_PRE_MAX + 60`�
 - [ ] `packages/dira-protocols/apm.yml`의 `version`이 `1.0.2`, `packages/squad-default/apm.yml`이 `1.0.1`이다.
 - [ ] 임시 저장소(패키지 둘, 하나는 태그 뒤에 파일이 바뀌고 하나는 그대로)에서 release.sh의 패키지 태그 단계만 떼어 돌리면, 바뀐 패키지는 `version` patch가 1 오르고 새 annotated 태그가 릴리스 커밋을 가리키며, 그대로인 패키지는 태그가 늘지 않는다. 태그가 없던 패키지는 지금 `version`으로 태그가 생긴다. 이 검증은 스크립트나 테스트 파일로 저장소에 남는다.
 - [ ] `python3 test_dira_apm.py`가 통과한다. 그 안에서 `.dira/team/apm.yml`이 `v1.0.1`에 고정된 임시 큐와 `version: 1.0.2`인 가짜 엔진 `packages/`로 `sync`를 부르면 그 줄이 `v1.0.2`가 되고 install이 `--no-frozen`으로 불린다. 엔진 쪽이 더 낮거나 같으면 파일이 바뀌지 않고 install이 불리지 않는다. 로컬 경로 의존성 줄은 바뀌지 않는다.
+- [ ] 루트에 추적되는 `apm.yml`과 `apm.lock.yaml`이 있고 가짜 apm이 install 때 lock을 바꾸는 테스트에서, `sync`의 성공과 실패, `install --frozen` 뒤에 루트 lock이 시작 전 바이트와 같다.
 - [ ] 같은 테스트에서 install이 실패하면 `apm.yml`과 `apm.lock.yaml`이 시작 전 바이트와 같고, rc가 0이며, `.apm-sync-fail`이 생긴다. 30분 안에 다시 부르면 install이 불리지 않는다. 락 디렉터리가 살아 있는 pid로 잡혀 있으면 아무것도 하지 않고 rc 0이다.
 - [ ] `grep -n 'dira_apm.py" sync' tick.sh`가 한 줄을 내고, 그 줄은 `dira_apm.py" gate` 줄보다 앞이며 `[ "$CMD" = "tick" ]` 판정 안쪽이다.
 - [ ] `cd apps/teams && pnpm exec tsc --noEmit`과 `pnpm test`가 통과한다.
