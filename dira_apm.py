@@ -301,14 +301,22 @@ def skills(root, persona):
     return 0
 
 
-def install(root, frozen):
+def install(root, frozen, keep_root_lock=None):
+    """frozen(과 sync)은 이미 있는 루트 lock을 안 바꾼다(P520 결정 3 개정): 추적 파일이라 바뀌면 통합 게이트가 디스패치를 멈춘다."""
+    keep = frozen if keep_root_lock is None else keep_root_lock
     apm = ensure_cli()
     rc = 0
     for site in sites(root):
         cmd = [apm, "install"]
         if frozen and (site / "apm.lock.yaml").exists():
             cmd.append("--frozen")
-        r = subprocess.run(cmd, cwd=site, stdout=sys.stderr, stderr=sys.stderr)
+        lockf = site / "apm.lock.yaml"
+        old = lockf.read_bytes() if keep and site == root and lockf.exists() else None
+        try:
+            r = subprocess.run(cmd, cwd=site, stdout=sys.stderr, stderr=sys.stderr)
+        finally:  # apm은 --frozen이어도 로컬 의존성의 version 줄을 다시 쓴다
+            if old is not None and (not lockf.exists() or lockf.read_bytes() != old):
+                lockf.write_bytes(old)
         rc = rc or r.returncode
     if rc:
         return rc
@@ -372,7 +380,7 @@ def sync(root):
     try:
         yml.write_text(new)
         try:
-            rc = install(root, False)
+            rc = install(root, False, keep_root_lock=True)
             err = "install rc %d" % rc if rc else ""
         except (SystemExit, OSError) as e:
             err = str(e) or "install 실패"

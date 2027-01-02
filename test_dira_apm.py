@@ -255,13 +255,15 @@ class Sync(unittest.TestCase):
         self.root, self.eng, self.calls = b / "proj", b / "packages", b / "calls"
         self.team = self.root / ".dira/team"
         self.fake = b / "apm"
-        self.fake.write_text('#!/bin/sh\necho "$@" >> %s\n[ "$1" = install ] && [ -e %s ] && { echo x >> apm.lock.yaml; exit 1; }\nexit 0\n'
+        self.fake.write_text('#!/bin/sh\necho "$@" >> %s\n[ "$1" = install ] && { echo x >> apm.lock.yaml; [ -e %s ] && exit 1; }\nexit 0\n'
                              % (self.calls, b / "failflag"))
         self.fake.chmod(0o755)
         self.failflag = b / "failflag"
         self.lock0 = b"lock0\n"
         self.set_pin("1.0.1")
         w(self.team / "apm.lock.yaml", self.lock0.decode())
+        w(self.root / "apm.yml", "name: root\nversion: 1.0.0\n")
+        w(self.root / "apm.lock.yaml", self.lock0.decode())
         self.engine("1.0.2")
 
     def tearDown(self):
@@ -288,7 +290,9 @@ class Sync(unittest.TestCase):
         txt = (self.team / "apm.yml").read_text()
         self.assertIn("dira-protocols-v1.0.2\n", txt)
         self.assertIn(self.LOCAL, txt)  # 로컬 경로 줄은 그대로
-        self.assertEqual(self.installs(), ["install"])  # --frozen 없음
+        self.assertEqual(self.installs(), ["install", "install"])  # 루트와 팀, --frozen 없음
+        self.assertEqual((self.team / "apm.lock.yaml").read_bytes(), self.lock0 + b"x\n")
+        self.assertEqual((self.root / "apm.lock.yaml").read_bytes(), self.lock0)  # 루트 lock은 안 바뀐다
 
     def test_not_higher(self):
         for v in ("1.0.2", "1.0.1"):
@@ -307,10 +311,28 @@ class Sync(unittest.TestCase):
         self.assertIn("SKIP apm-sync", out)
         self.assertEqual((self.team / "apm.yml").read_bytes(), yml0)
         self.assertEqual((self.team / "apm.lock.yaml").read_bytes(), self.lock0)
+        self.assertEqual((self.root / "apm.lock.yaml").read_bytes(), self.lock0)
         self.assertTrue((self.team / ".apm-sync-fail").exists())
-        self.assertEqual(len(self.installs()), 1)
+        self.assertEqual(len(self.installs()), 2)
         self.assertEqual(self.sync(), (0, ""))
-        self.assertEqual(len(self.installs()), 1)  # 30분 안에는 다시 안 부른다
+        self.assertEqual(len(self.installs()), 2)  # 30분 안에는 다시 안 부른다
+
+    def test_root_lock(self):  # P520 결정 3 개정: frozen은 루트 lock을 남기고 --no-frozen은 쓴다
+        e = dict(os.environ, DIRA_APM_BIN=str(self.fake))
+        lock = self.root / "apm.lock.yaml"
+
+        def install(flag):
+            r = subprocess.run([sys.executable, str(APM), "install", str(self.root), flag], capture_output=True, env=e)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+        install("--frozen")
+        self.assertEqual(lock.read_bytes(), self.lock0)
+        install("--no-frozen")
+        self.assertEqual(lock.read_bytes(), self.lock0 + b"x\n")
+        for flag in ("--frozen", "--no-frozen"):
+            lock.unlink()
+            install(flag)
+            self.assertEqual(lock.read_bytes(), b"x\n")
 
     def test_live_lock(self):
         (self.team / ".apm-sync.lock").mkdir()
