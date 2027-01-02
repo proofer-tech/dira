@@ -18,8 +18,6 @@ import { EarlyRefreshPolling } from "@/components/early-refresh";
 import { useHotkey } from "@/components/keymap-provider";
 import { useT } from "@/components/language-provider";
 import { PersonaDot } from "@/components/persona-badge";
-import { TableRow } from "@/components/ui/table";
-import { useOpenSession } from "@/components/use-open-session";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -321,38 +319,6 @@ export function BoardRows({ more, children }: { more: boolean; children: React.R
         </tr>
       )}
     </>
-  );
-}
-
-/** `세션` 보기의 한 줄(§P648 결정 5 - 7). 누르면 홈에 그 세션을 연다: 탭 만들기 - 활성 탭 적기 - 이동.
- *  줄 안의 링크(해시)는 제 목적지로 가고, 기록 없는 줄은 눌리지 않는다. */
-export function SessionRow({
-  project,
-  sessionId,
-  recorded,
-  children,
-}: {
-  project: string;
-  sessionId: string;
-  recorded: boolean;
-  children: React.ReactNode;
-}) {
-  const { open, pending } = useOpenSession(project);
-  if (!recorded) return <TableRow className="h-9 hover:bg-transparent">{children}</TableRow>;
-  return (
-    <TableRow
-      tabIndex={0}
-      aria-busy={pending}
-      className="h-9 cursor-pointer focus-visible:bg-muted/50"
-      onClick={(e) => {
-        if (!(e.target as HTMLElement).closest("a")) void open(sessionId);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && e.target === e.currentTarget) void open(sessionId);
-      }}
-    >
-      {children}
-    </TableRow>
   );
 }
 

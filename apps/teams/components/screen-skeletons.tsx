@@ -31,9 +31,9 @@ function HomeSkeleton() {
 }
 
 /** 실제 보드와 같은 두 칸이다(§P540). 왼쪽 에픽 사이드바(`w-64`, `sidebar=off`면 `w-10`),
- *  오른쪽은 `view=table`-`sessions`면 행 목록, 아니면 칸반 세 열(스윔레인도 세 열로 대신한다). */
+ *  오른쪽은 `view=table`이면 행 목록, 아니면 칸반 세 열(스윔레인도 세 열로 대신한다). */
 function BoardSkeleton({ query }: { query: URLSearchParams }) {
-  const table = ["table", "sessions"].includes(query.get("view") ?? "");
+  const table = query.get("view") === "table";
   const sidebarOff = query.get("sidebar") === "off";
   return (
     <>

@@ -57,7 +57,7 @@ test("탭 이월 이펙트 — mostRecentTab + surfaceForTab으로 옮기고, la
 // 갈린다 — 창을 방금 열어 저장된 활성 탭이 없는 판(이월해야 한다)과, 사람이 `changeSurface`로
 // 빈 표면을 골라 스스로 `null`로 내린 판(이월하면 안 된다). `landedOnceRef`가 그 둘을 가른다.
 
-test("탭 이월 이펙트 — 첫 실행은 배치의 이전 활성 탭보다 저장 탭을 먼저 고른다(세션에서 보기)", () => {
+test("탭 이월 이펙트 — 첫 실행은 배치의 이전 활성 탭보다 저장 탭을 먼저 고른다", () => {
   assert.ok(carryBody.includes("const stored = firstRun ? initialActiveTab(project, home.tabs) : null;"), "첫 실행의 activeTab은 복원 전 null이라 저장 탭을 직접 읽어야 한다");
   assert.ok(carryBody.includes("const landedId = stored ?? "), "저장 탭이 초점 칸의 활성 탭 - mostRecentTab보다 앞서야 한다");
 });

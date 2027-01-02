@@ -28,7 +28,6 @@
  *  스켈레톤은 첫 로드 한 번의 편의고 큐를 안 따라가는 보드는 이 제품이 아니다. 첫 도착은
  *  fs 한 번 읽기라 짧다(실측 +0.03~0.39s) — 상세 화면(§2)이 스켈레톤 없이 도는 것과 같은 이유다. */
 import { stat } from "node:fs/promises";
-import { headers } from "next/headers";
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Archive, ArrowDown, ArrowUp, ChevronsUpDown, TriangleAlert, X } from "lucide-react";
@@ -42,7 +41,6 @@ import {
   BoardSearch,
   EpicDrag,
   FixTicketFilesButton,
-  SessionRow,
 } from "@/components/board-ui";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { EmptyState } from "@/components/empty-state";
@@ -75,8 +73,6 @@ import {
 } from "@/lib/epics";
 import { t, type Locale } from "@/lib/i18n";
 import { t as tr } from "@/lib/i18n";
-import { guestFromHeaders } from "@/lib/guest";
-import { sessionRows } from "@/lib/home-session";
 import { mayHaveRefs } from "@/lib/markdown-refs";
 import {
   HIDE_DONE_STATUSES,
@@ -158,7 +154,6 @@ const STATUS_OPTIONS = ["open", "blocked", "awaiting", "assigned", "wip", "done"
 const VIEWS = [
   { value: "table", labelKey: "boardPage.view.table" },
   { value: "kanban", labelKey: "boardPage.view.kanban" },
-  { value: "sessions", labelKey: "boardPage.view.sessions" },
 ] as const;
 
 // 라벨은 키만 든다 — 모듈 로드 시점에는 로케일을 모른다(§0-16, `f3a8794e`). `t()`는
@@ -571,20 +566,7 @@ export default async function Board({
   /** 뷰 전환 링크 — `sp`를 통째로 복사하므로 필터·검색·정렬이 두 뷰에서 그대로 유지된다.
    *  기본값인 kanban은 파라미터를 **지운다**: 같은 화면을 가리키는 URL이 두 개가 되면 공유 링크가
    *  갈린다(`?view=kanban`으로 들어와도 물론 칸반이다 — 모르는 값도 칸반으로 떨어진다). */
-  // §P648 결정 9: 손님에게는 홈이 닫혀 있어 `세션` 버튼이 없고 `?view=sessions`는 칸반이다
-  const guest = guestFromHeaders(await headers());
-  const viewParam = sp.get("view");
-  const view = viewParam === "table" ? "table" : viewParam === "sessions" && !guest ? "sessions" : "kanban";
-  const views = guest ? VIEWS.filter((v) => v.value !== "sessions") : VIEWS;
-  /** §P648 결정 2 - 7. 기록 확인(`findStream`)은 지금 그리는 줄에만 돈다 */
-  const sessions = view === "sessions" ? sessionRows(rows) : [];
-  const noSessionsYet = view === "sessions" && sessionRows(tickets).length === 0;
-  const shownSessions = await Promise.all(
-    sessions.slice(0, shownRows).map(async (r) => ({
-      ...r,
-      recorded: !!(await findStream(r.id, { hash: r.ticket.stem, root: project.root })),
-    })),
-  );
+  const view = sp.get("view") === "table" ? "table" : "kanban";
   /** 호버 관계선의 간선(§1 보드 · §비주얼 §17) — **칸반에서만** 만든다(테이블은 무수정이다).
    *  fs 읽기가 늘지 않는다: 위에서 이미 읽은 `tickets`를 `depBadges`와 같은 조회로 훑는다.
    *  범위가 `rows`인 이유 — 필터·검색에 걸린 티켓은 카드가 없어 그릴 수 없다. `완료` 레인
@@ -639,7 +621,7 @@ export default async function Board({
   }
   const viewHref = (v: (typeof VIEWS)[number]["value"]) => {
     const next = new URLSearchParams(sp);
-    if (v !== "kanban") next.set("view", v);
+    if (v === "table") next.set("view", v);
     else next.delete("view");
     return qs(next);
   };
@@ -701,7 +683,7 @@ export default async function Board({
         variant="outline"
         size="sm"
         nativeButton={false}
-        render={<Link href={view === "kanban" ? `/p/${id}/board` : `/p/${id}/board?view=${view}`} />}
+        render={<Link href={view === "table" ? `/p/${id}/board?view=table` : `/p/${id}/board`} />}
       >
         {t(locale, "boardPage.filter.reset")}
       </Button>
@@ -871,7 +853,7 @@ export default async function Board({
       {total === 0 ? (
         // 빈 큐 — 필터 0건과 다른 문구다(§6). 원인이 다르므로 다음 행동도 다르다.
         <EmptyState
-          text={t(locale, view === "sessions" ? "boardPage.sessions.empty" : "boardPage.empty.noTickets")}
+          text={t(locale, "boardPage.empty.noTickets")}
           // 버튼은 여전히 1개고(§6) 우상단과 **같은 다이얼로그**를 연다. 변종만 기본값이다 —
           // 큐가 비었다는 신호에 대한 다음 행동은 발행이다(§3).
           action={
@@ -913,7 +895,7 @@ export default async function Board({
               preset={{ label: t(locale, "boardPage.filter.hideDone"), values: HIDE_DONE_STATUSES }}
             />
             <div className="ml-auto flex items-center gap-2">
-              {views.map((v) => (
+              {VIEWS.map((v) => (
                 <Button
                   key={v.value}
                   size="sm"
@@ -932,9 +914,7 @@ export default async function Board({
                   그만큼 레인이 짧아진다(§1 §보드는 세로로 화면에 맞는다의 고정 요소 넷 중 하나다).
                   붙여 두면 한 줄로 남는다 — 그 폭에서 문서는 이미 가로로 흐르고 있다(레인 138px) */}
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                {view === "sessions"
-                  ? `${t(locale, "boardPage.sessions.countLabel")} ${sessions.length}${t(locale, "boardPage.sessions.unit")}`
-                  : rows.length === total
+                {rows.length === total
                   ? `${t(locale, "boardPage.count.label")} ${total}${t(locale, "boardPage.unit.count")}`
                   : `${t(locale, "boardPage.count.label")} ${rows.length} / ${total}${t(locale, "boardPage.unit.count")}`}
                 {/* 완료가 빠졌다는 사실은 여기서만 알려 준다 — 두 뷰 공통이고 0건 화면에서도 뜬다
@@ -1193,105 +1173,6 @@ export default async function Board({
                         (§비주얼 §20). 관계선과 같은 스트립·같은 좌표계·같은 z를 쓴다 */}
                     <BoardLaneMotion />
                   </div>
-                )}
-              </div>
-            ) : view === "sessions" ? (
-              <div className="min-h-0 min-w-0 flex-1 [&>[data-slot=table-container]]:h-full [&>[data-slot=table-container]]:overflow-y-auto">
-                {noSessionsYet ? (
-                  <div className="rounded-md border border-dashed px-6 py-6 text-center text-sm text-muted-foreground">
-                    {t(locale, "boardPage.sessions.empty")}
-                  </div>
-                ) : (
-                <Table>
-                  <TableHeader className="sticky top-0 z-20">
-                    <TableRow className="h-9 hover:bg-transparent">
-                      <TableHead className="h-9 bg-background px-3 text-xs font-medium shadow-[inset_0_-1px_0_var(--border)]">
-                        {t(locale, "boardPage.column.status")}
-                      </TableHead>
-                      <TableHead className="h-9 bg-background px-3 text-xs font-medium shadow-[inset_0_-1px_0_var(--border)]">
-                        {t(locale, "boardPage.column.title")}
-                      </TableHead>
-                      <TableHead className="h-9 bg-background px-3 text-xs font-medium shadow-[inset_0_-1px_0_var(--border)]">
-                        {t(locale, "boardPage.column.hash")}
-                      </TableHead>
-                      <TableHead className="h-9 bg-background px-3 text-xs font-medium shadow-[inset_0_-1px_0_var(--border)]">
-                        {t(locale, "boardPage.column.persona")}
-                      </TableHead>
-                      <TableHead className="h-9 bg-background px-3 text-xs font-medium shadow-[inset_0_-1px_0_var(--border)]">
-                        {t(locale, "boardPage.column.worker")}
-                      </TableHead>
-                      <TableHead className="h-9 bg-background px-3 text-xs font-medium shadow-[inset_0_-1px_0_var(--border)]">
-                        {t(locale, "boardPage.column.lastActivity")}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {sessions.length === 0 ? (
-                      <TableRow className="hover:bg-transparent">
-                        <TableCell colSpan={6} className="px-3 py-6 whitespace-normal">
-                          {noMatch}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      <BoardRows more={sessions.length > shownRows}>
-                        {shownSessions.map(({ id: sessionId, ticket: t, more, recorded }) => {
-                          const assignee = assigneeOf(t);
-                          return (
-                            <SessionRow key={sessionId} project={id} sessionId={sessionId} recorded={recorded}>
-                              <TableCell className="px-3 py-0">
-                                <StatusBadge status={t.state === "wip" ? "wip" : "done"} locale={locale} />
-                              </TableCell>
-                              <TableCell className="px-3 py-0">
-                                <span className="flex items-center gap-2">
-                                  <span className="block max-w-[44ch] truncate text-sm" title={t.title}>
-                                    {t.title ? (
-                                      <TitleRefs title={t.title} refs={titleRefs} locale={locale} layered />
-                                    ) : (
-                                      emptyTitle
-                                    )}
-                                  </span>
-                                  {!recorded && (
-                                    <span className="shrink-0 text-xs text-muted-foreground">
-                                      {tr(locale, "boardPage.sessions.noRecord")}
-                                    </span>
-                                  )}
-                                </span>
-                              </TableCell>
-                              <TableCell className="px-3 py-0">
-                                <Link href={href(t)} className="rounded-sm font-mono text-xs text-muted-foreground">
-                                  {t.hash}
-                                </Link>
-                                {more > 0 && (
-                                  <span className="ml-1 text-xs tabular-nums text-muted-foreground">+{more}</span>
-                                )}
-                              </TableCell>
-                              <TableCell className="px-3 py-0 text-sm">
-                                {!assignee.name ? (
-                                  "—"
-                                ) : assignee.squad ? (
-                                  <SquadBadge name={assignee.name} />
-                                ) : (
-                                  <PersonaBadge name={assignee.name} color={colors[assignee.name]} state={t.state} />
-                                )}
-                              </TableCell>
-                              <TableCell className="px-3 py-0">
-                                <span
-                                  className="block max-w-[24ch] truncate font-mono text-xs text-muted-foreground"
-                                  title={t.fm.owner ?? ""}
-                                >
-                                  <WipWorker t={t} full locale={locale} />
-                                </span>
-                              </TableCell>
-                              <TableCell className="px-3 py-0 text-xs tabular-nums text-muted-foreground">
-                                {when(t.mtime)}
-                              </TableCell>
-                            </SessionRow>
-                          );
-                        })}
-                      </BoardRows>
-                    )}
-                  </TableBody>
-                </Table>
                 )}
               </div>
             ) : (

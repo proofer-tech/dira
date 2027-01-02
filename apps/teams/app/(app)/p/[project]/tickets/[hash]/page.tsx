@@ -83,9 +83,7 @@ import {
   squadsDir,
 } from "@/lib/projects";
 import { personaChoices } from "@/lib/apm";
-import { findStream, openableSession, roundStartOffset, sessionIdOf } from "@/lib/transcript";
-import { headers } from "next/headers";
-import { guestFromHeaders } from "@/lib/guest";
+import { findStream, roundStartOffset, sessionIdOf } from "@/lib/transcript";
 import { ticketCostChunk } from "@/lib/usage";
 import { dateTimeLabel, decodeHash, engineCan, formatRemaining, type RoundHeader } from "@/lib/urls";
 import {
@@ -246,8 +244,6 @@ export default async function TicketDetail({
   // `listWorkers`·`reassignCount`로 이 요청 안에서 한 번 읽혔다(`cache()`) — 파일을 두 번 안 연다.
   const sessionId = sessionIdOf(ticket.fm) ?? (await lastDispatchSid(project.root, ticket.stem));
   const transcript = sessionId ? await findStream(sessionId, { hash: ticket.stem, root: project.root }) : null;
-  // 폴백 sid로 기록을 찾았어도 fm에 `session_id`가 없으면 `openableSession`이 거른다
-  const openSessionId = openableSession(ticket, !!transcript, !!guestFromHeaders(await headers()));
   let startOffset = 0;
   if (transcript && sessionId && !transcript.fmt) {
     const round = await dispatchRound(project.root, ticket.stem, sessionId);
@@ -379,7 +375,6 @@ export default async function TicketDetail({
             vault={vault}
             refs={refs}
             costChunk={costChunk}
-            openSessionId={openSessionId}
             rev={rev}
           />
         ) : (
